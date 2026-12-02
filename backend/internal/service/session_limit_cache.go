@@ -29,6 +29,12 @@ type SessionLimitCache interface {
 	//   error: 操作错误
 	RegisterSession(ctx context.Context, accountID int64, sessionUUID string, maxSessions int, idleTimeout time.Duration) (allowed bool, err error)
 
+	// RegisterSessionWithClaim returns a claim only when this call inserts a new member.
+	RegisterSessionWithClaim(ctx context.Context, accountID int64, sessionUUID string, maxSessions int, idleTimeout time.Duration) (allowed bool, claim string, err error)
+
+	// ReleaseSessionClaim removes the member only while its original claim still holds.
+	ReleaseSessionClaim(ctx context.Context, accountID int64, sessionUUID, claim string) error
+
 	// RefreshSession 刷新现有会话的时间戳
 	// 用于活跃会话保持活动状态
 	RefreshSession(ctx context.Context, accountID int64, sessionUUID string, idleTimeout time.Duration) error

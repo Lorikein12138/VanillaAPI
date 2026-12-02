@@ -83,6 +83,14 @@ type sessionLimitCacheHotpathStub struct {
 	setErr  error
 }
 
+func (s *sessionLimitCacheHotpathStub) RegisterSessionWithClaim(context.Context, int64, string, int, time.Duration) (bool, string, error) {
+	return true, "", nil
+}
+
+func (s *sessionLimitCacheHotpathStub) ReleaseSessionClaim(context.Context, int64, string, string) error {
+	return nil
+}
+
 func (s *sessionLimitCacheHotpathStub) GetWindowCostBatch(ctx context.Context, accountIDs []int64) (map[int64]float64, error) {
 	if s.batchErr != nil {
 		return nil, s.batchErr

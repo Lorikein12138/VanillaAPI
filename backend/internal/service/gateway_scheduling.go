@@ -1599,12 +1599,37 @@ func (s *GatewayService) checkAndRegisterSession(ctx context.Context, account *A
 
 	idleTimeout := time.Duration(account.GetSessionIdleTimeoutMinutes()) * time.Minute
 
+	if claim, _ := ctx.Value(deferredGatewayModerationKey{}).(*AccountSessionClaim); claim != nil {
+		allowed, token, err := s.sessionLimitCache.RegisterSessionWithClaim(ctx, account.ID, sessionID, maxSessions, idleTimeout)
+		if err != nil {
+			return true
+		}
+		if token != "" {
+			*claim = AccountSessionClaim{accountID: account.ID, sessionID: sessionID, token: token}
+		}
+		return allowed
+	}
 	allowed, err := s.sessionLimitCache.RegisterSession(ctx, account.ID, sessionID, maxSessions, idleTimeout)
 	if err != nil {
 		// 失败开放：缓存错误时允许通过
 		return true
 	}
 	return allowed
+}
+
+type AccountSessionClaim struct {
+	accountID int64
+	sessionID string
+	token     string
+}
+
+func (s *GatewayService) ReleaseAccountSessionClaim(ctx context.Context, claim *AccountSessionClaim) {
+	if claim == nil || claim.token == "" {
+		return
+	}
+	if err := s.sessionLimitCache.ReleaseSessionClaim(ctx, claim.accountID, claim.sessionID, claim.token); err != nil {
+		slog.Debug("session_limit.release_claim_failed", "account_id", claim.accountID, "error", err)
+	}
 }
 
 // ReleaseAccountSession 立即释放会话槽（不等待空闲超时）

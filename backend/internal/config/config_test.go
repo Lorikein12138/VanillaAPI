@@ -171,6 +171,19 @@ func TestLoadMinOutputTokensFromEnv(t *testing.T) {
 	require.Equal(t, 16, cfg.Gateway.MinOutputTokens)
 }
 
+func TestLoadRetryAfterMaxSecondsFromEnv(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	t.Setenv("GATEWAY_RETRY_AFTER_MAX_SECONDS", "")
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, 300, cfg.Gateway.RetryAfterMaxSeconds)
+
+	t.Setenv("GATEWAY_RETRY_AFTER_MAX_SECONDS", "60")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, 60, cfg.Gateway.RetryAfterMaxSeconds)
+}
+
 func TestLoadAntigravityGeminiOmitIncludeThoughtsFromEnv(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	t.Setenv("GATEWAY_ANTIGRAVITY_GEMINI_OMIT_INCLUDE_THOUGHTS", "true")

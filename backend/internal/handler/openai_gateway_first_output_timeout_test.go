@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -402,6 +403,130 @@ type adaptiveResponsesTestBody struct {
 	io.ReadCloser
 	done   chan struct{}
 	closed bool
+}
+
+type responsesResetReader struct{}
+
+func (responsesResetReader) Read([]byte) (int, error) { return 0, syscall.ECONNRESET }
+
+func TestResponsesResetStopsUnsafeReplayAndPreservesUsage(t *testing.T) {
+	const safeBody = `{"model":"gpt-6-sol","stream":true,"input":"hello","store":false}`
+	storedBody := strings.Replace(safeBody, `"store":false`, `"store":true`, 1)
+	const usage = "data: {\"type\":\"response.in_progress\",\"response\":{\"usage\":{\"input_tokens\":9,\"input_tokens_details\":{\"cached_tokens\":2}}}}\n\n"
+	const partialAnswer = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial answer\"}\n\n"
+	const cleanPreamble = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_private\",\"store\":false}}\n\n"
+	for _, tc := range []struct {
+		name, body, preamble                        string
+		hasUsage, passthrough, eof, safeOuterReplay bool
+		outputStarted                               bool
+	}{
+		{name: "stored at headers", body: storedBody},
+		{name: "default storage at headers", body: strings.Replace(safeBody, `,"store":false`, "", 1)},
+		{name: "tool at headers", body: strings.TrimSuffix(safeBody, "}") + `,"tools":[{"type":"web_search"}]}`},
+		{name: "upstream storage in preamble", body: safeBody, preamble: "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_private\",\"store\":true}}\n\n"},
+		{name: "incomplete preamble", body: safeBody, preamble: "data: {\"type\":\"response.created\",\"response\":{\"store\":false}}\n"},
+		{name: "usage in preamble", body: safeBody, preamble: usage, hasUsage: true},
+		{name: "ordinary stored clean EOF", body: storedBody, eof: true, preamble: cleanPreamble},
+		{name: "ordinary unsafe preamble at clean EOF", body: safeBody, eof: true, preamble: strings.Replace(cleanPreamble, `"store":false`, `"store":true`, 1)},
+		{name: "ordinary safe clean EOF", body: safeBody, eof: true, preamble: cleanPreamble, safeOuterReplay: true},
+		{name: "ordinary usage after output reset", body: safeBody, preamble: usage + partialAnswer, hasUsage: true, outputStarted: true},
+		{name: "ordinary usage after output EOF", body: safeBody, preamble: usage + partialAnswer, hasUsage: true, outputStarted: true, eof: true},
+		{name: "passthrough stored at headers", body: storedBody, passthrough: true},
+		{name: "passthrough stored SSE reset", body: storedBody, preamble: cleanPreamble, passthrough: true},
+		{name: "passthrough incomplete preamble", body: safeBody, preamble: strings.TrimSuffix(cleanPreamble, "\n"), passthrough: true},
+		{name: "passthrough usage at SSE reset", body: safeBody, preamble: usage, hasUsage: true, passthrough: true},
+		{name: "passthrough usage at clean EOF", body: storedBody, preamble: usage, hasUsage: true, passthrough: true, eof: true},
+		{name: "passthrough usage after output", body: safeBody, preamble: usage + partialAnswer, hasUsage: true, passthrough: true, outputStarted: true},
+		{name: "passthrough stored clean EOF", body: storedBody, eof: true, preamble: cleanPreamble, passthrough: true},
+		{name: "passthrough safe header reset", body: safeBody, passthrough: true, safeOuterReplay: true},
+		{name: "passthrough safe SSE reset", body: safeBody, passthrough: true, preamble: cleanPreamble, safeOuterReplay: true},
+		{name: "passthrough safe clean EOF", body: safeBody, passthrough: true, eof: true, preamble: cleanPreamble, safeOuterReplay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
+			h, upstream, apiKey, _, accounts := newSmartSchedulingStallHandler(t, true, usageRepo)
+			if tc.passthrough {
+				accounts.accounts[0].Extra["openai_passthrough"] = true
+			}
+			h.maxAccountSwitches = 2
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/openai/v1/responses", strings.NewReader(tc.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			c.Set(string(middleware.ContextKeyAPIKey), apiKey)
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: apiKey.User.ID, Concurrency: 1})
+			upstream.do = func(req *http.Request, _ int64) (*http.Response, error) {
+				require.Equal(t, http.MethodPost, req.Method)
+				_, err := io.ReadAll(req.Body)
+				require.NoError(t, err)
+				if tc.safeOuterReplay && len(upstream.calls) == 2 {
+					return &http.Response{StatusCode: http.StatusOK,
+						Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"req_replacement"}},
+						Body:   io.NopCloser(strings.NewReader("data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}}\n\n")),
+					}, nil
+				}
+				if tc.preamble == "" && !tc.eof {
+					return nil, syscall.ECONNRESET
+				}
+				var stream io.Reader = strings.NewReader(tc.preamble)
+				if !tc.eof {
+					stream = io.MultiReader(stream, responsesResetReader{})
+				}
+				return &http.Response{StatusCode: http.StatusOK,
+					Header: http.Header{"Content-Type": {"text/event-stream"}, "X-Request-Id": {"req_reset"}},
+					Body:   io.NopCloser(stream),
+				}, nil
+			}
+
+			h.Responses(c)
+
+			require.NotContains(t, rec.Body.String(), "resp_private")
+			if tc.passthrough {
+				require.True(t, c.GetBool("openai_passthrough"), "the fixture must exercise passthrough")
+			}
+			if tc.safeOuterReplay {
+				require.Equal(t, []int64{46, 44}, upstream.calls, rec.Body.String())
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Body.String(), "response.completed")
+				require.Len(t, usageRepo.created, 1)
+				record := <-usageRepo.created
+				require.Equal(t, int64(44), record.AccountID)
+				require.Equal(t, "req_replacement", record.RequestID)
+				return
+			}
+			require.Len(t, upstream.calls, 1, rec.Body.String())
+			if tc.outputStarted {
+				require.Equal(t, tc.passthrough, c.GetBool("openai_passthrough"))
+				require.False(t, service.IsAdaptiveOpenAIResponsesFirstOutput(c.Request.Context()))
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Header().Get("Content-Type"), "text/event-stream")
+				require.Contains(t, rec.Body.String(), "partial answer")
+				errorFrames := strings.Count(rec.Body.String(), "event: error\n")
+				failedFrames := strings.Count(rec.Body.String(), "event: response.failed\n")
+				require.Equal(t, 1, errorFrames+failedFrames, rec.Body.String())
+				if !tc.passthrough && !tc.eof {
+					require.Equal(t, 1, errorFrames, rec.Body.String())
+				} else {
+					require.Equal(t, 1, failedFrames, rec.Body.String())
+				}
+			} else {
+				require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Header().Get("Content-Type"), "application/json")
+				require.Contains(t, rec.Body.String(), `"type":"upstream_error"`)
+			}
+			require.NotContains(t, rec.Body.String(), "response.completed")
+			if !tc.hasUsage {
+				require.Empty(t, usageRepo.created)
+				return
+			}
+			require.Len(t, usageRepo.created, 1)
+			record := <-usageRepo.created
+			require.Equal(t, upstream.calls[0], record.AccountID)
+			require.Equal(t, "req_reset", record.RequestID)
+			require.Equal(t, 7, record.InputTokens)
+			require.Equal(t, 2, record.CacheReadTokens)
+		})
+	}
 }
 
 func (b *adaptiveResponsesTestBody) Close() error {

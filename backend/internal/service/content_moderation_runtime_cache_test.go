@@ -343,6 +343,7 @@ func TestContentModerationRuntimeSnapshotRefreshFailureKeepsStaleConfig(t *testi
 		SettingKeyContentModerationConfig: runtimeCacheTestConfig(t, "blocked"),
 	}}
 	svc := runtimeCacheTestService(repo, time.Nanosecond)
+	cleanupContentModerationTestService(t, svc)
 	input := runtimeCacheTestInput("blocked")
 
 	decision, err := svc.Check(context.Background(), input)
@@ -370,6 +371,7 @@ func TestContentModerationRuntimeSnapshotRefreshFailureBacksOff(t *testing.T) {
 		SettingKeyContentModerationConfig: runtimeCacheTestConfig(t, "blocked"),
 	}}
 	svc := runtimeCacheTestService(repo, time.Minute)
+	cleanupContentModerationTestService(t, svc)
 	input := runtimeCacheTestInput("blocked")
 
 	decision, err := svc.Check(context.Background(), input)

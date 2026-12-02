@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 
 import type { ApiKey } from '@/types'
 import { keysAPI } from '@/api'
+import { setSiteDisplayCurrency } from '@/utils/siteCurrency'
 import KeysView from '../KeysView.vue'
 
 const {
@@ -281,6 +282,7 @@ const getButtonByText = (wrapper: VueWrapper, text: string) => {
 describe('user KeysView column settings', () => {
   beforeEach(() => {
     localStorage.clear()
+    setSiteDisplayCurrency('USD')
 
     listKeys.mockReset()
     updateKey.mockReset()
@@ -972,6 +974,27 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it('keeps refreshed CNY usage when an aborted response arrives late', async () => {
+      setSiteDisplayCurrency('CNY')
+      let resolveOldUsage!: (value: { stats: Record<string, unknown> }) => void
+      getDashboardApiKeysUsage.mockReturnValueOnce(new Promise((resolve) => { resolveOldUsage = resolve }))
+      const wrapper = await mountView()
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(true)
+
+      getDashboardApiKeysUsage.mockResolvedValueOnce({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 3.25 } },
+      })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('¥0.0000')
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('¥3.2500')
+
+      resolveOldUsage({ stats: { 1: { api_key_id: 1, today_actual_cost: 5, total_actual_cost: 10 } } })
+      await flushPromises()
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('¥3.2500')
+      expect(wrapper.get('[data-test="usage"]').text()).not.toContain('¥10.0000')
+    })
+
     it('renders the key list without waiting for slow usage stats', async () => {
       let resolveUsage!: (value: { stats: Record<string, unknown> }) => void
       getDashboardApiKeysUsage.mockReturnValue(new Promise((resolve) => { resolveUsage = resolve }))
@@ -996,7 +1019,21 @@ describe('user KeysView column settings', () => {
       const wrapper = await mountView()
 
       expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
-      expect(wrapper.get('[data-test="usage"]').text()).toContain('$0.0000')
+      const usage = () => wrapper.get('[data-test="usage"]').text()
+      expect(usage()).not.toContain('$')
+      expect(usage()).toContain('—')
+
+      getDashboardApiKeysUsage.mockResolvedValueOnce({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 12 } },
+      })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(usage()).toContain('$0.0000')
+      expect(usage()).toContain('$12.0000')
+
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(usage()).not.toContain('$')
       consoleError.mockRestore()
     })
   })

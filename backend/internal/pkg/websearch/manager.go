@@ -296,6 +296,10 @@ func isProxyError(err error) bool {
 		return true
 	}
 	// String-based detection for wrapped errors
+	var failure *searchRequestError
+	if errors.As(err, &failure) {
+		err = failure.cause
+	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "proxy") ||
 		strings.Contains(msg, "socks") ||
@@ -350,20 +354,25 @@ func (m *Manager) rollbackQuota(ctx context.Context, cfg ProviderConfig) {
 // --- Search execution ---
 
 // TestSearch executes a search using the first available provider without reserving quota.
-// Intended for admin test functionality only.
+// A failed admin test reports each provider's safe diagnostic.
 func (m *Manager) TestSearch(ctx context.Context, req SearchRequest) (*SearchResponse, string, error) {
 	if strings.TrimSpace(req.Query) == "" {
 		return nil, "", fmt.Errorf("websearch: empty search query")
 	}
+	var failures []error
 	for _, cfg := range m.configs {
 		if !m.isProviderAvailable(cfg) {
 			continue
 		}
 		resp, err := m.executeSearch(ctx, cfg, req)
 		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
 		return resp, cfg.Type, nil
+	}
+	if len(failures) > 0 {
+		return nil, "", fmt.Errorf("websearch: all providers failed: %w", errors.Join(failures...))
 	}
 	return nil, "", fmt.Errorf("websearch: no available provider")
 }
@@ -375,7 +384,7 @@ func (m *Manager) executeSearch(ctx context.Context, cfg ProviderConfig, req Sea
 	}
 	client, err := m.getOrCreateHTTPClient(proxyURL)
 	if err != nil {
-		return nil, fmt.Errorf("websearch: %w", err)
+		return nil, searchRequestFailure(cfg.Type, "invalid proxy configuration", err)
 	}
 	provider := m.buildProvider(cfg, client)
 	return provider.Search(ctx, req)

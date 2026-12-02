@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -210,4 +211,140 @@ func TestContentModerationWorkerConsumesConcurrentQueue(t *testing.T) {
 		}
 		seen[log.RequestID] = struct{}{}
 	}
+}
+
+// Shutdown keeps accepted tasks alive while draining their queue.
+func TestContentModerationShutdownJoinsWorkers(t *testing.T) {
+	cfg := defaultContentModerationConfig()
+	cfg.Enabled = true
+	cfg.Mode = ContentModerationModePreBlock
+	cfg.WorkerCount = 2
+	rawCfg, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &contentModerationBlockingLogRepo{
+		contentModerationTestRepo: &contentModerationTestRepo{},
+		entered:                   make(chan struct{}),
+		release:                   make(chan struct{}),
+	}
+	releaseTask := sync.OnceFunc(func() { close(repo.release) })
+	t.Cleanup(releaseTask) // 失败提前退出时也放行，不留下卡在 CreateLog 里的 worker
+	svc := NewContentModerationService(
+		&contentModerationTestSettingRepo{values: map[string]string{
+			SettingKeyRiskControlEnabled:      "true",
+			SettingKeyContentModerationConfig: string(rawCfg),
+		}},
+		repo,
+		&contentModerationTestHashCache{},
+		nil, nil, nil, nil, nil,
+	)
+	svc.enqueueRecord(ContentModerationCheckInput{}, cfg, &ContentModerationLog{
+		RequestID: "stop-in-flight",
+		Mode:      ContentModerationModePreBlock,
+		Action:    ContentModerationActionAllow,
+	}, "", false, false)
+	select {
+	case <-repo.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no worker picked up the queued task")
+	}
+
+	done := shutdownInBackground(svc, 2)
+	select {
+	case <-done:
+		t.Fatal("Shutdown returned while a worker was still processing a task")
+	case <-time.After(200 * time.Millisecond):
+	}
+	releaseTask()
+	requireShutdownReturns(t, done, "service with workers")
+	if got := svc.asyncProcessed.Load(); got != 1 {
+		t.Fatalf("asyncProcessed = %d, want the in-flight task finished before Shutdown returned", got)
+	}
+	if got := len(repo.snapshotLogs()); got != 1 {
+		t.Fatalf("persisted logs = %d, want 1", got)
+	}
+
+	requireShutdownReturns(t, shutdownInBackground(NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil), 1), "service without workers")
+	requireShutdownReturns(t, shutdownInBackground(&ContentModerationService{}, 1), "zero-value service")
+}
+
+// Shutdown cancels the runtime snapshot refresh and joins it before returning.
+func TestContentModerationShutdownCancelsRuntimeSnapshotRefresh(t *testing.T) {
+	settings := &contentModerationRuntimeSettingRepo{values: map[string]string{
+		SettingKeyRiskControlEnabled:      "true",
+		SettingKeyContentModerationConfig: runtimeCacheTestConfig(t, "blocked"),
+	}}
+	svc := runtimeCacheTestService(settings, time.Nanosecond)
+	input := runtimeCacheTestInput("blocked")
+	if _, err := svc.Check(context.Background(), input); err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	releaseRefresh := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseRefresh) // 失败提前退出时也放行，不留下卡住的刷新
+	settings.blockNextMultiple(started, release)
+	// Windows 单调时钟步进约 0.5ms，反复调用直到快照过期、触发后台刷新。
+	deadline := time.Now().Add(5 * time.Second)
+	for refreshing := false; !refreshing; {
+		if time.Now().After(deadline) {
+			t.Fatal("the snapshot refresh did not start")
+		}
+		_, _ = svc.Check(context.Background(), input)
+		select {
+		case <-started:
+			refreshing = true
+		case <-time.After(time.Millisecond):
+		}
+	}
+
+	requireShutdownReturns(t, shutdownInBackground(svc, 1), "service with an in-flight refresh")
+	if !svc.runtimeRefreshMu.TryLock() {
+		t.Fatal("Shutdown returned before the refresh exited")
+	}
+	svc.runtimeRefreshMu.Unlock()
+}
+
+func shutdownInBackground(svc *ContentModerationService, times int) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for range times {
+			if err := svc.Shutdown(ctx); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	return done
+}
+
+func requireShutdownReturns(t *testing.T, done <-chan error, what string) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Shutdown failed for %s: %v", what, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("Shutdown did not return within 5s on a %s", what)
+	}
+}
+
+// contentModerationBlockingLogRepo 让第一次 CreateLog 停住，直到测试放行。
+type contentModerationBlockingLogRepo struct {
+	*contentModerationTestRepo
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (r *contentModerationBlockingLogRepo) CreateLog(ctx context.Context, log *ContentModerationLog) error {
+	r.once.Do(func() { close(r.entered) })
+	<-r.release
+	return r.contentModerationTestRepo.CreateLog(ctx, log)
 }

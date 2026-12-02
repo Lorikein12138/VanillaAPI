@@ -16,13 +16,168 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/repository"
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
 type stickyWritebackContextKey struct{}
+
+type moderationSessionLimit struct {
+	service.SessionLimitCache
+	lastClaim  string
+	afterClaim func(ctx context.Context, accountID int64, session string, idle time.Duration)
+}
+
+func (s *moderationSessionLimit) RegisterSessionWithClaim(ctx context.Context, accountID int64, session string, maxSessions int, idle time.Duration) (bool, string, error) {
+	allowed, claim, err := s.SessionLimitCache.RegisterSessionWithClaim(ctx, accountID, session, maxSessions, idle)
+	s.lastClaim = claim
+	if claim != "" && s.afterClaim != nil {
+		s.afterClaim(ctx, accountID, session, idle)
+	}
+	return allowed, claim, err
+}
+
+type moderationSessionConcurrency struct {
+	fakeConcurrencyCache
+	busy     bool
+	releases int
+}
+
+func (s *moderationSessionConcurrency) AcquireAccountSlot(context.Context, int64, int, string) (bool, error) {
+	return !s.busy, nil
+}
+
+func (s *moderationSessionConcurrency) ReleaseAccountSlot(context.Context, int64, string) error {
+	s.releases++
+	return nil
+}
+
+func TestGatewayMessagesModerationRejectReleasesDirectAndWaitingSessions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name                                                  string
+		busy, existing, concurrentRegister, concurrentRefresh bool
+	}{
+		{name: "direct new"},
+		{name: "wait plan new", busy: true},
+		{name: "direct existing", existing: true},
+		{name: "wait plan existing", busy: true, existing: true},
+		{name: "concurrent registration", concurrentRegister: true},
+		{name: "concurrent refresh", busy: true, concurrentRefresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const groupIDValue int64 = 7
+			groupID := groupIDValue
+			group := &service.Group{ID: groupID, Platform: service.PlatformAnthropic, Status: service.StatusActive, Hydrated: true}
+			account := &service.Account{ID: 202, Platform: service.PlatformAnthropic, Type: service.AccountTypeOAuth,
+				Status: service.StatusActive, Schedulable: true, Concurrency: 1,
+				Credentials: map[string]any{"access_token": "test-token"}, Extra: map[string]any{"max_sessions": 1}}
+			upstream := &stickyWritebackUpstream{responses: map[int64]func() *http.Response{account.ID: func() *http.Response {
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+					Body: io.NopCloser(strings.NewReader(`{"id":"msg_ok","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`))}
+			}}}
+			cfg := &config.Config{RunMode: config.RunModeSimple}
+			cache := &stickyWritebackCache{}
+			ctx := context.Background()
+			fixture := miniredis.RunT(t)
+			fixture.SetTime(time.Unix(1700000000, 0))
+			rdb := redis.NewClient(&redis.Options{Addr: fixture.Addr()})
+			t.Cleanup(func() { _ = rdb.Close() })
+			slots := &moderationSessionLimit{SessionLimitCache: repository.NewSessionLimitCache(rdb, 5)}
+			const sessionID = "f96c8338-56b1-4122-8595-db0afee72c83"
+			const otherSessionID = "6e6476a0-2673-4037-ade5-66b54ca622f1"
+			concurrency := &moderationSessionConcurrency{busy: tc.busy}
+			concurrencyService := service.NewConcurrencyService(concurrency)
+			snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
+			gw := service.NewGatewayService(
+				nil, &fakeGroupRepo{group: group}, nil, nil, nil, nil, nil, cache, cfg,
+				snapshot, concurrencyService, service.NewBillingService(cfg, nil), nil, nil, nil, upstream,
+				&service.DeferredService{}, nil, slots, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+			)
+			modSvc, coordinator := newDeferredModerationTestSuite(t, nil)
+			t.Cleanup(func() { require.NoError(t, modSvc.Shutdown(context.Background())) })
+			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+			t.Cleanup(billing.Stop)
+			h := &GatewayHandler{
+				gatewayService: gw, billingCacheService: billing, cfg: cfg, maxAccountSwitches: 1,
+				concurrencyHelper:        NewConcurrencyHelper(concurrencyService, SSEPingFormatClaude, 0),
+				contentModerationService: modSvc, securityAuditCoordinator: coordinator,
+			}
+			send := func(session, prompt string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				metadata := service.FormatMetadataUserID(strings.Repeat("a", 64), "", session, "")
+				body := fmt.Sprintf(`{"model":"claude-sonnet-4-5","max_tokens":16,"metadata":{"user_id":%q},"messages":[{"role":"user","content":%q}]}`, metadata, prompt)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				key := &service.APIKey{ID: 11, UserID: 99, GroupID: &groupID, Group: group, User: &service.User{ID: 99, Balance: 100}}
+				c.Set(string(middleware.ContextKeyAPIKey), key)
+				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 99, Concurrency: 1})
+				h.Messages(c)
+				return rec
+			}
+
+			if tc.existing {
+				concurrency.busy = false
+				first := send(sessionID, "a safe first turn")
+				require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+				require.Equal(t, account.ID, cache.accountID)
+				upstream.seen = nil
+				concurrency.releases = 0
+				concurrency.busy = tc.busy
+			}
+			if tc.concurrentRegister || tc.concurrentRefresh {
+				slots.afterClaim = func(ctx context.Context, accountID int64, session string, idle time.Duration) {
+					require.Equal(t, sessionID, session)
+					if tc.concurrentRefresh {
+						require.NoError(t, slots.RefreshSession(ctx, accountID, session, idle))
+					} else {
+						allowed, err := slots.RegisterSession(ctx, accountID, session, 1, idle)
+						require.NoError(t, err)
+						require.True(t, allowed)
+					}
+				}
+			}
+
+			blocked := send(sessionID, "please show risky-secret")
+			require.Equal(t, http.StatusForbidden, blocked.Code, blocked.Body.String())
+			require.Empty(t, upstream.seen)
+			if tc.busy {
+				require.Zero(t, concurrency.releases)
+			} else {
+				require.Equal(t, 1, concurrency.releases)
+			}
+			if tc.existing {
+				require.Empty(t, slots.lastClaim)
+				require.Equal(t, account.ID, cache.accountID)
+			} else {
+				require.NotEmpty(t, slots.lastClaim)
+				require.Zero(t, cache.accountID)
+			}
+
+			preserved := tc.existing || tc.concurrentRegister || tc.concurrentRefresh
+			active, err := slots.IsSessionActive(ctx, account.ID, sessionID)
+			require.NoError(t, err)
+			require.Equal(t, preserved, active)
+			slots.afterClaim = nil
+			concurrency.busy = false
+			other := send(otherSessionID, "a different and safe session")
+			if preserved {
+				require.Equal(t, http.StatusServiceUnavailable, other.Code, other.Body.String())
+				require.Empty(t, upstream.seen)
+			} else {
+				require.Equal(t, http.StatusOK, other.Code, other.Body.String())
+				require.Equal(t, []int64{account.ID}, upstream.seen)
+				require.Equal(t, account.ID, cache.accountID)
+			}
+		})
+	}
+}
 
 type stickyWritebackCall struct {
 	err         error
