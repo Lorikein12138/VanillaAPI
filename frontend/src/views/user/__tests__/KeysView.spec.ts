@@ -181,6 +181,7 @@ const DataTableStub = {
           <slot name="cell-id" :value="row.id" :row="row" />
         </div>
         <slot name="cell-name" :value="row.name" :row="row" />
+        <slot name="cell-group" :value="row.group" :row="row" />
         <slot name="cell-actions" :row="row" />
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
@@ -309,6 +310,32 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('groups existing key options by display provider before sorting by rate', async () => {
+    getAvailableGroups.mockResolvedValue([
+      { id: 1, name: 'Grok', platform: 'grok', rate_multiplier: 0.05 },
+      { id: 2, name: 'ChatGPT Pro', platform: 'openai', rate_multiplier: 0.3 },
+      { id: 3, name: 'DouBao', platform: 'openai', display_category: 'domestic', rate_multiplier: 0.1 },
+      { id: 4, name: 'Claude Max', platform: 'anthropic', rate_multiplier: 1 },
+      { id: 5, name: 'ChatGPT Sale', platform: 'openai', rate_multiplier: 0.1 }
+    ])
+    const wrapper = await mountView()
+    await getButtonByText(wrapper, 'keys.selectGroup').trigger('click')
+
+    const sections = () => wrapper.findAll('section[aria-label^="keys.providers."]')
+    expect(sections().map((section) => section.attributes('aria-label'))).toEqual([
+      'keys.providers.anthropic', 'keys.providers.openai', 'keys.providers.domestic', 'keys.providers.other'
+    ])
+    const optionNames = () => sections().flatMap((section) =>
+      section.findAllComponents({ name: 'GroupOptionItem' }).map((option) => option.props('name'))
+    )
+    expect(optionNames()).toEqual(['Claude Max', 'ChatGPT Sale', 'ChatGPT Pro', 'DouBao', 'Grok'])
+
+    await wrapper.get('input[placeholder="keys.searchGroup"]').setValue('chatgpt')
+    expect(sections().map((section) => section.attributes('aria-label'))).toEqual(['keys.providers.openai'])
+    expect(optionNames()).toEqual(['ChatGPT Sale', 'ChatGPT Pro'])
+    wrapper.unmount()
   })
 
   it.each([
