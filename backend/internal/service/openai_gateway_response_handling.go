@@ -439,7 +439,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 				"OpenAI stream ended before a terminal event",
 			)
 			if stageFirstOutput {
-				markOpenAIPreOutputInterruption(failure, false, preamble.allowsReplay())
+				failure = markOpenAIPreOutputInterruption(failure, false, preamble.allowsReplay())
 			}
 			return resultWithUsage(), failure
 		}
@@ -533,7 +533,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 			}
 			failoverErr := s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil, msg)
 			if isOpenAIUpstreamConnectionResetError(scanErr) {
-				markOpenAIPreOutputInterruption(failoverErr, true, !stageFirstOutput || preamble.allowsReplay())
+				failoverErr = markOpenAIPreOutputInterruption(failoverErr, true, !stageFirstOutput || preamble.allowsReplay())
 			}
 			return resultWithUsage(), failoverErr, true
 		}

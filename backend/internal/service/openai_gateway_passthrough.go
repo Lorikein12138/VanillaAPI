@@ -470,7 +470,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 					return nil, s.handleErrorResponsePassthrough(ctx, compactResp, c, account, body, compactBody)
 				}
 				noUsage := result == nil || (!openAIUsageHasTokens(result.usage) && result.imageCount == 0)
-				guardOpenAIResponsesStreamReplay(c, account, APIProtocolResponses, resetReplayBody, body, upstreamReq.Header, resp.Header, handleErr, noUsage)
+				_, _ = guardOpenAIResponsesStreamReplay(c, account, APIProtocolResponses, resetReplayBody, body, upstreamReq.Header, resp.Header, handleErr, noUsage)
 				if noUsage || !IsOpenAIResponsesStreamInterruption(handleErr) {
 					_ = resp.Body.Close()
 					return nil, handleErr
@@ -2603,7 +2603,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			}
 			failure := s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, msg)
 			if codexFailureTerminal && isOpenAIUpstreamConnectionResetError(err) {
-				markOpenAIPreOutputInterruption(failure, true, preamble.allowsReplay())
+				failure = markOpenAIPreOutputInterruption(failure, true, preamble.allowsReplay())
 			}
 			return resultWithUsage(), failure
 		}
@@ -2629,7 +2629,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if !openAIStreamClientOutputStarted(c, clientOutputStarted) {
 			failure := s.newOpenAIStreamFailoverError(c, account, true, upstreamRequestID, nil, "OpenAI stream ended before a terminal event")
 			if codexFailureTerminal {
-				markOpenAIPreOutputInterruption(failure, false, preamble.allowsReplay())
+				failure = markOpenAIPreOutputInterruption(failure, false, preamble.allowsReplay())
 			}
 			return resultWithUsage(), failure
 		}
