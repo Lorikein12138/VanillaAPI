@@ -1192,6 +1192,11 @@ describe('UseKeyModal', () => {
             expect(configToml).toBeDefined()
             const text = configToml!
 
+            expect(text).not.toContain('disable_response_storage')
+            expect(text).not.toContain('windows_wsl_setup_acknowledged')
+            expect(text).not.toMatch(/^network_access = "enabled"$/m)
+            expect(text).toContain('[sandbox_workspace_write]\nnetwork_access = true')
+
             // The discovery switch is emitted exactly once in remote mode and never in file mode.
             expect(countOccurrences(text, 'api_key_model_discovery = true')).toBe(catalogMode === 'remote' ? 1 : 0)
             if (catalogMode === 'remote') {
@@ -1229,6 +1234,21 @@ describe('UseKeyModal', () => {
         }
       }
     }
+    await wrapper.setProps({ platform: 'deepseek' })
+    await nextTick()
+    const codexTab = wrapper.findAll('button').find(
+      (button) => button.text().includes('keys.useKeyModal.cliTabs.codexCli')
+    )
+    expect(codexTab).toBeDefined()
+    await codexTab!.trigger('click')
+    await nextTick()
+
+    const routedConfig = wrapper.findAll('pre code')
+      .map((code) => code.text())
+      .find((content) => content.includes('[model_providers.sub2api]'))!
+    expect(routedConfig).not.toContain('disable_response_storage')
+    expect(routedConfig).not.toContain('windows_wsl_setup_acknowledged')
+    expect(routedConfig).not.toMatch(/^network_access = "enabled"$/m)
   })
 
   it('sends the remote discovery switch only in remote catalog mode for Grok Codex configs', async () => {

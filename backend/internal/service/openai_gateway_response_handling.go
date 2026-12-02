@@ -407,6 +407,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 		clientOutputStarted = true
 		lastDownstreamWriteAt = time.Now()
 	}
+	var preamble openAIReplayPreamble
 	finalizeStream := func() (*openaiStreamingResult, error) {
 		if stageFirstOutput && eventInProgress {
 			// EOF dispatches the final SSE event even without a trailing blank line.
@@ -429,7 +430,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 		}
 		if !sawTerminalEvent && !openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush {
 			stopEarlyFailure = !firstOutputProgressObserved
-			return resultWithUsage(), s.newOpenAIStreamFailoverError(
+			failure := s.newOpenAIStreamFailoverError(
 				c,
 				account,
 				false,
@@ -437,19 +438,37 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 				nil,
 				"OpenAI stream ended before a terminal event",
 			)
+			if stageFirstOutput {
+				failure = markOpenAIPreOutputInterruption(failure, false, preamble.allowsReplay())
+			}
+			return resultWithUsage(), failure
 		}
 		flushPending("Client disconnected during final flush, returning collected usage")
 		if !sawTerminalEvent {
 			if openAIStreamClientOutputStarted(c, clientOutputStarted) && !clientDisconnected {
 				s.recordOpenAIProxyStreamDisconnect(account, errors.New("stream ended before terminal event"), upstreamRequestID)
 			}
-			return resultWithUsage(), fmt.Errorf("stream usage incomplete: missing terminal event")
+			return resultWithUsage(), errOpenAIStreamMissingTerminal
 		}
 		if sawFailedEvent {
 			return resultWithUsage(), fmt.Errorf("upstream response failed: %s", failedMessage)
 		}
 		logOpenAISuccessMissingUsage(ctx, c, account, resp, usage, terminalEventType, clientDisconnected)
 		return resultWithUsage(), nil
+	}
+	inspectReplayLine := func(line string, discarded bool) {
+		data, eventType := preamble.observe(line)
+		if data == "" {
+			return
+		}
+		dataBytes := []byte(data)
+		if adaptiveFirstOutput {
+			s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
+		}
+		if discarded {
+			observer.ObserveOpenAI(dataBytes, eventType)
+			imageCounter.AddSSEData(dataBytes)
+		}
 	}
 	handleScanErr := func(scanErr error) (*openaiStreamingResult, error, bool) {
 		if scanErr == nil {
@@ -505,11 +524,18 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 			return resultWithUsage(), scanErr, true
 		}
 		if !openAIStreamClientOutputStarted(c, clientOutputStarted) && !eventShouldFlush {
+			if openAIUpstreamRequestMayHaveReachedUpstreamViaPlugin(scanErr) {
+				return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", scanErr), true
+			}
 			msg := "OpenAI stream disconnected before completion"
 			if errText := strings.TrimSpace(scanErr.Error()); errText != "" {
 				msg += ": " + errText
 			}
-			return resultWithUsage(), s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil, msg), true
+			failoverErr := s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil, msg)
+			if isOpenAIUpstreamConnectionResetError(scanErr) {
+				failoverErr = markOpenAIPreOutputInterruption(failoverErr, true, !stageFirstOutput || preamble.allowsReplay())
+			}
+			return resultWithUsage(), failoverErr, true
 		}
 		// 客户端已断开时，上游出错仅影响体验，不影响计费；返回已收集 usage
 		if clientDisconnected {
@@ -904,7 +930,11 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 	if streamInterval <= 0 && keepaliveInterval <= 0 && firstOutputTimeout <= 0 {
 		defer putSSEScannerBuf64K(scanBuf)
 		for documentScanner.Scan() {
-			processSSELine(documentScanner.Text(), true)
+			line := documentScanner.Text()
+			if stageFirstOutput && !preamble.unsafe && !clientOutputStarted {
+				inspectReplayLine(line, false)
+			}
+			processSSELine(line, true)
 			if streamEarlyErr != nil {
 				return resultWithUsage(), streamEarlyErr
 			}
@@ -1028,56 +1058,18 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 		}
 	}()
 
-	replayEventType := ""
-	replayEventOpen := false
-	inspectAdaptiveLine := func(line string, discarded bool) {
-		if eventType, ok := extractOpenAISSEEventLine(line); ok {
-			replayEventOpen = true
-			replayEventType = eventType
-			switch eventType {
-			case "response.created", "response.queued", "response.in_progress":
-			default:
-				replayable = false
-			}
-			return
-		}
-		if line == "" {
-			replayEventType = ""
-			replayEventOpen = false
-			return
-		}
-		if strings.HasPrefix(line, ":") {
-			return
-		}
-		data, ok := extractOpenAISSEDataLine(line)
-		if !ok {
-			replayable = false
-			return
-		}
-		replayEventOpen = true
-		dataBytes := []byte(data)
-		eventType := effectiveOpenAISSEEventType(dataBytes, replayEventType)
-		s.parseSSEUsageBytesWithType(dataBytes, eventType, usage)
-		if discarded {
-			observer.ObserveOpenAI(dataBytes, eventType)
-			imageCounter.AddSSEData(dataBytes)
-		}
-		if replayable && !adaptiveResponsesPreambleAllowsReplay(data, eventType) {
-			replayable = false
-		}
-	}
 	stopAdaptiveStream := func() {
 		adaptiveReader.stopped.Store(true)
 		_ = resp.Body.Close()
 		for ev := range events {
 			releaseScanEvent(ev)
 			if !ev.eof {
-				inspectAdaptiveLine(ev.line, true)
+				inspectReplayLine(ev.line, true)
 			}
 		}
 	}
 	timeoutAdaptiveStream := func() (*openaiStreamingResult, error) {
-		if replayEventOpen || eventStartsClientOutput {
+		if preamble.eventOpen || eventStartsClientOutput {
 			replayable = false
 		}
 		stopAdaptiveStream()
@@ -1085,7 +1077,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 			return resultWithUsage(), ErrAdaptiveOpenAIResponsesClientDisconnected
 		}
 		return resultWithUsage(), s.adaptiveResponsesTimeoutError(ctx, c, account, startTime, originalModel, reasoningEffort,
-			firstOutputTimeout, "semantic_output", resp.Header, replayable && !replayEventOpen &&
+			firstOutputTimeout, "semantic_output", resp.Header, replayable && preamble.allowsReplay() &&
 				!openAIUsageHasTokens(usage) && imageCounter.Count() == 0 &&
 				!openAIStreamClientOutputStarted(c, clientOutputStarted))
 	}
@@ -1238,19 +1230,20 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 					if ok {
 						releaseScanEvent(ev)
 						if !ev.eof {
-							inspectAdaptiveLine(ev.line, true)
+							inspectReplayLine(ev.line, true)
 						}
 					}
 					return timeoutAdaptiveStream()
 				}
-				if ev.eof && ev.err == nil && (replayEventOpen || eventInProgress || eventStartsClientOutput) {
+				if ev.eof && ev.err == nil && (preamble.eventOpen || eventInProgress || eventStartsClientOutput) {
 					releaseScanEvent(ev)
 					stopEarlyFailure = true
-					return resultWithUsage(), s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil,
+					failure := s.newOpenAIStreamFailoverError(c, account, false, upstreamRequestID, nil,
 						"OpenAI stream ended before the first complete SSE event")
+					return resultWithUsage(), markOpenAIPreOutputInterruption(failure, false, false)
 				}
 				if ok && !ev.eof {
-					inspectAdaptiveLine(ev.line, false)
+					inspectReplayLine(ev.line, false)
 					if ev.line == "" && eventStartsClientOutput && !suppressCurrentEvent && !failureDelivered {
 						// Publish the accepted boundary before the scanner can
 						// read the next line or the downstream flush can block.
@@ -1260,6 +1253,10 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithFirstOutput(ctx contex
 			}
 		}
 		if ok {
+			// A scanner error has no line. It cannot close an unfinished event.
+			if !adaptiveFirstOutput && stageFirstOutput && !preamble.unsafe && !clientOutputStarted && !ev.eof && ev.err == nil {
+				inspectReplayLine(ev.line, false)
+			}
 			releaseScanEvent(ev)
 		}
 		if result, err, done := handleScanErr(ev.err); done {
@@ -1957,6 +1954,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponse(ctx context.Context, r
 	body = restoreCodexToolNamesFromContext(c, body)
 	body = restoreOpenAIResponsesInstructionsEchoInResponse(c, body)
 	body = ensureOpenAIResponseObjectCreatedAt(body)
+	body = stripOpenAISafetyReviewDetailsFromFailedResponseForClient(body)
 	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)
 	// Codex 协议要求 /responses/compact JSON 响应携带 x-codex-turn-state
 	// （codex-api/src/endpoint/compact.rs 从响应头捕获），显式回传。
@@ -2185,6 +2183,59 @@ func buildOpenAIResponseFailedSSE(responseID, model string, createdAt int64, sou
 	return "event: response.failed\ndata: " + string(payload) + "\n\n"
 }
 
+var openAISafetyReviewDetailPaths = []string{"response.error.misalignment", "error.misalignment"}
+
+// stripOpenAISafetyReviewDetailsForClient removes the upstream safety-review body
+// from a client-visible response.failed / error event. A shared OAuth account can
+// return an explanation that belongs to another downstream user's session; the
+// stable status, code and message are kept. Other payloads are returned as-is
+// without allocation. The bool is false only when the delete itself failed.
+func stripOpenAISafetyReviewDetailsForClient(payload []byte) ([]byte, bool) {
+	if !bytes.Contains(payload, []byte("misalignment")) {
+		return payload, true
+	}
+	return stripOpenAISafetyReviewDetailsForClientEvent(payload, gjson.GetBytes(payload, "type").String())
+}
+
+// stripOpenAISafetyReviewDetailsForClientEvent strips using an already resolved
+// event type, so SSE frames whose data omits "type" (the event: line names it)
+// are still covered.
+func stripOpenAISafetyReviewDetailsForClientEvent(payload []byte, eventType string) ([]byte, bool) {
+	if eventType != "response.failed" && eventType != "error" {
+		return payload, true
+	}
+	if !bytes.Contains(payload, []byte("misalignment")) {
+		return payload, true
+	}
+	updated := payload
+	for _, path := range openAISafetyReviewDetailPaths {
+		if !gjson.GetBytes(updated, path).Exists() {
+			continue
+		}
+		next, err := sjson.DeleteBytes(updated, path)
+		if err != nil {
+			return payload, false
+		}
+		updated = next
+	}
+	return updated, true
+}
+
+// stripOpenAISafetyReviewDetailsFromFailedResponseForClient is the non-streaming
+// counterpart: payload is a bare Responses object, stripped only when failed.
+func stripOpenAISafetyReviewDetailsFromFailedResponseForClient(payload []byte) []byte {
+	if !bytes.Contains(payload, []byte("misalignment")) ||
+		gjson.GetBytes(payload, "status").String() != "failed" ||
+		!gjson.GetBytes(payload, "error.misalignment").Exists() {
+		return payload
+	}
+	next, err := sjson.DeleteBytes(payload, "error.misalignment")
+	if err != nil {
+		return payload
+	}
+	return next
+}
+
 func sanitizeOpenAIResponseFailedEventForClient(payload []byte, eventType string, clientOutputStarted bool) ([]byte, bool) {
 	eventType = strings.TrimSpace(eventType)
 	isFailedEvent := eventType == "response.failed"
@@ -2198,6 +2249,11 @@ func sanitizeOpenAIResponseFailedEventForClient(payload []byte, eventType string
 	if rewritten, changed := sanitizeOpenAICapacityShedErrorCodeForClient(updated); changed {
 		updated = rewritten
 	}
+	next, ok := stripOpenAISafetyReviewDetailsForClientEvent(updated, eventType)
+	if !ok {
+		return payload, false
+	}
+	updated = next
 	if !isFailedEvent {
 		return updated, !bytes.Equal(updated, payload)
 	}

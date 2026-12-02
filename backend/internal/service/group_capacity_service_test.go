@@ -52,6 +52,14 @@ type groupCapacitySessionCacheStub struct {
 	idleTimeouts map[int64]time.Duration
 }
 
+func (s *groupCapacitySessionCacheStub) RegisterSessionWithClaim(context.Context, int64, string, int, time.Duration) (bool, string, error) {
+	return true, "", nil
+}
+
+func (s *groupCapacitySessionCacheStub) ReleaseSessionClaim(context.Context, int64, string, string) error {
+	return nil
+}
+
 func (s *groupCapacitySessionCacheStub) GetActiveSessionCountBatch(_ context.Context, accountIDs []int64, idleTimeouts map[int64]time.Duration) (map[int64]int, error) {
 	s.requested = append([]int64(nil), accountIDs...)
 	s.idleTimeouts = make(map[int64]time.Duration, len(idleTimeouts))

@@ -11,15 +11,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newContentModerationTestService(t *testing.T, settings SettingRepository, repo ContentModerationRepository, hashes ContentModerationHashCache, groups GroupRepository, users UserRepository, proxies ProxyRepository, invalidator APIKeyAuthCacheInvalidator, email *EmailService) *ContentModerationService {
+func newContentModerationTestService(t testing.TB, settings SettingRepository, repo ContentModerationRepository, hashes ContentModerationHashCache, groups GroupRepository, users UserRepository, proxies ProxyRepository, invalidator APIKeyAuthCacheInvalidator, email *EmailService) *ContentModerationService {
 	t.Helper()
 	svc := NewContentModerationService(settings, repo, hashes, groups, users, proxies, invalidator, email)
+	cleanupContentModerationTestService(t, svc)
+	return svc
+}
+
+func cleanupContentModerationTestService(t testing.TB, svc *ContentModerationService) {
+	t.Helper()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		require.NoError(t, svc.Shutdown(ctx))
 	})
-	return svc
 }
 
 type lifecycleBlockedLogRepo struct {

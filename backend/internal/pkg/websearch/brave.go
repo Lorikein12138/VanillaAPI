@@ -3,7 +3,6 @@ package websearch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -53,29 +52,29 @@ func (b *BraveProvider) Search(ctx context.Context, req SearchRequest) (*SearchR
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("brave: build request: %w", err)
+		return nil, searchRequestFailure(braveProviderName, "build request", err)
 	}
 	httpReq.Header.Set("X-Subscription-Token", b.apiKey)
 	httpReq.Header.Set("Accept", "application/json")
 
 	resp, err := b.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("brave: request failed: %w", err)
+		return nil, searchRequestFailure(braveProviderName, "request failed", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
-	if err != nil {
-		return nil, fmt.Errorf("brave: read body: %w", err)
+	if resp.StatusCode != http.StatusOK {
+		return nil, searchStatusFailure(braveProviderName, resp.StatusCode)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("brave: status %d: %s", resp.StatusCode, truncateBody(body))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
+	if err != nil {
+		return nil, searchRequestFailure(braveProviderName, "read body", err)
 	}
 
 	var raw braveResponse
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("brave: decode response: %w", err)
+		return nil, searchRequestFailure(braveProviderName, "decode response", err)
 	}
 
 	results := make([]SearchResult, 0, len(raw.Web.Results))

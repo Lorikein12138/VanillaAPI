@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -40,7 +41,8 @@ var (
 	// ARGV[1] = maxSessions
 	// ARGV[2] = idleTimeout（秒）
 	// ARGV[3] = sessionUUID
-	// 返回: 1 = 允许, 0 = 拒绝
+	// ARGV[4] = optional ownership token
+	// 返回: 2 = 新建并持有 claim, 1 = 允许, 0 = 拒绝
 	registerSessionScript = redis.NewScript(`
 		-- Redis 3.2-4.x compat: opt into effects replication so redis.call('TIME')
 		-- replicates correctly. No-op on Redis 5.0+ (effects replication is default).
@@ -63,6 +65,7 @@ var (
 		if exists ~= false then
 			-- 会话已存在，刷新时间戳
 			redis.call('ZADD', key, now, sessionUUID)
+			redis.call('DEL', KEYS[2])
 			redis.call('EXPIRE', key, idleTimeout + 60)
 			return 1
 		end
@@ -73,11 +76,24 @@ var (
 			-- 未达上限，添加新会话
 			redis.call('ZADD', key, now, sessionUUID)
 			redis.call('EXPIRE', key, idleTimeout + 60)
+			if ARGV[4] ~= '' then
+				redis.call('SET', KEYS[2], ARGV[4], 'EX', idleTimeout + 60)
+				return 2
+			end
+			redis.call('DEL', KEYS[2])
 			return 1
 		end
 
 		-- 达到上限，拒绝新会话
 		return 0
+	`)
+
+	releaseSessionClaimScript = redis.NewScript(`
+		if redis.call('GET', KEYS[2]) ~= ARGV[2] then
+			return 0
+		end
+		redis.call('DEL', KEYS[2])
+		return redis.call('ZREM', KEYS[1], ARGV[1])
 	`)
 
 	// refreshSessionScript 刷新会话时间戳
@@ -99,6 +115,7 @@ var (
 		local exists = redis.call('ZSCORE', key, sessionUUID)
 		if exists ~= false then
 			redis.call('ZADD', key, now, sessionUUID)
+			redis.call('DEL', KEYS[2])
 			redis.call('EXPIRE', key, idleTimeout + 60)
 		end
 		return 1
@@ -171,6 +188,7 @@ func NewSessionLimitCache(rdb *redis.Client, defaultIdleTimeoutMinutes int) serv
 	ctx := context.Background()
 	scripts := []*redis.Script{
 		registerSessionScript,
+		releaseSessionClaimScript,
 		refreshSessionScript,
 		getActiveSessionCountScript,
 		isSessionActiveScript,
@@ -192,6 +210,10 @@ func sessionLimitKey(accountID int64) string {
 	return fmt.Sprintf("%s%d", sessionLimitKeyPrefix, accountID)
 }
 
+func sessionLimitClaimKey(accountID int64, sessionUUID string) string {
+	return "session_limit:claim:" + strconv.FormatInt(accountID, 10) + ":" + sessionUUID
+}
+
 // windowCostKey 生成窗口费用缓存的 Redis 键
 func windowCostKey(accountID int64) string {
 	return fmt.Sprintf("%s%d", windowCostKeyPrefix, accountID)
@@ -199,8 +221,22 @@ func windowCostKey(accountID int64) string {
 
 // RegisterSession 注册会话活动
 func (c *sessionLimitCache) RegisterSession(ctx context.Context, accountID int64, sessionUUID string, maxSessions int, idleTimeout time.Duration) (bool, error) {
+	result, err := c.registerSession(ctx, accountID, sessionUUID, maxSessions, idleTimeout, "")
+	return result != 0 || err != nil, err
+}
+
+func (c *sessionLimitCache) RegisterSessionWithClaim(ctx context.Context, accountID int64, sessionUUID string, maxSessions int, idleTimeout time.Duration) (bool, string, error) {
+	claim := uuid.NewString()
+	result, err := c.registerSession(ctx, accountID, sessionUUID, maxSessions, idleTimeout, claim)
+	if result != 2 || err != nil {
+		claim = ""
+	}
+	return result != 0 || err != nil, claim, err
+}
+
+func (c *sessionLimitCache) registerSession(ctx context.Context, accountID int64, sessionUUID string, maxSessions int, idleTimeout time.Duration, claim string) (int, error) {
 	if sessionUUID == "" || maxSessions <= 0 {
-		return true, nil // 无效参数，默认允许
+		return 1, nil // 无效参数，默认允许
 	}
 
 	key := sessionLimitKey(accountID)
@@ -209,11 +245,14 @@ func (c *sessionLimitCache) RegisterSession(ctx context.Context, accountID int64
 		idleTimeoutSeconds = int(c.defaultIdleTimeout.Seconds())
 	}
 
-	result, err := registerSessionScript.Run(ctx, c.rdb, []string{key}, maxSessions, idleTimeoutSeconds, sessionUUID).Int()
-	if err != nil {
-		return true, err // 失败开放：缓存错误时允许请求通过
+	return registerSessionScript.Run(ctx, c.rdb, []string{key, sessionLimitClaimKey(accountID, sessionUUID)}, maxSessions, idleTimeoutSeconds, sessionUUID, claim).Int()
+}
+
+func (c *sessionLimitCache) ReleaseSessionClaim(ctx context.Context, accountID int64, sessionUUID, claim string) error {
+	if sessionUUID == "" || claim == "" {
+		return nil
 	}
-	return result == 1, nil
+	return releaseSessionClaimScript.Run(ctx, c.rdb, []string{sessionLimitKey(accountID), sessionLimitClaimKey(accountID, sessionUUID)}, sessionUUID, claim).Err()
 }
 
 // UnregisterSession 立即移除会话注册（不等待空闲超时）
@@ -237,7 +276,7 @@ func (c *sessionLimitCache) RefreshSession(ctx context.Context, accountID int64,
 		idleTimeoutSeconds = int(c.defaultIdleTimeout.Seconds())
 	}
 
-	_, err := refreshSessionScript.Run(ctx, c.rdb, []string{key}, idleTimeoutSeconds, sessionUUID).Result()
+	_, err := refreshSessionScript.Run(ctx, c.rdb, []string{key, sessionLimitClaimKey(accountID, sessionUUID)}, idleTimeoutSeconds, sessionUUID).Result()
 	return err
 }
 

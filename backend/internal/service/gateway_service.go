@@ -807,6 +807,12 @@ type UpstreamFailoverError struct {
 	ClientStatusCode         int
 	ClientMessage            string
 	StreamFailedFrame        *OpenAIStreamFailedFrame // 触发本次 failover 的流内 failed/error 帧；耗尽时用于错误透传规则匹配
+	// ConnectionResetBeforeOutput marks a connection reset/EOF observed after the
+	// upstream connection was established and before any byte reached the client.
+	// The request body is replayable, so it may be retried once on the same
+	// account over a fresh connection; the reset is not an account failure and
+	// must not trigger sticky-session escape or a schedule-result failure.
+	ConnectionResetBeforeOutput bool
 }
 
 func (e *UpstreamFailoverError) Error() string {
@@ -1087,12 +1093,21 @@ func (s *GatewayService) BindStickySessionUnlessRebound(ctx context.Context, gro
 	return s.BindStickySession(ctx, groupID, sessionHash, accountID)
 }
 
+type deferredGatewayModerationKey struct{}
+
+// WithDeferredGatewayModeration postpones sticky binding and tracks a new session
+// slot so the request can undo its own registration if moderation rejects it.
+func WithDeferredGatewayModeration(ctx context.Context) (context.Context, *AccountSessionClaim) {
+	claim := &AccountSessionClaim{}
+	return context.WithValue(ctx, deferredGatewayModerationKey{}, claim), claim
+}
+
 // bindGatewayStickySessionDuringSelection preserves the normal eager sticky
 // behavior unless a profit gate is installed. Profit-controlled requests bind
 // only after the terminal post-slot check, otherwise a rejected candidate could
 // overwrite a healthy pre-existing sticky binding.
 func (s *GatewayService) bindGatewayStickySessionDuringSelection(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
-	if gatewayProfitControlGateActive(ctx) {
+	if gatewayProfitControlGateActive(ctx) || ctx.Value(deferredGatewayModerationKey{}) != nil {
 		return nil
 	}
 	return s.BindStickySession(ctx, groupID, sessionHash, accountID)

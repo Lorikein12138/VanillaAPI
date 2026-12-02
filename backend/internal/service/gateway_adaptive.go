@@ -1154,7 +1154,8 @@ func observeAdaptiveForwardFailure(ctx context.Context, observation *adaptiveObs
 		return
 	}
 	var upstream *UpstreamFailoverError
-	if !errors.As(err, &upstream) || !adaptiveFailureStatus(upstream.StatusCode) || upstream.IsCredentialFailure() {
+	if !errors.As(err, &upstream) || !adaptiveFailureStatus(upstream.StatusCode) ||
+		upstream.IsCredentialFailure() || upstream.ConnectionResetBeforeOutput {
 		return
 	}
 	upstreamModel := model(account)

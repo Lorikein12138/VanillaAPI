@@ -121,8 +121,7 @@ func (s *ContentModerationService) RecordImageSafetyEvent(ctx context.Context, i
 	if !runtimeSnapshot.riskControlEnabled {
 		return
 	}
-	cfg := runtimeSnapshot.config
-	if !cfg.includesGroup(in.GroupID) || !cfg.includesModel(in.Model) {
+	if !runtimeSnapshot.includesGroup(in.GroupID) || !runtimeSnapshot.includesModel(in.Model) {
 		return
 	}
 	var userID *int64
@@ -157,7 +156,7 @@ func (s *ContentModerationService) RecordImageSafetyEvent(ctx context.Context, i
 		Error:           trimRunes(redactContentModerationSecrets(formatImageSafetyUpstreamDetail(in)), maxModerationExcerptRunes*4),
 		CreatedAt:       time.Now(),
 	}
-	s.enqueueRecord(ContentModerationCheckInput{UserID: in.UserID, Endpoint: in.Endpoint}, cfg, log, "", false, false)
+	s.enqueueRecord(ContentModerationCheckInput{UserID: in.UserID, Endpoint: in.Endpoint}, runtimeSnapshot.config, log, "", false, false)
 }
 
 func formatImageSafetyUpstreamDetail(in ImageSafetyRecordInput) string {

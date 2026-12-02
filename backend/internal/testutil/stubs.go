@@ -136,6 +136,12 @@ type StubSessionLimitCache struct{}
 func (c StubSessionLimitCache) RegisterSession(_ context.Context, _ int64, _ string, _ int, _ time.Duration) (bool, error) {
 	return true, nil
 }
+func (c StubSessionLimitCache) RegisterSessionWithClaim(_ context.Context, _ int64, _ string, _ int, _ time.Duration) (bool, string, error) {
+	return true, "", nil
+}
+func (c StubSessionLimitCache) ReleaseSessionClaim(_ context.Context, _ int64, _, _ string) error {
+	return nil
+}
 func (c StubSessionLimitCache) RefreshSession(_ context.Context, _ int64, _ string, _ time.Duration) error {
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -28,6 +29,14 @@ func (s *sessionLimitReleaseCacheStub) UnregisterSession(_ context.Context, acco
 	}
 	s.unregistered[accountID] = append(s.unregistered[accountID], sessionUUID)
 	return nil
+}
+
+func (s *sessionLimitReleaseCacheStub) RegisterSessionWithClaim(context.Context, int64, string, int, time.Duration) (bool, string, error) {
+	return true, "", s.err
+}
+
+func (s *sessionLimitReleaseCacheStub) ReleaseSessionClaim(context.Context, int64, string, string) error {
+	return s.err
 }
 
 func newSessionLimitTestAccount() *Account {

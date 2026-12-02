@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -47,34 +46,34 @@ func (e *ExaProvider) Search(ctx context.Context, req SearchRequest) (*SearchRes
 
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("exa: encode request: %w", err)
+		return nil, searchRequestFailure(exaProviderName, "encode request", err)
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, exaSearchEndpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return nil, fmt.Errorf("exa: build request: %w", err)
+		return nil, searchRequestFailure(exaProviderName, "build request", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("x-api-key", e.apiKey)
 
 	resp, err := e.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("exa: request failed: %w", err)
+		return nil, searchRequestFailure(exaProviderName, "request failed", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
-	if err != nil {
-		return nil, fmt.Errorf("exa: read body: %w", err)
+	if resp.StatusCode != http.StatusOK {
+		return nil, searchStatusFailure(exaProviderName, resp.StatusCode)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("exa: status %d: %s", resp.StatusCode, truncateBody(body))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
+	if err != nil {
+		return nil, searchRequestFailure(exaProviderName, "read body", err)
 	}
 
 	var raw exaResponse
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("exa: decode response: %w", err)
+		return nil, searchRequestFailure(exaProviderName, "decode response", err)
 	}
 
 	results := make([]SearchResult, 0, len(raw.Results))

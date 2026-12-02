@@ -393,6 +393,9 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			account := selection.Account
+			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
+				return
+			}
 			setOpsSelectedAccount(c, account.ID, account.Platform)
 
 			// 检查请求拦截（预热请求、SUGGESTION MODE等）
@@ -668,6 +671,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		// Restart this list when switching to a fallback group.
 		sessionGroupID := currentAPIKey.GroupID
 		var claimedAccountIDs []int64
+		_, deferStickyForModeration := c.Get(pendingAccountModerationContextKey)
 		fs := NewFailoverState(h.maxAccountSwitches, hasBoundSession)
 		retryWithFallback := false
 
@@ -686,6 +690,10 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				zap.Int("failed_account_count", len(fs.FailedAccountIDs)),
 			)
 			selectionCtx := c.Request.Context()
+			var sessionClaim *service.AccountSessionClaim
+			if deferStickyForModeration {
+				selectionCtx, sessionClaim = service.WithDeferredGatewayModeration(selectionCtx)
+			}
 			if channelMapping.Mapped {
 				selectionCtx = service.WithAdaptiveChannelModel(selectionCtx, channelMapping.MappedModel)
 			}
@@ -734,6 +742,10 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				}
 			}
 			account := selection.Account
+			if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.anthropicSecurityAuditError) {
+				h.gatewayService.ReleaseAccountSessionClaim(context.Background(), sessionClaim)
+				return
+			}
 			setOpsSelectedAccount(c, account.ID, account.Platform)
 
 			// [DEBUG-STICKY] 打印账号选择结果
@@ -839,7 +851,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			sessionSlotAccounts[account.ID] = account
 			// 等待路径保持既有 eager 绑定（无门时 helper 直接绑定）；调度器已
 			// 抢槽的直达路径无门时由选号内部绑定，这里只在门下补准入后绑定。
-			if selection.ProfitGateActive() || !selection.Acquired {
+			if deferStickyForModeration || selection.ProfitGateActive() || !selection.Acquired {
 				claimed, err := h.gatewayService.BindStickySessionAfterProfitAdmissionWithClaim(admissionCtx, sessionGroupID, sessionKey, account.ID)
 				if err != nil {
 					reqLog.Warn("gateway.bind_sticky_session_after_profit_admission_failed", zap.Int64("account_id", account.ID), zap.Error(err))
