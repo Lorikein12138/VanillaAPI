@@ -106,7 +106,7 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 	require.False(t, decision.Flagged)
 	require.Zero(t, upstreamHits.Load())
 	require.Empty(t, hashCache.checked, "排除账户不得查询 Redis 违规哈希")
-	require.Empty(t, repo.logs)
+	require.Empty(t, repo.snapshotLogs())
 
 	// 事后 image_safety 与 cyber_policy 是上游给出的判定，排除账户不豁免：仍需留证与计数。
 	svc.RecordImageSafetyEvent(context.Background(), ImageSafetyRecordInput{
@@ -120,8 +120,9 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 		Model:           "gpt-5.4",
 		UpstreamMessage: "cyber policy violation",
 	})
-	require.Len(t, repo.logs, 2, "排除账户不得豁免上游安全事件留证")
-	repo.logs = nil
+	logs := requireContentModerationLogCount(t, &repo.contentModerationTestRepo, 2)
+	require.ElementsMatch(t, []string{ContentModerationActionImageSafety, ContentModerationActionCyberPolicy},
+		[]string{logs[0].Action, logs[1].Action}, "Excluded accounts must still record upstream safety events")
 
 	// 2. 非排除账户 303：正常执行拦截。
 	hashCache.hasResult = false
