@@ -12,7 +12,10 @@ export default {
     "overallSamples": "Samples {count}",
     "title": "Account Scores",
     "description": "View overall account scores and scheduling status by group.",
-    "chooseGroup": "Select a group",
+    "viewGroup": "View accounts",
+    "viewGroupNamed": "View accounts in {name}",
+    "noGroups": "No groups available.",
+    "noMatchingGroups": "No groups match your search.",
     "groupLoadFailed": "Could not load groups. Try refreshing.",
     "settingsLoadFailed": "Could not confirm whether adaptive scheduling is enabled.",
     "disabled": "Adaptive scheduling is off.",
@@ -26,7 +29,6 @@ export default {
     "schedulable": "Schedulable",
     "unschedulable": "Unavailable",
     "expired": "Expired",
-    "noMembers": "This group has no accounts.",
-    "chooseGroupHint": "View overall scores and scheduling status for the accounts in the selected group."
+    "noMembers": "This group has no accounts."
   }
 }

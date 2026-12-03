@@ -477,14 +477,18 @@ func (r *groupRepository) ListAdaptiveScoreOptions(ctx context.Context, afterID 
 		Where(group.IDGT(afterID)).
 		Order(dbent.Asc(group.FieldID)).
 		Limit(limit).
-		Select(group.FieldID, group.FieldName, group.FieldDescription).
+		Select(group.FieldID, group.FieldName, group.FieldDescription,
+			group.FieldPlatform, group.FieldDisplayCategory, group.FieldRateMultiplier).
 		All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	options := make([]service.AdaptiveScoreOption, 0, len(rows))
 	for _, row := range rows {
-		options = append(options, service.AdaptiveScoreOption{ID: row.ID, Name: row.Name, Description: derefString(row.Description)})
+		options = append(options, service.AdaptiveScoreOption{
+			ID: row.ID, Name: row.Name, Description: derefString(row.Description),
+			Platform: row.Platform, DisplayCategory: row.DisplayCategory, RateMultiplier: row.RateMultiplier,
+		})
 	}
 	return options, nil
 }
