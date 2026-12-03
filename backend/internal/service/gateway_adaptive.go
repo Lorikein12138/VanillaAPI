@@ -1291,7 +1291,7 @@ func observeAdminWSTurn(ctx context.Context, account *Account, payload []byte, r
 		return
 	}
 	observed := result.UpstreamResponseServiceTier
-	if observed != "" && adaptiveTierBucket(adaptiveTier(observed)) != route.tier && !(account.IsOpenAIOAuthLike() && codexOAuthResponseTierIsNonAuthoritative(observed)) {
+	if observed != "" && adaptiveTierBucket(adaptiveTier(observed)) != route.tier && (!account.IsOpenAIOAuthLike() || !codexOAuthResponseTierIsNonAuthoritative(observed)) {
 		return
 	}
 	adaptiveTelemetryForContext(ctx).recordMinute(key, adaptiveSample{at: time.Now(), latency: result.scoreWSLatency, success: true})
