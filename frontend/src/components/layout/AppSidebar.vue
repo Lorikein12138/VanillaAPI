@@ -516,6 +516,26 @@ const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' })
 }
 
+const AccountScoreIcon = {
+  render: () => h(Icon, { name: 'badge' })
+}
+
+const OpsIcon = {
+  render: () => h(Icon, { name: 'pulse' })
+}
+
+const DetectionIcon = {
+  render: () => h(Icon, { name: 'beaker' })
+}
+
+const AffiliateIcon = {
+  render: () => h(Icon, { name: 'userPlus' })
+}
+
+const RedeemIcon = {
+  render: () => h(Icon, { name: 'swap' })
+}
+
 const BellIcon = {
   render: () =>
     h(
@@ -755,7 +775,7 @@ const flagBatchImageAccess = () => canUseBatchImage.value
 // 显示顺序由 finalizeNav 按字数与 weight 决定，自定义菜单固定排在末尾。
 function buildSelfNavItems(withDashboard: boolean, publicOnly = false): NavItem[] {
   const items: NavItem[] = [
-    { path: '/group-detection', label: t('channelDetection.publicTitle'), icon: SignalIcon, weight: 64, featureFlag: () => detectionStore.publicEnabled },
+    { path: '/group-detection', label: t('channelDetection.publicTitle'), icon: DetectionIcon, weight: 64, featureFlag: () => detectionStore.publicEnabled },
   ]
   if (publicOnly) return items
   if (withDashboard) {
@@ -770,8 +790,8 @@ function buildSelfNavItems(withDashboard: boolean, publicOnly = false): NavItem[
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, weight: 80, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, weight: 95, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, weight: 75, hideInSimpleMode: true, featureFlag: flagPayment },
-    { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, weight: 70, hideInSimpleMode: true },
-    { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, weight: 50, hideInSimpleMode: true, featureFlag: flagAffiliate },
+    { path: '/redeem', label: t('nav.redeem'), icon: RedeemIcon, weight: 70, hideInSimpleMode: true },
+    { path: '/affiliate', label: t('nav.affiliate'), icon: AffiliateIcon, weight: 50, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon, weight: 45 },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, weight: 44, featureFlag: flagMCP },
   )
@@ -826,7 +846,7 @@ const customMenuItemsForAdmin = computed(() => {
 const adminNavItems = computed((): NavItem[] => {
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon, weight: 100 },
-    { path: '/admin/ops', label: t('nav.ops'), icon: ChartIcon, weight: 84, featureFlag: flagOpsMonitoring },
+    { path: '/admin/ops', label: t('nav.ops'), icon: OpsIcon, weight: 84, featureFlag: flagOpsMonitoring },
     { path: '/admin/users', label: t('nav.users'), icon: UsersIcon, weight: 86, hideInSimpleMode: true },
     { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon, weight: 88 },
     {
@@ -839,7 +859,7 @@ const adminNavItems = computed((): NavItem[] => {
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon, weight: 90, featureFlag: () => !authStore.isSimpleMode },
         { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, weight: 80, featureFlag: () => !authStore.isSimpleMode && flagChannelMonitor() },
-        { path: '/admin/channels/detection', label: t('channelDetection.adminTitle'), icon: SignalIcon, weight: 70, featureFlag: () => adminSettingsStore.channelDetectionEnabled },
+        { path: '/admin/channels/detection', label: t('channelDetection.adminTitle'), icon: DetectionIcon, weight: 70, featureFlag: () => adminSettingsStore.channelDetectionEnabled },
       ],
     },
     // 「仅充值」站点连管理端的「订阅管理」入口也一并收起（路由本身不拦截）。
@@ -866,7 +886,7 @@ const adminNavItems = computed((): NavItem[] => {
       path: '/admin/affiliates',
       weight: 64,
       label: t('nav.affiliateManagement'),
-      icon: UsersIcon,
+      icon: AffiliateIcon,
       hideInSimpleMode: true,
       expandOnly: true,
       featureFlag: flagAffiliate,
@@ -907,7 +927,7 @@ const adminNavItems = computed((): NavItem[] => {
   const sorted = sortNavByLabel(shown)
   if (flagAdaptiveAccountScores()) {
     const accountsIndex = sorted.findIndex((item) => item.path === '/admin/accounts')
-    sorted.splice(accountsIndex + 1, 0, { path: '/admin/account-scores', label: t('nav.accountScores'), icon: SignalIcon })
+    sorted.splice(accountsIndex + 1, 0, { path: '/admin/account-scores', label: t('nav.accountScores'), icon: AccountScoreIcon })
   }
   for (const cm of customMenuItemsForAdmin.value) {
     sorted.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
