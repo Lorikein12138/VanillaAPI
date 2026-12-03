@@ -4,9 +4,9 @@ import { createI18n } from 'vue-i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdaptiveAccountScoresPage, AdaptiveScoreMember, AdaptiveScoreOption, AdaptiveScoreV1 } from '@/api/admin/groups'
 import accountScores from '@/i18n/locales/en/admin/accountScores'
+import dashboard from '@/i18n/locales/en/dashboard'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import AccountScoresView from '../AccountScoresView.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 
 const api = vi.hoisted(() => ({
   groups: vi.fn(), scores: vi.fn(), settings: vi.fn(), payment: vi.fn(),
@@ -57,14 +57,18 @@ function page(groupId: number, items: AdaptiveScoreMember[], pageNumber = 1): Ad
   }
 }
 
-function groupPage(items: { id: number; name: string; description?: string }[], nextAfterId: number | null = null) {
+function groupPage(items: (Omit<AdaptiveScoreOption, 'description'> & { description?: string })[], nextAfterId: number | null = null) {
   return { items: items.map(({ description = '', ...item }): AdaptiveScoreOption => ({ ...item, description })), next_after_id: nextAfterId }
 }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => { resolve = done })
-  return { promise, resolve }
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, resolve, reject }
 }
 
 let wrapper: VueWrapper | undefined
@@ -73,8 +77,16 @@ function setup(pinia = createPinia()) {
   const i18n = createI18n({
     legacy: false, locale: 'en', messages: {
       en: {
-        admin: { ...accountScores, groups: { searchGroups: 'Search groups' } },
-        common: { loading: 'Loading', refresh: 'Refresh', noData: 'No data', noOptionsFound: 'No options' },
+        admin: {
+          ...accountScores,
+          groups: {
+            searchGroups: 'Search groups',
+            columns: { name: 'Name', platform: 'Platform', rateMultiplier: 'Rate' },
+            platforms: { anthropic: 'Anthropic', openai: 'OpenAI', deepseek: 'DeepSeek', composite: 'Composite' },
+          },
+        },
+        common: { loading: 'Loading', refresh: 'Refresh', noData: 'No data', closeDialog: 'Close dialog', clear: 'Clear' },
+        keys: { providers: dashboard.keys.providers },
         pagination: { next: 'Next', previous: 'Previous', pageOf: '{page} of {total}' },
       },
     },
@@ -111,12 +123,15 @@ function setup(pinia = createPinia()) {
 }
 
 function groupOptions(view: VueWrapper) {
-  return view.findAll('[role="listbox"] [role="option"]')
+  return view.findAll('button[aria-haspopup="dialog"]')
+}
+
+function groupNames(view: VueWrapper) {
+  return groupOptions(view).map((option) => option.attributes('aria-label').replace('View accounts in ', ''))
 }
 
 async function selectGroup(view: VueWrapper, name: string) {
-  await view.get('#account-scores-group').trigger('click')
-  const option = groupOptions(view).find((item) => item.text() === name)
+  const option = groupOptions(view).find((item) => item.attributes('aria-label') === `View accounts in ${name}`)
   if (!option) throw new Error(`Group missing: ${name}`)
   await option.trigger('click')
 }
@@ -158,53 +173,80 @@ describe('Account Scores', () => {
   })
 
 
-  it('shows a compact prompt and searches both pages of groups locally in order', async () => {
-    const groups = Array.from({ length: 31 }, (_, i) => ({ id: i + 1, name: `Group ${i + 1}` }))
-    api.groups.mockResolvedValueOnce(groupPage(groups, 31))
-      .mockResolvedValueOnce(groupPage([
-        { id: 32, name: 'Disabled group' },
-        { id: 33, name: 'Composite group' },
-        { id: 34, name: 'Unsampled group', description: 'Only match by description' },
-      ]))
-    api.scores.mockResolvedValueOnce({ ...page(34, []), total: 0, max_queryable_total: 0 })
+  it('publishes all group pages in provider and ascending rate order, preserving ties by ID', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList)
+    const lastGroups = deferred<ReturnType<typeof groupPage>>()
+    api.groups.mockResolvedValueOnce(groupPage([
+      { id: 1, name: 'Composite group', platform: 'composite', rate_multiplier: 0 },
+      { id: 2, name: 'Domestic override', platform: 'openai', display_category: 'domestic', rate_multiplier: 4 },
+      { id: 3, name: 'OpenAI high', platform: 'openai', rate_multiplier: 3 },
+      { id: 4, name: 'Anthropic high', platform: 'anthropic', rate_multiplier: 9 },
+      { id: 5, name: 'Anthropic first tie', platform: 'anthropic', rate_multiplier: 2 },
+    ], 5)).mockReturnValueOnce(lastGroups.promise)
+    api.scores.mockResolvedValueOnce({ ...page(8, []), total: 0, max_queryable_total: 0 })
     const { wrapper } = setup()
     await flushPromises()
 
-    const empty = wrapper.getComponent(EmptyState)
-    const trigger = wrapper.get('#account-scores-group')
-    expect(empty.text()).toContain('Select a group')
-    expect(empty.element.parentElement?.classList.contains('card')).toBe(true)
-    expect(empty.element.parentElement?.contains(trigger.element)).toBe(true)
-    expect(wrapper.find('.table-page-layout').exists()).toBe(false)
-    expect(wrapper.findAll('button')).toHaveLength(1)
-    expect(wrapper.find('[data-test="member-next"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Loading')
+    expect(groupNames(wrapper)).toEqual([])
     expect(api.scores).not.toHaveBeenCalled()
-    expect(api.groups).toHaveBeenCalledTimes(2)
     const signal = api.groups.mock.calls[0][1] as AbortSignal
-    expect(signal).toBeInstanceOf(AbortSignal)
-    expect(api.groups.mock.calls).toEqual([[0, signal], [31, signal]])
+    expect(api.groups.mock.calls).toEqual([[0, signal], [5, signal]])
 
-    await trigger.trigger('click')
-    expect(groupOptions(wrapper)).toHaveLength(34)
-    expect(groupOptions(wrapper)[30].text()).toBe('Group 31')
-    expect(groupOptions(wrapper).slice(-3).map((option) => option.text())).toEqual([
-      'Disabled group', 'Composite group', 'Unsampled group',
+    lastGroups.resolve(groupPage([
+      { id: 6, name: 'Legacy group' },
+      { id: 7, name: 'Domestic low', platform: 'deepseek', rate_multiplier: 1 },
+      { id: 8, name: 'Unsampled group', platform: 'openai', rate_multiplier: 1, description: 'Only match by description' },
+      { id: 9, name: 'Anthropic second tie', platform: 'anthropic', rate_multiplier: 2 },
+    ]))
+    await flushPromises()
+    expect(groupNames(wrapper)).toEqual([
+      'Anthropic first tie', 'Anthropic second tie', 'Anthropic high', 'Unsampled group', 'OpenAI high',
+      'Domestic low', 'Domestic override', 'Composite group', 'Legacy group',
     ])
-    const search = wrapper.get('[aria-label="Search groups"]')
+    const headingNames = () => wrapper.findAll('li > h2').map((heading) => heading.text())
+    expect(headingNames()).toEqual(['Anthropic', 'OpenAI', 'Chinese AI', 'Other'])
+    expect(wrapper.text()).toContain('0×')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(api.scores).not.toHaveBeenCalled()
+    const search = wrapper.get('#account-scores-group-search')
+    await search.setValue('no matching group')
+    expect(wrapper.text()).toContain('No groups match your search.')
+    expect(headingNames()).toEqual([])
+    await button(wrapper, 'Clear').trigger('click')
+    expect(groupNames(wrapper)).toHaveLength(9)
+    await search.setValue('domestic override')
+    expect(groupNames(wrapper)).toEqual(['Domestic override'])
+    expect(headingNames()).toEqual(['Chinese AI'])
+    expect(groupOptions(wrapper)[0].element.closest('li')?.textContent).toContain('OpenAI')
     await search.setValue('match by description')
-    expect(groupOptions(wrapper).map((option) => option.text())).toEqual(['Unsampled group'])
-    await groupOptions(wrapper)[0].trigger('click')
+    expect(groupNames(wrapper)).toEqual(['Unsampled group'])
+    const trigger = groupOptions(wrapper)[0]
+    await trigger.trigger('click')
     await flushPromises()
     expect(api.groups).toHaveBeenCalledTimes(2)
     expect(api.scores).toHaveBeenCalledTimes(1)
-    expect(api.scores).toHaveBeenCalledWith(34, 1, 20, expect.any(AbortSignal))
-    expect(wrapper.get('#account-scores-group').element).toBe(trigger.element)
-    expect(document.activeElement).toBe(trigger.element)
-    expect(wrapper.findComponent(EmptyState).exists()).toBe(false)
+    expect(api.scores).toHaveBeenCalledWith(8, 1, 20, expect.any(AbortSignal))
+    expect(wrapper.get('[role="dialog"] h3').text()).toBe('Unsampled group')
     expect(wrapper.text()).toContain('This group has no accounts.')
-    await wrapper.get('[aria-label="Clear selection"]').trigger('click')
-    expect(wrapper.findComponent(EmptyState).exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get('[aria-label="Close dialog"]').element)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    expect(groupNames(wrapper)).toEqual(['Unsampled group'])
     expect(api.scores).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an empty group directory and lets the administrator reload it', async () => {
+    api.groups.mockResolvedValueOnce(groupPage([]))
+    const { wrapper } = setup()
+    await flushPromises()
+    expect(wrapper.text()).toContain('No groups available.')
+    await button(wrapper, 'Refresh').trigger('click')
+    await flushPromises()
+    expect(groupNames(wrapper)).toEqual(['Group A', 'Group B'])
+    expect(api.scores).not.toHaveBeenCalled()
   })
 
   it('stops on a non-advancing cursor and allows retry from the beginning', async () => {
@@ -222,25 +264,35 @@ describe('Account Scores', () => {
   })
 
   it('removes a deleted group on a score 404 and retries a failed directory refresh', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const directoryReload = deferred<ReturnType<typeof groupPage>>()
     const { wrapper, store } = setup()
     await flushPromises()
     await selectGroup(wrapper, 'Group A')
     await flushPromises()
     expect(wrapper.text()).toContain('A first')
+    const closeButton = wrapper.get<HTMLButtonElement>('[aria-label="Close dialog"]').element
+    closeButton.focus()
+    expect(document.activeElement).toBe(closeButton)
 
     api.scores.mockRejectedValueOnce({ status: 404, reason: 'GROUP_NOT_FOUND' })
-    api.groups.mockRejectedValueOnce({ status: 503 })
+    api.groups.mockReturnValueOnce(directoryReload.promise)
       .mockResolvedValueOnce(groupPage([{ id: 2, name: 'Group B' }, { id: 3, name: 'New group' }]))
-    await button(wrapper, 'Refresh').trigger('click')
+    await vi.advanceTimersByTimeAsync(15_000)
     await flushPromises()
+    const search = wrapper.get<HTMLLabelElement>('label[for="account-scores-group-search"]').element.control
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(search)
+    expect(wrapper.text()).toContain('Loading')
+    directoryReload.reject({ status: 503 })
+    await flushPromises()
+    expect(document.activeElement).toBe(search)
     expect(store.gatewayAdaptiveSchedulingEnabled).toBe(true)
     expect(wrapper.text()).toContain('This group is no longer available.')
     expect(wrapper.text()).toContain('Could not load groups.')
     expect(wrapper.text()).not.toContain('A first')
-    const trigger = wrapper.get('#account-scores-group')
-    await trigger.trigger('click')
-    expect(groupOptions(wrapper).map((option) => option.text())).toEqual(['Group B'])
-    await trigger.trigger('click')
+    expect(groupNames(wrapper)).toEqual(['Group B'])
 
     await button(wrapper, 'Refresh').trigger('click')
     await flushPromises()
@@ -281,6 +333,8 @@ describe('Account Scores', () => {
       ...member(1, 'Account with evidence'),
       overall_score: 72,
       overall_sample_count: 12,
+      overall_failures: 2,
+      overall_since: observedAt,
       v1: [bucket],
       v2: [{
         ...bucket, model: 'chat-model', wire: 'chat_completions', workloads: ['text'],
@@ -300,19 +354,19 @@ describe('Account Scores', () => {
     expect(cells(1).get('[data-test="name"]').text()).toContain('Account with evidence')
     expect(cells(1).get('[data-test="status"]').text()).toBe('Schedulable')
     expect(cells(3).get('[data-test="status"]').text()).toBe('Unavailable')
-    expect(overall(1)).toMatch(/^72\s*Samples 12$/)
+    expect(overall(1)).toMatch(/^72\s*Succeeded 10 · Failed 2 · Earliest .+\s*Samples 12$/)
     expect(overall(2)).toMatch(/^—\s*Insufficient samples \(1\)$/)
     expect(overall(3)).toMatch(/^0\s*Samples 4$/)
     expect(overall(4)).toMatch(/^—\s*Samples 0$/)
     expect(wrapper.find('#account-scores-dimension').exists()).toBe(false)
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(wrapper.text()).not.toMatch(/Show samples|recent-sol|chat-model/)
 
     api.scores.mockResolvedValueOnce(page(1, [{ ...scored, overall_score: 81 }]))
     await button(wrapper, 'Refresh').trigger('click')
     await flushPromises()
     expect(api.scores).toHaveBeenLastCalledWith(1, 1, 20, expect.any(AbortSignal))
-    expect(overall(1)).toMatch(/^81\s*Samples 12$/)
+    expect(overall(1)).toMatch(/^81\s*Succeeded 10 · Failed 2 · Earliest .+\s*Samples 12$/)
   })
 
   it('keeps the member list when the entire group has no samples', async () => {
@@ -323,6 +377,56 @@ describe('Account Scores', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('No evidence yet')
     expect(wrapper.get('[data-test="row-1"] [data-test="overall"]').text()).toMatch(/^—\s*Samples 0$/)
+  })
+
+  it('cancels on a quick switch and close, ignoring both late responses', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const oldA = deferred<AdaptiveAccountScoresPage>()
+    const oldB = deferred<AdaptiveAccountScoresPage>()
+    api.scores.mockReturnValueOnce(oldA.promise).mockReturnValueOnce(oldB.promise)
+      .mockResolvedValueOnce({
+        ...page(1, [member(1, 'Fresh account')]),
+        overall_scope: 'shared', overall_partial: true,
+      })
+    const { wrapper } = setup()
+    await flushPromises()
+    await selectGroup(wrapper, 'Group A')
+    await selectGroup(wrapper, 'Group B')
+    expect(wrapper.get('[role="dialog"] h3').text()).toBe('Group B')
+    expect(api.scores.mock.calls[0][3].aborted).toBe(true)
+    oldA.resolve(page(1, [member(1, 'Old A')]))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Old A')
+
+    await wrapper.get('[aria-label="Close dialog"]').trigger('click')
+    expect(api.scores.mock.calls[1][3].aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(api.scores).toHaveBeenCalledTimes(2)
+
+    await selectGroup(wrapper, 'Group A')
+    await flushPromises()
+    oldB.resolve(page(2, [member(2, 'Old B')]))
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Old B')
+    expect(wrapper.text()).toContain('Fresh account')
+    expect(wrapper.text()).toContain('Shared totals update asynchronously.')
+    expect(wrapper.text()).toContain('Local writes delayed or samples missing.')
+    expect(api.scores.mock.calls.map(([groupId, page]) => [groupId, page])).toEqual([[1, 1], [2, 1], [1, 1]])
+  })
+
+  it('offers manual retry after the first account request fails', async () => {
+    api.scores.mockRejectedValueOnce({ status: 503 })
+    const { wrapper } = setup()
+    await flushPromises()
+    await selectGroup(wrapper, 'Group A')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Could not refresh this page.')
+    expect(wrapper.text()).not.toContain('This group has no accounts.')
+    await button(wrapper, 'Refresh').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('A first')
+    expect(wrapper.text()).not.toContain('Could not refresh this page.')
   })
 
   it('pauses hidden polling, retains data on transient failure, then stops when the gate closes', async () => {
@@ -378,7 +482,7 @@ describe('Account Scores', () => {
     await flushPromises()
     expect(api.settings).toHaveBeenCalledTimes(4)
     expect(store.gatewayAdaptiveSchedulingEnabled).toBe(true)
-    expect(second.get('#account-scores-group').exists()).toBe(true)
+    expect(groupNames(second)).toEqual(['Group A', 'Group B'])
     expect(api.scores).toHaveBeenCalledTimes(1)
   })
 
@@ -421,15 +525,20 @@ describe('Account Scores', () => {
     await flushPromises()
     await selectGroup(wrapper, 'Group A')
     const signal = api.scores.mock.calls[0][3] as AbortSignal
+    const closeButton = wrapper.get<HTMLButtonElement>('[aria-label="Close dialog"]').element
+    closeButton.focus()
+    expect(document.activeElement).toBe(closeButton)
 
     store.setGatewayAdaptiveSchedulingEnabled(false)
     await flushPromises()
     expect(signal.aborted).toBe(true)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(button(wrapper, 'Refresh').element)
     await button(wrapper, 'Refresh').trigger('click')
     await flushPromises()
     oldScores.resolve(page(1, [member(1, 'Stale result')]))
     await flushPromises()
-    expect(wrapper.getComponent(EmptyState).exists()).toBe(true)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Stale result')
     expect(api.scores).toHaveBeenCalledTimes(1)
   })

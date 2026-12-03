@@ -12,7 +12,10 @@ export default {
     "overallSamples": "样本数 {count}",
     "title": "账号评分",
     "description": "按分组查看账号综合分和调度状态。",
-    "chooseGroup": "选择分组",
+    "viewGroup": "查看账号",
+    "viewGroupNamed": "查看分组 {name} 的账号",
+    "noGroups": "暂无可用分组。",
+    "noMatchingGroups": "没有符合搜索条件的分组。",
     "groupLoadFailed": "分组加载失败，请刷新重试。",
     "settingsLoadFailed": "无法确认自适应调度开关状态。",
     "disabled": "自适应调度已关闭。",
@@ -26,7 +29,6 @@ export default {
     "schedulable": "可调度",
     "unschedulable": "不可调度",
     "expired": "已过期",
-    "noMembers": "该分组没有账号。",
-    "chooseGroupHint": "查看所选分组各账号的综合分与调度状态。"
+    "noMembers": "该分组没有账号。"
   }
 }

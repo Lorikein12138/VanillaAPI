@@ -4,10 +4,12 @@
       <Icon name="search" size="md" class="text-gray-400" />
     </div>
     <input
+      :id="inputId"
       v-model="searchValue"
       type="text"
       class="input pl-10"
       :placeholder="placeholder"
+      :disabled="disabled"
     />
   </div>
 </template>
@@ -19,6 +21,8 @@ import Icon from '@/components/icons/Icon.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
+  inputId?: string
+  disabled?: boolean
   placeholder?: string
   debounceMs?: number
 }>(), {

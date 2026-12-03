@@ -56,9 +56,12 @@ type AdminGroupRepository interface {
 }
 
 type AdaptiveScoreOption struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	Description     string  `json:"description"`
+	Platform        string  `json:"platform"`
+	DisplayCategory string  `json:"display_category"`
+	RateMultiplier  float64 `json:"rate_multiplier"`
 }
 
 type AdaptiveScoreOptionRepository interface {

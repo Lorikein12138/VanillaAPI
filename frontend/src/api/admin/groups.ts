@@ -101,6 +101,9 @@ export interface AdaptiveScoreOption {
   id: number
   name: string
   description: string
+  platform?: string
+  display_category?: string | null
+  rate_multiplier?: number
 }
 
 interface AdaptiveScoreOptionsPage {

@@ -4,64 +4,112 @@
       <p v-if="checkingSettings" role="status">{{ t('common.loading') }}</p>
       <template v-else>
         <p role="status">{{ label(adminSettings.gatewayAdaptiveSchedulingEnabled === false ? 'disabled' : 'settingsLoadFailed') }}</p>
-        <button type="button" class="btn btn-secondary" @click="checkSettings">{{ t('common.refresh') }}</button>
+        <button ref="settingsRefresh" type="button" class="btn btn-secondary" @click="checkSettings">{{ t('common.refresh') }}</button>
       </template>
     </div>
-    <div v-else class="space-y-4">
-      <div :class="{ 'card px-4 pb-6': selectedGroupId === null }">
-        <EmptyState
-          v-if="selectedGroupId === null"
-          class="pb-3 pt-6"
-          :title="label('chooseGroup')"
-          :description="label('chooseGroupHint')"
+    <div v-else class="min-w-0 space-y-4">
+      <div class="w-full sm:max-w-xs">
+        <label ref="groupSearchLabel" for="account-scores-group-search" class="sr-only">{{ t('admin.groups.searchGroups') }}</label>
+        <SearchInput
+          v-model="groupSearch"
+          :placeholder="t('admin.groups.searchGroups')"
+          :disabled="groupsLoading && !missingGroup"
+          input-id="account-scores-group-search"
         />
-        <div
-          class="flex flex-wrap items-center gap-3"
-          :class="selectedGroupId === null ? 'justify-center' : 'justify-between'"
-        >
-          <div class="w-full min-w-0 sm:w-64">
-            <Select
-              id="account-scores-group"
-              :model-value="selectedGroupId"
-              :aria-label="label('chooseGroup')"
-              :options="groupOptions"
-              :placeholder="label('chooseGroup')"
-              :search-placeholder="t('admin.groups.searchGroups')"
-              :loading="groupsLoading"
-              searchable
-              clearable
-              @update:model-value="selectGroup"
-            />
+      </div>
+      <div class="card">
+        <div v-if="missingGroup || groupsError" class="space-y-2 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+          <p v-if="missingGroup" role="status">{{ label('missingGroup') }}</p>
+          <p v-if="groupsError" role="status">{{ label('groupLoadFailed') }}</p>
+          <button v-if="groupsError" type="button" class="btn btn-secondary" :disabled="groupsLoading" @click="loadGroups">
+            {{ t('common.refresh') }}
+          </button>
+        </div>
+        <p v-if="groupsLoading" class="p-4 text-sm text-gray-500 dark:text-gray-400" role="status">
+          {{ t('common.loading') }}
+        </p>
+        <template v-if="filteredGroups.length">
+          <div class="score-group-row hidden bg-gray-50 text-sm text-gray-600 dark:bg-dark-900 dark:text-gray-300 md:grid" aria-hidden="true">
+            <span>{{ t('admin.groups.columns.name') }}</span>
+            <span>{{ t('admin.groups.columns.platform') }}</span>
+            <span class="text-right">{{ t('admin.groups.columns.rateMultiplier') }}</span>
           </div>
-          <div v-if="selectedGroupId !== null" class="flex flex-wrap gap-2">
-            <button type="button" class="btn btn-secondary" :disabled="scoresLoading" @click="loadScores">
+          <ul class="divide-y divide-gray-200 border-gray-200 dark:divide-dark-700 dark:border-dark-700 md:border-t">
+            <li v-for="(group, index) in filteredGroups" :key="group.id">
+              <h2
+                v-if="index === 0 || groupProvider(group) !== groupProvider(filteredGroups[index - 1])"
+                class="border-b border-gray-200 bg-gray-50 px-4 py-2 text-xs font-medium text-gray-600 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300"
+              >
+                {{ t(`keys.providers.${groupProvider(group)}`) }}
+              </h2>
+              <div class="score-group-row grid">
+                <div class="col-span-2 min-w-0 sm:col-span-3 md:col-span-1">
+                  <p class="font-medium text-gray-950 [overflow-wrap:anywhere] dark:text-white">{{ group.name }}</p>
+                  <p v-if="group.description" class="mt-1 text-sm text-gray-500 [overflow-wrap:anywhere] dark:text-gray-400">{{ group.description }}</p>
+                </div>
+                <div class="min-w-0 space-y-1 text-sm">
+                  <p class="text-xs text-gray-500 dark:text-gray-400 md:sr-only">{{ t('admin.groups.columns.platform') }}</p>
+                  <GroupBadge
+                    v-if="group.platform"
+                    :name="t('admin.groups.platforms.' + group.platform, platformLabel(group.platform))"
+                    :platform="group.platform as GroupPlatform"
+                    :show-rate="false"
+                    :truncate="false"
+                  />
+                  <span v-else>—</span>
+                </div>
+                <div class="min-w-0 space-y-1 text-sm text-gray-700 dark:text-gray-300 md:text-right">
+                  <p class="text-xs text-gray-500 dark:text-gray-400 md:sr-only">{{ t('admin.groups.columns.rateMultiplier') }}</p>
+                  <p class="tabular-nums [overflow-wrap:anywhere]">{{ group.rate_multiplier == null ? '—' : group.rate_multiplier + '×' }}</p>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-secondary col-span-2 min-h-11 whitespace-normal sm:col-span-1 md:justify-self-end"
+                  aria-haspopup="dialog"
+                  :aria-label="t('admin.accountScores.viewGroupNamed', { name: group.name })"
+                  @click="openGroup(group, $event)"
+                >
+                  {{ label('viewGroup') }}
+                </button>
+              </div>
+            </li>
+          </ul>
+        </template>
+        <EmptyState
+          v-else-if="!groupsLoading && !groupsError"
+          :title="label(groupOptions.length ? 'noMatchingGroups' : 'noGroups')"
+          :action-text="groupOptions.length ? t('common.clear') : t('common.refresh')"
+          :action-icon="false"
+          @action="groupOptions.length ? groupSearch = '' : loadGroups()"
+        />
+      </div>
+    </div>
+
+    <BaseDialog :show="enabled && selectedGroup !== null" :title="selectedGroup?.name ?? ''" width="extra-wide" @close="closeGroup">
+      <div class="account-scores-detail min-w-0 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3 dark:border-dark-700">
+          <div class="min-w-0 space-y-1 text-sm text-gray-500 dark:text-gray-400">
+            <p v-if="snapshot">
+              {{ t('admin.accountScores.latestSnapshot', { time: dateFormatter.format(new Date(snapshot.observed_at)) }) }}
+            </p>
+            <p v-if="snapshot?.overall_scope || snapshot?.overall_partial" class="text-xs">
+              {{ snapshot.overall_scope ? label(snapshot.overall_scope) : '' }} {{ snapshot.overall_partial ? label('partial') : '' }}
+            </p>
+            <p v-if="scoresLoading" role="status">{{ t('common.loading') }}</p>
+            <p v-if="scoresError" class="text-red-600 dark:text-red-400" role="status">{{ label('refreshFailed') }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn btn-secondary min-h-11" :disabled="scoresLoading" @click="loadScores">
               <Icon name="refresh" size="md" class="mr-2" />{{ t('common.refresh') }}
             </button>
-            <button type="button" class="btn btn-secondary" @click="autoRefresh.setEnabled(!autoEnabled)">
+            <button type="button" class="btn btn-secondary min-h-11" @click="autoRefresh.setEnabled(!autoEnabled)">
               {{ label(autoEnabled ? 'pause' : 'resume') }}
             </button>
           </div>
         </div>
-        <div v-if="missingGroup || groupsError" class="mt-2 text-center text-sm text-red-600 dark:text-red-400">
-          <p v-if="missingGroup" role="status">{{ label('missingGroup') }}</p>
-          <p v-if="groupsError" role="status">{{ label('groupLoadFailed') }}</p>
-          <button type="button" class="btn btn-ghost btn-sm" :disabled="groupsLoading" @click="loadGroups">{{ t('common.refresh') }}</button>
-        </div>
-      </div>
-
-      <template v-if="selectedGroupId !== null">
-        <div v-if="snapshot || scoresError" class="space-y-1">
-          <p v-if="snapshot" class="text-sm text-gray-500 dark:text-gray-400">
-            {{ t('admin.accountScores.latestSnapshot', { time: dateFormatter.format(new Date(snapshot.observed_at)) }) }}
-          </p>
-          <p v-if="snapshot?.overall_scope" class="text-xs text-gray-500 dark:text-gray-400">
-            {{ label(snapshot.overall_scope) }} {{ snapshot.overall_partial ? label('partial') : '' }}
-          </p>
-          <div v-if="snapshot?.items.length" class="flex items-center text-xs text-gray-500 dark:text-gray-400 md:hidden">
-            <span>{{ label('overallScore') }}</span>
-            <HelpTooltip :content="label('overallHint')" trigger="click" width-class="w-48" />
-          </div>
-          <p v-if="scoresError" class="text-sm text-red-600 dark:text-red-400" role="status">{{ label(scoresError) }}</p>
+        <div v-if="snapshot?.items.length" class="flex items-center text-xs text-gray-500 dark:text-gray-400 md:hidden">
+          <span>{{ label('overallScore') }}</span>
+          <HelpTooltip :content="label('overallHint')" trigger="click" width-class="w-48" />
         </div>
         <DataTable
           v-if="snapshot || scoresLoading"
@@ -83,10 +131,10 @@
             <HelpTooltip :content="label('overallHint')" width-class="w-80" />
           </template>
           <template #cell-overall="{ row }">
-            <span v-if="row.overall_since" class="block text-xs text-gray-500 dark:text-gray-400">
+            <span class="text-lg font-semibold tabular-nums text-gray-950 dark:text-white">{{ row.overall_score ?? '—' }}</span>
+            <span v-if="row.overall_since && row.overall_failures != null" class="block text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accountScores.outcomes', { success: row.overall_sample_count - row.overall_failures, failed: row.overall_failures, since: dateFormatter.format(new Date(row.overall_since)) }) }}
             </span>
-            <span class="font-semibold tabular-nums">{{ row.overall_score ?? '—' }}</span>
             <span class="block text-xs text-gray-500 dark:text-gray-400">
               {{ t(row.overall_score === null && row.overall_sample_count > 0
                 ? 'admin.accountScores.overallInsufficient'
@@ -110,26 +158,31 @@
           :show-page-size-selector="false"
           @update:page="changeMemberPage"
         />
-      </template>
-    </div>
+      </div>
+    </BaseDialog>
   </AppLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api'
-import type { AdaptiveAccountScoresPage, AdaptiveScoreMember } from '@/api/admin/groups'
+import type { AdaptiveAccountScoresPage, AdaptiveScoreMember, AdaptiveScoreOption } from '@/api/admin/groups'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import DataTable from '@/components/common/DataTable.vue'
+import GroupBadge from '@/components/common/GroupBadge.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
-import Select, { type SelectOption } from '@/components/common/Select.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import type { Column } from '@/components/common/types'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
+import type { GroupPlatform } from '@/types'
+import { getGroupProvider, KEY_GROUP_PROVIDERS } from '@/utils/keyGroupProviders'
+import { platformLabel } from '@/utils/platformColors'
 
 const { t, locale } = useI18n()
 const label = (key: string) => t(`admin.accountScores.${key}`)
@@ -137,8 +190,19 @@ const adminSettings = useAdminSettingsStore()
 const settingsChecked = ref(false)
 const checkingSettings = ref(true)
 const enabled = computed(() => settingsChecked.value && adminSettings.gatewayAdaptiveSchedulingEnabled === true)
-const groupOptions = ref<SelectOption[]>([])
-const selectedGroupId = ref<number | null>(null)
+const groupOptions = shallowRef<AdaptiveScoreOption[]>([])
+const selectedGroup = shallowRef<AdaptiveScoreOption | null>(null)
+const settingsRefresh = ref<HTMLButtonElement | null>(null)
+const groupSearchLabel = ref<HTMLLabelElement | null>(null)
+let dialogSession = 0
+const groupSearch = ref('')
+const filteredGroups = computed(() => {
+  const query = groupSearch.value.trim().toLowerCase()
+  return query
+    ? groupOptions.value.filter(({ name, description }) =>
+        name.toLowerCase().includes(query) || description.toLowerCase().includes(query))
+    : groupOptions.value
+})
 const groupsLoading = ref(false)
 const groupsError = ref(false)
 const missingGroup = ref(false)
@@ -149,7 +213,7 @@ const memberPage = ref(1)
 const memberPageSize = 20
 const memberTotal = ref(0)
 const scoresLoading = ref(false)
-const scoresError = ref<'refreshFailed' | null>(null)
+const scoresError = ref(false)
 let scoresRequest: AbortController | null = null
 
 const columns = computed<Column[]>(() => [
@@ -163,8 +227,8 @@ const autoRefresh = useAutoRefresh({
   intervals: [15],
   defaultInterval: 15,
   defaultEnabled: true,
-  onRefresh: loadScores,
-  shouldPause: () => document.hidden || !enabled.value || selectedGroupId.value === null || scoresLoading.value,
+  onRefresh: () => { void loadScores() },
+  shouldPause: () => document.hidden || !enabled.value || selectedGroup.value === null || scoresLoading.value,
 })
 const autoEnabled = autoRefresh.enabled
 
@@ -179,6 +243,10 @@ function disableIfUnavailable(error: unknown) {
   return true
 }
 
+function groupProvider(group: AdaptiveScoreOption) {
+  return getGroupProvider({ platform: group.platform ?? '', display_category: group.display_category })
+}
+
 async function loadGroups() {
   if (!enabled.value) return
   groupsRequest?.abort()
@@ -188,18 +256,23 @@ async function loadGroups() {
   groupsError.value = false
   const isCurrent = () => groupsRequest === request && enabled.value
   try {
-    const options: SelectOption[] = []
+    const options: AdaptiveScoreOption[] = []
     let afterId = 0
     while (true) {
       const result = await adminAPI.groups.listAdaptiveScoreOptions(afterId, request.signal)
       if (!isCurrent()) return
       if (!Array.isArray(result?.items)) throw new Error('Invalid adaptive score options')
       let lastId = afterId
-      for (const { id, name, description } of result.items) {
+      for (const { id, name, description, platform, display_category, rate_multiplier } of result.items) {
         if (!Number.isSafeInteger(id) || id <= lastId || typeof name !== 'string' || typeof description !== 'string') {
           throw new Error('Invalid adaptive score option')
         }
-        options.push({ value: id, label: name, description })
+        options.push({
+          id, name, description,
+          platform: typeof platform === 'string' ? platform : undefined,
+          display_category: typeof display_category === 'string' ? display_category : undefined,
+          rate_multiplier: Number.isFinite(rate_multiplier) ? rate_multiplier : undefined,
+        })
         lastId = id
       }
       if (result.next_after_id === null) break
@@ -208,7 +281,9 @@ async function loadGroups() {
       }
       afterId = lastId
     }
-    groupOptions.value = options
+    const providerRank = (group: AdaptiveScoreOption) => KEY_GROUP_PROVIDERS.indexOf(groupProvider(group))
+    const rate = (group: AdaptiveScoreOption) => group.rate_multiplier ?? Number.POSITIVE_INFINITY
+    groupOptions.value = options.sort((a, b) => providerRank(a) - providerRank(b) || rate(a) - rate(b) || a.id - b.id)
   } catch (error) {
     if (isCurrent() && !disableIfUnavailable(error)) groupsError.value = true
   } finally {
@@ -219,56 +294,88 @@ async function loadGroups() {
   }
 }
 
-function selectGroup(value: SelectOption['value']) {
-  const groupId = typeof value === 'number' ? value : null
-  if (selectedGroupId.value === groupId) return
+function openGroup(group: AdaptiveScoreOption, event: MouseEvent) {
+  if (!enabled.value || selectedGroup.value?.id === group.id) return
+  dialogSession++
+  // Keep the opener available to BaseDialog on browsers that don't focus buttons on click.
+  if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus()
   missingGroup.value = false
-  selectedGroupId.value = groupId
+  clearScores()
+  selectedGroup.value = group
   memberPage.value = 1
   memberTotal.value = 0
+  if (autoEnabled.value) autoRefresh.start()
+  void loadScores()
+}
+
+function closeGroup() {
+  autoRefresh.stop()
+  clearScores()
+  selectedGroup.value = null
+  memberPage.value = 1
+  memberTotal.value = 0
+}
+
+async function restoreFocusAfterClose() {
+  const session = dialogSession
+  const closingFocus = document.activeElement
+  const closingDialog = closingFocus?.closest('[role="dialog"]')
+  if (closingFocus !== document.body && !closingDialog?.querySelector('.account-scores-detail')) return
+
+  // Let BaseDialog restore its opener and finish patching the page before using the fallback.
+  await nextTick()
+  if (session !== dialogSession || selectedGroup.value) return
+  if (document.activeElement !== document.body && document.activeElement !== closingFocus) return
+
+  if (!enabled.value) settingsRefresh.value?.focus()
+  else if (missingGroup.value) groupSearchLabel.value?.control?.focus()
 }
 
 function clearScores() {
   scoresRequest?.abort()
   scoresRequest = null
   scoresLoading.value = false
-  scoresError.value = null
+  scoresError.value = false
   snapshot.value = null
   restartCountdown(15)
 }
 
 function changeMemberPage(page: number) {
-  if (page >= 1 && page <= Math.ceil(memberTotal.value / memberPageSize)) memberPage.value = page
+  if (page === memberPage.value || page < 1 || page > Math.ceil(memberTotal.value / memberPageSize)) return
+  clearScores()
+  memberPage.value = page
+  void loadScores()
 }
 
 async function loadScores() {
-  const groupId = selectedGroupId.value
+  const groupId = selectedGroup.value?.id
   if (!enabled.value || typeof groupId !== 'number' || scoresRequest) return
   const request = new AbortController()
   scoresRequest = request
   scoresLoading.value = true
   const page = memberPage.value
-  const isCurrent = () => scoresRequest === request && enabled.value && selectedGroupId.value === groupId
+  const isCurrent = () => scoresRequest === request && enabled.value && selectedGroup.value?.id === groupId
     && memberPage.value === page
   try {
     const result = await adminAPI.groups.getAdaptiveAccountScores(groupId, page, memberPageSize, request.signal)
     if (!isCurrent()) return
     snapshot.value = result
     memberTotal.value = result.max_queryable_total
-    scoresError.value = null
+    scoresError.value = false
     restartCountdown(15)
   } catch (error) {
     if (!isCurrent()) return
     if (disableIfUnavailable(error)) return
     const failure = error as { status?: number } | null
     if (failure?.status === 404) {
-      selectGroup(null)
+      closeGroup()
       missingGroup.value = true
-      groupOptions.value = groupOptions.value.filter((option) => option.value !== groupId)
+      groupOptions.value = groupOptions.value.filter((option) => option.id !== groupId)
       void loadGroups()
+      void restoreFocusAfterClose()
       return
     }
-    scoresError.value = 'refreshFailed'
+    scoresError.value = true
     restartCountdown(Math.min(60, autoRefresh.intervalSeconds.value * 2))
   } finally {
     if (scoresRequest === request) {
@@ -278,26 +385,21 @@ async function loadScores() {
   }
 }
 
-watch([selectedGroupId, memberPage], () => {
-  clearScores()
-  void loadScores()
-})
-
 watch(enabled, (on) => {
   if (on) {
     void loadGroups()
-    autoRefresh.start()
     return
   }
-  autoRefresh.stop()
-  clearScores()
+  const hadOpenGroup = selectedGroup.value !== null
+  closeGroup()
   groupsRequest?.abort()
   groupsRequest = null
   groupsLoading.value = false
   groupOptions.value = []
   groupsError.value = false
   missingGroup.value = false
-  selectGroup(null)
+  groupSearch.value = ''
+  if (hadOpenGroup) void restoreFocusAfterClose()
 }, { immediate: true, flush: 'sync' })
 
 async function checkSettings() {
@@ -332,3 +434,19 @@ function schedulingStatus(row: AdaptiveScoreMember) {
   return label('unschedulable')
 }
 </script>
+
+<style scoped>
+.score-group-row {
+  @apply grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-3;
+}
+
+@media (min-width: 768px) {
+  .score-group-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) minmax(0, 7rem) minmax(8rem, auto);
+  }
+}
+
+:global(.modal-content:has(.account-scores-detail) .modal-title) {
+  overflow-wrap: anywhere;
+}
+</style>

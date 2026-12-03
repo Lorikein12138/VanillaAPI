@@ -33,7 +33,10 @@ func (r *adaptiveScoreRouteGroups) ListAdaptiveScoreOptions(_ context.Context, a
 		if g.ID <= afterID || g.ID == r.deletedID {
 			continue
 		}
-		options = append(options, service.AdaptiveScoreOption{ID: g.ID, Name: g.Name, Description: g.Description})
+		options = append(options, service.AdaptiveScoreOption{
+			ID: g.ID, Name: g.Name, Description: g.Description,
+			Platform: g.Platform, DisplayCategory: g.DisplayCategory, RateMultiplier: g.RateMultiplier,
+		})
 		if len(options) == limit {
 			break
 		}
@@ -68,7 +71,7 @@ func TestAdaptiveScoreOptionsRegisteredRoutesInSimpleMode(t *testing.T) {
 		groups.groups[i] = service.Group{ID: int64(i + 1), Name: fmt.Sprintf("Group %d", i+1)}
 	}
 	groups.groups[10000] = service.Group{ID: 10001, Name: "Composite", Platform: service.PlatformComposite, Status: service.StatusDisabled,
-		Description: "Searchable", ModelAllowlist: service.GroupModelAllowlist{Enabled: true}, RateMultiplier: 7}
+		Description: "Searchable", ModelAllowlist: service.GroupModelAllowlist{Enabled: true}, DisplayCategory: "anthropic", RateMultiplier: 7}
 	groups.groups[10001] = service.Group{ID: 10002, Name: "Empty", Platform: service.PlatformOpenAI, Status: service.StatusActive}
 	svc := service.NewAdminService(cfg, nil, groups, &adaptiveScoreRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	settings := service.NewSettingService(&channelMonitorRouteSettingRepoStub{
@@ -120,8 +123,8 @@ func TestAdaptiveScoreOptionsRegisteredRoutesInSimpleMode(t *testing.T) {
 	require.Equal(t, 200, first.Code, first.Body.String())
 	require.Equal(t, "no-store", first.Header().Get("Cache-Control"))
 	require.JSONEq(t, `{"code":0,"message":"success","data":{"items":[
-		{"id":1,"name":"Group 1","description":""},
-		{"id":2,"name":"Group 2","description":""}
+		{"id":1,"name":"Group 1","description":"","platform":"","display_category":"","rate_multiplier":0},
+		{"id":2,"name":"Group 2","description":"","platform":"","display_category":"","rate_multiplier":0}
 	],"next_after_id":2}}`, first.Body.String())
 
 	// Deleting the cursor row after page one must still leave the next ID first.
@@ -129,15 +132,15 @@ func TestAdaptiveScoreOptionsRegisteredRoutesInSimpleMode(t *testing.T) {
 	second := get(r, options+"?after_id=2&limit=2", token, "")
 	require.Equal(t, 200, second.Code, second.Body.String())
 	require.JSONEq(t, `{"code":0,"message":"success","data":{"items":[
-		{"id":3,"name":"Group 3","description":""},
-		{"id":4,"name":"Group 4","description":""}
+		{"id":3,"name":"Group 3","description":"","platform":"","display_category":"","rate_multiplier":0},
+		{"id":4,"name":"Group 4","description":"","platform":"","display_category":"","rate_multiplier":0}
 	],"next_after_id":4}}`, second.Body.String())
 
 	last := get(r, options+"?after_id=10000&limit=200", token, "")
 	require.Equal(t, 200, last.Code, last.Body.String())
 	require.JSONEq(t, `{"code":0,"message":"success","data":{"items":[
-		{"id":10001,"name":"Composite","description":"Searchable"},
-		{"id":10002,"name":"Empty","description":""}
+		{"id":10001,"name":"Composite","description":"Searchable","platform":"composite","display_category":"anthropic","rate_multiplier":7},
+		{"id":10002,"name":"Empty","description":"","platform":"openai","display_category":"","rate_multiplier":0}
 	],"next_after_id":null}}`, last.Body.String())
 	empty := get(r, options+"?after_id=10002", token, "")
 	require.Equal(t, 200, empty.Code, empty.Body.String())
