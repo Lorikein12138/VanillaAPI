@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   backend:
+    name: Backend Checks
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -62,6 +63,7 @@ jobs:
         run: make test-unit
 
   frontend:
+    name: Frontend Checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -85,7 +87,7 @@ jobs:
       - run: pnpm run test:run --maxWorkers=2 --minWorkers=1
 
   docker-smoke:
-    name: docker-smoke
+    name: Docker Smoke Test
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
