@@ -1,4 +1,4 @@
-name: PR 规范检查
+name: Repository Policy
 
 on:
   pull_request:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   pr-conventions:
-    name: pr-conventions
+    name: PR Conventions
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
