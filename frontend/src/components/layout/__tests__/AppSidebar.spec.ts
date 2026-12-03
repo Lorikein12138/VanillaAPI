@@ -29,16 +29,19 @@ describe('AppSidebar scroll position persistence', () => {
     expect(componentSource).toContain("const sidebarNavRef = ref<HTMLElement | null>(null)")
   })
 
+  it('disables scroll anchoring on the sidebar navigation during layout changes', () => {
+    const sidebarNavStyles = styleSource.match(/\.sidebar-nav\s*\{[^}]*\}/)?.[0]
+    expect(sidebarNavStyles).toContain('overflow-anchor: none;')
+  })
+
   it('saves scroll position on beforeUnmount', () => {
     expect(componentSource).toContain('onBeforeUnmount')
     expect(componentSource).toContain('appStore.sidebarScrollTop')
     expect(componentSource).toContain('sidebarNavRef.value.scrollTop')
   })
 
-  it('restores scroll position on mount', () => {
-    expect(componentSource).toContain('onMounted')
-    expect(componentSource).toContain('appStore.sidebarScrollTop')
-    expect(componentSource).toContain('nextTick')
+  it('restores scroll position once the remounted menu is visible', () => {
+    expect(componentSource).toMatch(/watch\(menuReady,[\s\S]+?await nextTick\(\)[\s\S]+?sidebarNavRef\.value\.scrollTop = appStore\.sidebarScrollTop[\s\S]+?\{ once: true \}\)/)
   })
 })
 
