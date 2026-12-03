@@ -71,9 +71,11 @@ type ChannelDetectionSample struct {
 }
 
 type ChannelDetectionPublicGroup struct {
-	Name   string                  `json:"name"`
-	Model  string                  `json:"model,omitempty"`
-	Sample *ChannelDetectionSample `json:"sample,omitempty"`
+	Platform        string                  `json:"platform,omitempty"`
+	DisplayCategory string                  `json:"display_category,omitempty"`
+	Name            string                  `json:"name"`
+	Model           string                  `json:"model,omitempty"`
+	Sample          *ChannelDetectionSample `json:"sample,omitempty"`
 }
 
 type channelDetectionConfigRecord struct {
@@ -500,7 +502,7 @@ func (s *ChannelDetection) resultGroups(ctx context.Context, feature string, con
 		if err != nil {
 			return nil, err
 		}
-		result := ChannelDetectionPublicGroup{Name: group.Name, Model: selection.Model}
+		result := ChannelDetectionPublicGroup{Platform: group.Platform, DisplayCategory: group.DisplayCategory, Name: group.Name, Model: selection.Model}
 		if image := latest.Images[selection.GroupID]; image.Model == selection.Model {
 			if svg := sanitizeDetectionSVG(image.SVG); svg != "" {
 				sample := image.ChannelDetectionSample

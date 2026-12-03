@@ -34,7 +34,7 @@
     </div>
 
     <!-- Navigation -->
-    <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
+    <nav v-show="menuReady" ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
       <!-- Admin View: Admin menu first, then personal menu -->
       <template v-if="isAdmin">
         <!-- Admin Section -->
@@ -278,7 +278,7 @@ const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
 const desktop = useMediaQuery('(min-width: 1024px)')
 const sidebarRef = ref<HTMLElement | null>(null)
-const isAdmin = computed(() => authStore.isAdmin)
+const isAdmin = computed(() => authStore.isAuthenticated && authStore.isAdmin)
 const sidebarNavRef = ref<HTMLElement | null>(null)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
@@ -1026,24 +1026,20 @@ if (
   document.documentElement.classList.add('dark')
 }
 
-// Fetch admin settings (for feature-gated nav items like Ops).
-watch(
-  isAdmin,
-  (v) => {
-    if (v) {
-      adminSettingsStore.fetch()
-    }
-  },
-  { immediate: true }
-)
+const publicReady = ref(false)
+const menuReady = computed(() => publicReady.value && detectionStore.ready &&
+  (!isAdmin.value || adminSettingsStore.ready))
+
+watch([isAdmin, () => adminSettingsStore.generation], ([admin, owner]) => {
+  publicReady.value = false
+  void Promise.allSettled([appStore.fetchPublicSettings(), refreshBatchImageAccess()])
+    .then(() => { if (owner === adminSettingsStore.generation) publicReady.value = true })
+  if (admin) void adminSettingsStore.fetch()
+}, { immediate: true })
 
 onMounted(() => {
   document.addEventListener('keydown', handleMobileKeydown)
-  void detectionStore.refresh()
-  void refreshBatchImageAccess()
-  if (isAdmin.value) {
-    adminSettingsStore.fetch()
-  }
+  if (!detectionStore.ready || detectionStore.failed) void detectionStore.refresh()
   // Restore sidebar scroll position after route change re-mounts the component
   if (appStore.sidebarScrollTop > 0 && sidebarNavRef.value) {
     void nextTick(() => {

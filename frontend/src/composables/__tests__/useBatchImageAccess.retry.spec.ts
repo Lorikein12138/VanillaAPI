@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const list = vi.hoisted(() => vi.fn())
 vi.mock('@/api/keys', () => ({ keysAPI: { list } }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, sessionSignal: () => new AbortController().signal }) }))
 
 beforeEach(() => { vi.resetModules(); list.mockReset() })
 

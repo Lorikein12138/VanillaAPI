@@ -1027,6 +1027,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 	}
 
 	var rejectedFieldRetryState *openAIResponsesRejectedFieldRetryState
+	var outboundTurn []byte
+	localSends := 0
+	sends := &localSends
+	if hooks != nil {
+		sends = &hooks.adminTurnSends
+	}
 	sendAndRelay := func(turn int, lease *openAIWSConnLease, payload []byte, payloadBytes int, originalModel string, imageBillingModel string, imageSizeTier string, imageInputSize string, requestedReasoningEffort *string) (*OpenAIForwardResult, error) {
 		responseModelObserver := &upstreamResponseModelObserver{}
 		if lease == nil {
@@ -1047,6 +1053,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
+		outboundTurn = upstreamPayload
+		*sends++
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",
@@ -1341,6 +1349,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					ResponseHeaders:               lease.HandshakeHeaders(),
 					Duration:                      time.Since(turnStart),
 					FirstTokenMs:                  firstTokenMs,
+				}
+				if _, conflict := responseModelObserver.adaptiveTier.value(); !conflict && !clientDisconnected && responseModelObserver.scoreTerminal && !responseModelObserver.scoreFirst.IsZero() {
+					result.scoreWSLatency = responseModelObserver.scoreFirst.Sub(turnStart)
 				}
 				replayInput := replayCollector.Items()
 				if account.IsOpenAIOAuthLike() && lease.initializedWithoutWebSearch() {
@@ -1934,6 +1945,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			)
 		}
 
+		outboundTurn = nil
 		result, relayErr := sendAndRelay(turn, sessionLease, currentPayload, currentPayloadBytes, currentOriginalModel, currentImageBillingModel, currentImageSizeTier, currentImageInputSize, currentRequestedReasoningEffort)
 		if relayErr != nil {
 			lastTurnClean = false
@@ -1958,6 +1970,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			if unwrapped := errors.Unwrap(relayErr); unwrapped != nil {
 				finalErr = unwrapped
 			}
+			if *sends == 1 && outboundTurn != nil {
+				observeAdminWSTurn(ctx, account, outboundTurn, nil, finalErr)
+			}
 			if hooks != nil && hooks.AfterTurn != nil {
 				hooks.AfterTurn(turn, nil, finalErr)
 			}
@@ -1967,6 +1982,11 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		turnRetry = 0
 		turnPrevRecoveryTried = false
 		lastTurnFinishedAt = time.Now()
+		if *sends == 1 && outboundTurn != nil {
+			observeAdminWSTurn(ctx, account, outboundTurn, result, nil)
+		}
+		*sends = 0
+		outboundTurn = nil
 		lastTurnClean = true
 		if hooks != nil && hooks.AfterTurn != nil {
 			hooks.AfterTurn(turn, result, nil)

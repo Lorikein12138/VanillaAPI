@@ -434,6 +434,7 @@ type adaptiveSeries struct {
 }
 
 type adaptiveTelemetry struct {
+	minutes      adaptiveMinutes
 	mu           sync.Mutex
 	series       map[adaptiveSampleKey]*adaptiveSeries
 	history      *adaptiveHistory
@@ -454,6 +455,10 @@ func adaptiveTelemetryForContext(ctx context.Context) *adaptiveTelemetry {
 }
 
 func (t *adaptiveTelemetry) observe(key adaptiveSampleKey, now time.Time, latency time.Duration, success bool) {
+	t.recordMinute(key, adaptiveSample{at: now, latency: latency, success: success})
+	if key.scoreOnly && t.minutes.store != nil {
+		return
+	}
 	t.observeAttempt(key, now, latency, success, false)
 }
 
@@ -476,6 +481,9 @@ func (t *adaptiveTelemetry) observeAttempt(key adaptiveSampleKey, now time.Time,
 }
 
 func (t *adaptiveTelemetry) addSample(key adaptiveSampleKey, sample adaptiveSample) {
+	if sample.id == "" {
+		t.recordMinute(key, sample)
+	}
 	t.insertSample(key, sample, false, false)
 }
 
@@ -1075,6 +1083,8 @@ type adaptiveObservation struct {
 	calls           int
 	status          int
 	failureRecorded bool
+	adminDone       bool
+	adminFailure    *adaptiveSampleKey
 	streamOwner     bool
 	streamObserved  bool
 	streamFacts     adaptiveStreamFacts
@@ -1085,6 +1095,13 @@ func beginAdaptiveObservation(ctx context.Context) (context.Context, *adaptiveOb
 		return ctx, nil
 	}
 	observation := &adaptiveObservation{}
+	parent := ctx
+	ctx = WithHTTPUpstreamRetryObserver(ctx, func() {
+		observation.mu.Lock()
+		observation.streamFacts.transportRepeated = true
+		observation.mu.Unlock()
+		NotifyHTTPUpstreamRetry(parent)
+	})
 	return context.WithValue(ctx, adaptiveObservationKey{}, observation), observation
 }
 
@@ -1120,7 +1137,11 @@ func adaptiveHTTPObservation(ctx context.Context) *adaptiveObservation {
 	return observation
 }
 
-func observeAdaptiveGatewayResult(ctx context.Context, observation *adaptiveObservation, account *Account, result *ForwardResult, err error) {
+func observeAdaptiveGatewayResult(ctx context.Context, observation *adaptiveObservation, account *Account, result *ForwardResult, err error, observers ...*upstreamResponseModelObserver) {
+	var observer *upstreamResponseModelObserver
+	if len(observers) > 0 {
+		observer = observers[0]
+	}
 	if result != nil && (result.ClientDisconnect || result.UpstreamResponseModelConflict) {
 		return
 	}
@@ -1130,6 +1151,7 @@ func observeAdaptiveGatewayResult(ctx context.Context, observation *adaptiveObse
 	if result == nil {
 		return
 	}
+	observeAdminSuccess(ctx, observation, account, result.Model, result.UpstreamModel, result.UpstreamResponseModel, result.Stream, observer, result.ServiceTier, result.UpstreamResponseServiceTier, err)
 	observeAdaptiveResult(ctx, observation, account, result.Model, result.UpstreamModel, result.Stream, result.Duration, result.FirstTokenMs, result.ServiceTier, result.UpstreamResponseServiceTier, err)
 }
 
@@ -1150,12 +1172,22 @@ func adaptiveIngressModel(ctx context.Context) string {
 
 func observeAdaptiveForwardFailure(ctx context.Context, observation *adaptiveObservation, account *Account, err error, model func(*Account) string) {
 	route, enabled := gatewayAdaptiveRoute(ctx)
-	if !enabled || route.protected || account == nil || ctx.Err() != nil {
+	if !enabled || account == nil || ctx.Err() != nil {
 		return
 	}
 	var upstream *UpstreamFailoverError
-	if !errors.As(err, &upstream) || !adaptiveFailureStatus(upstream.StatusCode) ||
-		upstream.IsCredentialFailure() || upstream.ConnectionResetBeforeOutput {
+	if errors.As(err, &upstream) && (upstream.IsCredentialFailure() || upstream.ConnectionResetBeforeOutput) {
+		return
+	}
+	if observation != nil && !errors.Is(err, context.Canceled) {
+		observation.mu.Lock()
+		if observation.adminFailure != nil && observation.calls == 1 && !observation.adminDone && !observation.streamFacts.transportRepeated && !observation.streamFacts.aborted {
+			observation.adminDone = true
+			adaptiveTelemetryForContext(ctx).recordMinute(*observation.adminFailure, adaptiveSample{at: time.Now()})
+		}
+		observation.mu.Unlock()
+	}
+	if upstream == nil || !adaptiveFailureStatus(upstream.StatusCode) {
 		return
 	}
 	upstreamModel := model(account)
@@ -1174,7 +1206,12 @@ func observeAdaptiveForwardFailure(ctx context.Context, observation *adaptiveObs
 	}
 	route.tier = adaptiveCandidateTier(ctx, route, account, upstreamModel)
 	if route.tier != "unknown" {
-		observeAdaptiveAttempt(ctx, route, account, upstreamModel, time.Now(), 0, false)
+		if !errors.Is(err, context.Canceled) && observation != nil && !observation.adminDone && !observation.streamFacts.transportRepeated && !observation.streamFacts.aborted {
+			adaptiveTelemetryForContext(ctx).recordMinute(adaptiveContextKey(ctx, route, account, upstreamModel), adaptiveSample{at: time.Now()})
+		}
+		if !route.protected {
+			observeAdaptiveAttempt(ctx, route, account, upstreamModel, time.Now(), 0, false)
+		}
 	}
 }
 
@@ -1216,7 +1253,106 @@ func observeAdaptiveOpenAIResultWithObserver(ctx context.Context, observation *a
 			observedTier = tier
 		}
 	}
+	if route.transport != "ws" && (result.UpstreamTerminalEvent == "" || result.UpstreamTerminalEvent == "response.completed" || result.UpstreamTerminalEvent == "response.done") {
+		observeAdminSuccess(ctx, observation, account, result.Model, result.UpstreamModel, result.UpstreamResponseModel, result.Stream, observer, result.ServiceTier, observedTier, err)
+	}
 	observeAdaptiveResult(ctx, observation, account, result.Model, result.UpstreamModel, result.Stream, result.Duration, result.FirstTokenMs, result.ServiceTier, observedTier, err)
+}
+
+// Native WS settles at the relay, where the outbound turn and every resend
+// are known. The handler still observes only turn one for scheduling.
+func observeAdminWSTurn(ctx context.Context, account *Account, payload []byte, result *OpenAIForwardResult, err error) {
+	route, ok := gatewayAdaptiveRoute(ctx)
+	if !ok || route.transport != "ws" || ctx.Err() != nil {
+		return
+	}
+	ctx = SetGatewayAdaptiveInput(ctx, payload)
+	route, _ = gatewayAdaptiveRoute(ctx)
+	model := openAIRequestPayloadView(payload).Get("model").String()
+	// This frame has already passed outbound policy. Reapplying a rule
+	// for explicit priority could undo a rule that injected missing priority.
+	route.tier = adaptiveTierBucket(route.tier)
+	if account == nil || model == "" || route.tier == "unknown" {
+		return
+	}
+	key := adaptiveContextKey(ctx, route, account, model)
+	if err != nil {
+		var upstream *UpstreamFailoverError
+		if errors.Is(err, context.Canceled) || !errors.As(err, &upstream) || !adaptiveFailureStatus(upstream.StatusCode) || upstream.IsCredentialFailure() || upstream.ConnectionResetBeforeOutput {
+			return
+		}
+		adaptiveTelemetryForContext(ctx).recordMinute(key, adaptiveSample{at: time.Now()})
+		return
+	}
+	if result == nil || result.ClientDisconnect || result.UpstreamResponseModelConflict || (result.UpstreamTerminalEvent != "response.completed" && result.UpstreamTerminalEvent != "response.done") {
+		return
+	}
+	if result.UpstreamResponseModel != "" && !adaptiveStreamModelMatches(account, model, result.UpstreamResponseModel) {
+		return
+	}
+	observed := result.UpstreamResponseServiceTier
+	if observed != "" && adaptiveTierBucket(adaptiveTier(observed)) != route.tier && (!account.IsOpenAIOAuthLike() || !codexOAuthResponseTierIsNonAuthoritative(observed)) {
+		return
+	}
+	adaptiveTelemetryForContext(ctx).recordMinute(key, adaptiveSample{at: time.Now(), latency: result.scoreWSLatency, success: true})
+}
+
+// Conversion adapters stage only an administrator failure. Their routing
+// policy remains unchanged and the outer observation rejects retries.
+func stageAdminHTTPFailure(ctx context.Context, account *Account, model string, status int, sent *string) {
+	o := adaptiveHTTPObservation(ctx)
+	route, ok := gatewayAdaptiveRoute(ctx)
+	if !ok || o == nil || !adaptiveFailureStatus(status) {
+		return
+	}
+	route, ok = adaptiveObservationRoute(ctx, route, account, model, sent, "")
+	if !ok {
+		return
+	}
+	key := adaptiveContextKey(ctx, route, account, model)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.calls == 1 && o.status == status {
+		o.adminFailure = &key
+	}
+}
+
+func observeAdminSuccess(ctx context.Context, o *adaptiveObservation, account *Account, requested, model, reported string, stream bool, observer *upstreamResponseModelObserver, sent *string, tier string, err error) {
+	route, ok := gatewayAdaptiveRoute(ctx)
+	if !ok || account == nil || err != nil || ctx.Err() != nil {
+		return
+	}
+	if model == "" {
+		model = requested
+	}
+	if reported != "" && !adaptiveStreamModelMatches(account, model, reported) {
+		return
+	}
+	route, ok = adaptiveObservationRoute(ctx, route, account, model, sent, tier)
+	if !ok {
+		return
+	}
+	now := time.Now()
+	if route.transport == "ws" {
+		return
+	}
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.adminDone || o.calls != 1 || o.status < 200 || o.status >= 300 || o.streamFacts.transportRepeated || o.streamFacts.aborted {
+		return
+	}
+	latency := now.Sub(o.first)
+	if stream || adaptiveTextStream(route) {
+		if o.streamFacts.sent || observer == nil || !observer.scoreTerminal || observer.scoreFirst.IsZero() {
+			return
+		}
+		latency = observer.scoreFirst.Sub(o.first)
+	}
+	o.adminDone = true
+	adaptiveTelemetryForContext(ctx).recordMinute(adaptiveContextKey(ctx, route, account, model), adaptiveSample{at: now, latency: latency, success: true})
 }
 
 func observeAdaptiveResult(ctx context.Context, observation *adaptiveObservation, account *Account, requestedModel, upstreamModel string, streaming bool, elapsed time.Duration, first *int, sentTier *string, observedTier string, err error) {
@@ -1256,10 +1392,14 @@ func observeAdaptiveResult(ctx context.Context, observation *adaptiveObservation
 
 func observeAdaptiveCompletion(ctx context.Context, account *Account, model string, start time.Time, status int, success bool) {
 	route, ok := gatewayAdaptiveRoute(ctx)
-	if !ok || route.protected || account == nil || ctx.Err() != nil {
+	if !ok || account == nil || ctx.Err() != nil {
 		return
 	}
 	if success || adaptiveFailureStatus(status) {
+		adaptiveTelemetryForContext(ctx).recordMinute(adaptiveContextKey(ctx, route, account, model), adaptiveSample{at: time.Now(), latency: time.Since(start), success: success})
+		if route.protected {
+			return
+		}
 		observeAdaptiveAttempt(ctx, route, account, model, time.Now(), time.Since(start), success)
 	}
 }
@@ -1269,7 +1409,7 @@ func observeAdaptiveHTTPFailure(ctx context.Context, observation *adaptiveObserv
 		return
 	}
 	route, ok := gatewayAdaptiveRoute(ctx)
-	if !ok || route.protected {
+	if !ok {
 		return
 	}
 	var sent *string
@@ -1283,6 +1423,11 @@ func observeAdaptiveHTTPFailure(ctx context.Context, observation *adaptiveObserv
 	observation.mu.Lock()
 	defer observation.mu.Unlock()
 	if observation.calls == 1 && observation.status == status && !observation.failureRecorded && ctx.Err() == nil {
+		key := adaptiveContextKey(ctx, route, account, model)
+		observation.adminFailure = &key
+		if route.protected {
+			return
+		}
 		observation.failureRecorded = true
 		observeAdaptiveAttempt(ctx, route, account, model, time.Now(), time.Since(observation.first), false)
 	}

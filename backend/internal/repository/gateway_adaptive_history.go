@@ -7,6 +7,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9/maintnotifications"
 )
 
 const (
@@ -19,11 +20,28 @@ const (
 )
 
 type adaptiveHistoryStore struct {
-	redis *redis.Client
+	redis   *redis.Client
+	minutes *redis.Client
 }
 
 func ProvideAdaptiveHistoryStore(rdb *redis.Client) service.AdaptiveHistoryStore {
-	return &adaptiveHistoryStore{redis: rdb.WithTimeout(350 * time.Millisecond)}
+	// WithTimeout shares the pool but cannot enable context deadlines.
+	// Keep the minute pool small and leave the shared options untouched.
+	base := rdb.Options()
+	// Copy connection inputs only. Initialized RESP3 processors contain
+	// handlers bound to their original client and must never be reused.
+	opt := redis.Options{
+		Network: base.Network, Addr: base.Addr, Protocol: base.Protocol, DB: base.DB,
+		Dialer: base.Dialer, TLSConfig: base.TLSConfig, DialTimeout: base.DialTimeout,
+		ReadTimeout: base.ReadTimeout, WriteTimeout: base.WriteTimeout,
+		Username: base.Username, Password: base.Password, CredentialsProvider: base.CredentialsProvider,
+		CredentialsProviderContext: base.CredentialsProviderContext, StreamingCredentialsProvider: base.StreamingCredentialsProvider,
+		MaintNotificationsConfig: &maintnotifications.Config{Mode: maintnotifications.ModeDisabled},
+	}
+	opt.ContextTimeoutEnabled = true
+	opt.MaxRetries = -1
+	opt.PoolSize, opt.MaxActiveConns, opt.MaxIdleConns, opt.MinIdleConns = 4, 4, 4, 0
+	return &adaptiveHistoryStore{redis: rdb.WithTimeout(350 * time.Millisecond), minutes: redis.NewClient(&opt)}
 }
 
 func (s *adaptiveHistoryStore) Read(ctx context.Context, after, through time.Time) ([]service.AdaptiveHistoryRecord, error) {

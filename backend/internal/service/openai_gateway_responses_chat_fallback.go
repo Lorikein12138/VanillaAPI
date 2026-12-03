@@ -148,6 +148,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
+		stageAdminHTTPFailure(ctx, account, upstreamModel, resp.StatusCode, serviceTier)
 		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
 		if foErr := s.failoverOpenAIUpstreamHTTPError(ctx, c, account, resp, respBody, upstreamMsg, upstreamModel); foErr != nil {
 			return nil, foErr
@@ -323,6 +324,9 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 		if !clientDisconnected {
 			c.Writer.Flush()
 		}
+	}
+	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
+		observer.scoreTerminal = scan.SawDone && !clientDisconnected
 	}
 	if !scan.SawDone {
 		logCCStreamMissingDoneSentinel("openai responses chat fallback", requestID)

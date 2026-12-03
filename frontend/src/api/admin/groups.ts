@@ -74,6 +74,8 @@ export interface AdaptiveScoreMember {
   expires_at: string | null
   auto_pause_on_expired: boolean
   overall_score: number | null
+  overall_failures?: number
+  overall_since?: string
   overall_sample_count: number
   v1: AdaptiveScoreV1[]
   v2: AdaptiveScoreV2[]
@@ -89,6 +91,8 @@ export interface AdaptiveAccountScoresPage {
   page: number
   page_size: number
   observed_at: string
+  overall_scope?: 'shared' | 'local' | 'unavailable'
+  overall_partial?: boolean
   scope: 'current_instance'
   v2_ready: boolean
 }

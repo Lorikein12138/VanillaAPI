@@ -1,4 +1,11 @@
 import { apiClient } from './client'
+import { useAuthStore } from '@/stores/auth'
+
+import { withSessionSignal } from './sessionSignal'
+
+function session() {
+  return { signal: useAuthStore().sessionSignal() }
+}
 
 export interface DetectionSelection {
   group_id: number
@@ -30,6 +37,8 @@ export interface DetectionSample {
 }
 
 export interface PublicDetectionGroup {
+  platform?: string
+  display_category?: string
   name: string
   model?: string
   sample?: DetectionSample
@@ -60,33 +69,36 @@ const publicPath = '/channel-detection'
 
 export const channelDetectionAPI = {
   async config() {
-    return (await apiClient.get<DetectionConfig>(adminPath)).data
+    return (await apiClient.get<DetectionConfig>(adminPath, session())).data
   },
   async save(config: DetectionConfig) {
-    await apiClient.put(adminPath, config)
+    await apiClient.put(adminPath, config, session())
   },
   async groups() {
-    return (await apiClient.get<DetectionGroupOption[]>(adminPath + '/groups')).data
+    return (await apiClient.get<DetectionGroupOption[]>(adminPath + '/groups', session())).data
   },
   async models(groupID: number) {
-    return (await apiClient.get<string[]>(`${adminPath}/groups/${groupID}/models`)).data
+    return (await apiClient.get<string[]>(`${adminPath}/groups/${groupID}/models`, session())).data
   },
   async publicEnabled() {
-    return (await apiClient.get<{ enabled: boolean }>(publicPath + '/status')).data.enabled
+    return (await apiClient.get<{ enabled: boolean }>(publicPath + '/status', session())).data.enabled
   },
   async results(signal?: AbortSignal) {
-    return (await apiClient.get<PublicDetectionGroup[]>(publicPath, { signal })).data
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.get<PublicDetectionGroup[]>(publicPath, { signal: bound })).data)
   },
   async adminResults(signal?: AbortSignal) {
-    return (await apiClient.get<AdminDetectionGroup[]>(adminPath + '/results', { signal })).data
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.get<AdminDetectionGroup[]>(adminPath + '/results', { signal: bound })).data)
   },
   async trigger(groupID: number) {
-    return (await apiClient.post<{ sample_id: string }>(`${adminPath}/groups/${groupID}/trigger`)).data
+    return (await apiClient.post<{ sample_id: string }>(`${adminPath}/groups/${groupID}/trigger`, undefined, session())).data
   },
   async confirm(groupID: number, sampleID: string, scopeVersion: string) {
     return (await apiClient.post<DetectionConfirmation>(
       `${adminPath}/groups/${groupID}/samples/${sampleID}/confirm`,
       { scope_version: scopeVersion },
+      session(),
     )).data
   },
 }

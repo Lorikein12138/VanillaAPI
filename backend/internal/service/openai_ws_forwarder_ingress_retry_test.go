@@ -188,7 +188,9 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 	}
 	staleB := &openAIWSCaptureConn{}
 	fresh := &openAIWSCaptureConn{
+		readDelays: []time.Duration{4 * time.Millisecond, 4 * time.Millisecond, 0, 4 * time.Millisecond},
 		events: [][]byte{
+			[]byte(`{"type":"response.output_text.delta","delta":"hello"}`),
 			[]byte(`{"type":"response.completed","response":{"id":"resp_retry_fresh","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`),
 		},
 	}
@@ -223,6 +225,9 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 		},
 	}
 
+	group := int64(72)
+	account.GroupIDs = []int64{group}
+	tel := &adaptiveTelemetry{}
 	serverErrCh := make(chan error, 2)
 	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := coderws.Accept(w, r, &coderws.AcceptOptions{
@@ -255,7 +260,9 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 			return
 		}
 
-		serverErrCh <- svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "sk-test", firstMessage, nil)
+		ctx := WithGatewayAdaptiveIngress(r.Context(), &SettingService{settingRepo: adaptiveTestSettings{}, adaptiveTelemetry: tel}, "GET /v1/responses", "ws")
+		ctx = protectAdaptiveSelection(SetGatewayAdaptiveInput(WithGatewayAdaptiveProbeGroup(ctx, &group), firstMessage))
+		serverErrCh <- svc.ProxyResponsesWebSocketFromClient(ctx, ginCtx, conn, account, "sk-test", firstMessage, nil)
 	}))
 	defer wsServer.Close()
 
@@ -274,6 +281,11 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 		require.NoError(t, err)
 
 		readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
+		if expectedResponseID == "resp_retry_fresh" {
+			_, delta, err := clientConn.Read(readCtx)
+			require.NoError(t, err)
+			require.Equal(t, "hello", gjson.GetBytes(delta, "delta").String())
+		}
 		msgType, event, readErr := clientConn.Read(readCtx)
 		cancelRead()
 		require.NoError(t, readErr)
@@ -309,6 +321,7 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_TurnRetryForcesF
 	require.Equal(t, 2, idleConns, "第二会话开始前池内应有两条空闲连接")
 
 	runSingleTurnSession("resp_retry_fresh")
+	require.Zero(t, tel.accountScores(group, []Account{*account}, time.Now()).Items[0].OverallSampleCount)
 
 	require.Equal(t, 2, dialer.DialCount(), "首读失败后的重试应新建连接")
 	fresh.mu.Lock()

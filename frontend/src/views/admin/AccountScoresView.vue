@@ -54,6 +54,9 @@
           <p v-if="snapshot" class="text-sm text-gray-500 dark:text-gray-400">
             {{ t('admin.accountScores.latestSnapshot', { time: dateFormatter.format(new Date(snapshot.observed_at)) }) }}
           </p>
+          <p v-if="snapshot?.overall_scope" class="text-xs text-gray-500 dark:text-gray-400">
+            {{ label(snapshot.overall_scope) }} {{ snapshot.overall_partial ? label('partial') : '' }}
+          </p>
           <div v-if="snapshot?.items.length" class="flex items-center text-xs text-gray-500 dark:text-gray-400 md:hidden">
             <span>{{ label('overallScore') }}</span>
             <HelpTooltip :content="label('overallHint')" trigger="click" width-class="w-48" />
@@ -80,6 +83,9 @@
             <HelpTooltip :content="label('overallHint')" width-class="w-80" />
           </template>
           <template #cell-overall="{ row }">
+            <span v-if="row.overall_since" class="block text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accountScores.outcomes', { success: row.overall_sample_count - row.overall_failures, failed: row.overall_failures, since: dateFormatter.format(new Date(row.overall_since)) }) }}
+            </span>
             <span class="font-semibold tabular-nums">{{ row.overall_score ?? '—' }}</span>
             <span class="block text-xs text-gray-500 dark:text-gray-400">
               {{ t(row.overall_score === null && row.overall_sample_count > 0
@@ -292,7 +298,7 @@ watch(enabled, (on) => {
   groupsError.value = false
   missingGroup.value = false
   selectGroup(null)
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 
 async function checkSettings() {
   checkingSettings.value = true

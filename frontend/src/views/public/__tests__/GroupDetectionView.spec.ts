@@ -1,8 +1,11 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import GroupDetectionView from '../GroupDetectionView.vue'
 
 const mocks = vi.hoisted(() => ({
+  auth: undefined as ReturnType<typeof useAuthStore> | undefined,
   adminResults: vi.fn(),
   results: vi.fn(),
   administrator: true,
@@ -15,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api/channelDetection', () => ({ channelDetectionAPI: mocks }))
 vi.mock('@/stores', () => ({
-  useAuthStore: () => ({ isAuthenticated: true, isAdmin: mocks.administrator }),
+  useAuthStore: () => mocks.auth ?? ({ isAuthenticated: true, isAdmin: mocks.administrator }),
   useAppStore: () => ({ showError: mocks.showError, showSuccess: mocks.showSuccess }),
 }))
 vi.mock('@/stores/channelDetection', () => ({
@@ -28,6 +31,7 @@ vi.mock('vue-i18n', async importOriginal => ({
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
 afterEach(() => {
+  mocks.auth = undefined
   vi.resetAllMocks()
   mocks.translate.mockImplementation(key => key)
   mocks.administrator = true
@@ -166,6 +170,54 @@ it('shows legacy no-send attempts to administrators with a time when available',
       expect(card.text()).toContain('channelDetection.noSample')
       expect(card.findAll('footer button')).toHaveLength(1)
     }
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('groups by display provider while preserving base rate order and ties', async () => {
+  mocks.administrator = false
+  mocks.results.mockResolvedValue([
+    { name: 'Cheap', platform: 'deepseek' },
+    { name: 'Legacy' },
+    { name: 'First', platform: 'openai', display_category: 'invalid' },
+    { name: 'Tie', platform: 'openai' },
+    { name: 'Expensive', platform: 'gemini', display_category: 'anthropic' },
+  ])
+  const wrapper = mount(GroupDetectionView)
+  try {
+    await flushPromises()
+    expect(wrapper.findAll('article h2').map(node => node.text())).toEqual(['Expensive', 'First', 'Tie', 'Cheap', 'Legacy'])
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('keeps cards on rotation and discards a late result after an identity switch', async () => {
+  setActivePinia(createPinia())
+  const auth = useAuthStore()
+  mocks.auth = auth
+  auth.user = { id: 1, role: 'admin' } as NonNullable<typeof auth.user>
+  auth.token = 'first'
+  mocks.adminResults.mockResolvedValueOnce([{ name: 'First' }])
+  const wrapper = mount(GroupDetectionView)
+  try {
+    await flushPromises()
+    auth.token = 'renewed'
+    await flushPromises()
+    expect(wrapper.get('article h2').text()).toBe('First')
+    expect(mocks.adminResults).toHaveBeenCalledTimes(1)
+    let finish!: (value: unknown) => void
+    mocks.adminResults.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    auth.user = { ...auth.user, id: 2 }
+    await flushPromises()
+    expect(wrapper.find('article').exists()).toBe(false)
+    mocks.results.mockResolvedValueOnce([{ name: 'Public' }])
+    auth.user = { ...auth.user, role: 'user' }
+    await flushPromises()
+    finish([{ name: 'Late' }])
+    await flushPromises()
+    expect(wrapper.get('article h2').text()).toBe('Public')
   } finally {
     wrapper.unmount()
   }

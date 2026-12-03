@@ -2,6 +2,7 @@ package service
 
 import (
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -26,9 +27,11 @@ const (
 // separate from the final outbound request tier until usage recording resolves
 // the billable tier for the selected credential protocol.
 type upstreamResponseModelObserver struct {
-	first    string
-	terminal string
-	conflict bool
+	scoreFirst    time.Time
+	scoreTerminal bool
+	first         string
+	terminal      string
+	conflict      bool
 
 	billingTier  upstreamResponseTierObservation
 	adaptiveTier upstreamResponseTierObservation
@@ -72,6 +75,20 @@ func normalizeObservedUpstreamResponseModel(model string) string {
 }
 
 func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType string) {
+	if o != nil {
+		switch eventType {
+		case "response.completed", "response.done":
+			o.scoreTerminal = gjson.ValidBytes(payload)
+		case "response.output_text.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta", "response.function_call_arguments.delta":
+			if o.scoreFirst.IsZero() && firstValidTrimmedGJSONString(payload, "delta") != "" {
+				o.scoreFirst = time.Now()
+			}
+		case "":
+			if o.scoreFirst.IsZero() && adaptiveChatDelta(gjson.GetBytes(payload, "choices").Array()) != adaptiveNoDelta {
+				o.scoreFirst = time.Now()
+			}
+		}
+	}
 	model := firstValidTrimmedGJSONString(payload, "response.model", "model")
 	terminal := isUpstreamResponseModelTerminalEvent(eventType)
 	o.Observe(model, terminal)
@@ -96,6 +113,16 @@ func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType 
 }
 
 func (o *upstreamResponseModelObserver) ObserveAnthropic(payload []byte) {
+	if o != nil {
+		switch gjson.GetBytes(payload, "type").String() {
+		case "message_stop":
+			o.scoreTerminal = gjson.ValidBytes(payload)
+		case "content_block_delta":
+			if o.scoreFirst.IsZero() && firstValidTrimmedGJSONString(payload, "delta.text", "delta.thinking", "delta.partial_json") != "" {
+				o.scoreFirst = time.Now()
+			}
+		}
+	}
 	model := firstValidTrimmedGJSONString(payload, "message.model", "model")
 	o.Observe(model, false)
 	// usage.speed travels with the message object (message_start in streams,

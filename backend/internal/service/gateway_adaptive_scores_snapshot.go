@@ -11,10 +11,12 @@ import (
 const adaptiveScoreBucketsPerAccount = 8
 
 type AdaptiveAccountScoresSnapshot struct {
-	ObservedAt time.Time                     `json:"observed_at"`
-	Scope      string                        `json:"scope"`
-	V2Ready    bool                          `json:"v2_ready"`
-	Items      []AdaptiveAccountScoresMember `json:"items"`
+	ObservedAt     time.Time                     `json:"observed_at"`
+	OverallScope   string                        `json:"overall_scope"`
+	OverallPartial bool                          `json:"overall_partial"`
+	Scope          string                        `json:"scope"`
+	V2Ready        bool                          `json:"v2_ready"`
+	Items          []AdaptiveAccountScoresMember `json:"items"`
 }
 
 type AdaptiveAccountScoresMember struct {
@@ -30,6 +32,8 @@ type AdaptiveAccountScoresMember struct {
 	TempUnschedulableUntil *time.Time                `json:"temp_unschedulable_until"`
 	ExpiresAt              *time.Time                `json:"expires_at"`
 	AutoPauseOnExpired     bool                      `json:"auto_pause_on_expired"`
+	OverallFailures        int                       `json:"overall_failures"`
+	OverallSince           *time.Time                `json:"overall_since,omitempty"`
 	OverallScore           *int                      `json:"overall_score"`
 	OverallSampleCount     int                       `json:"overall_sample_count"`
 	V1                     []AdaptiveAccountScoresV1 `json:"v1"`
@@ -212,17 +216,12 @@ func (t *adaptiveTelemetry) accountScores(groupID int64, accounts []Account, now
 	}
 	v1 := make([]adaptiveScoreCandidateList, len(result.Items))
 	v2 := make([]adaptiveScoreCandidateList, len(result.Items))
-	overall := make([]adaptiveAccountOverallScore, len(result.Items))
+	overall := t.readOverall(groupID, members, now, &result)
 	var v1Inputs [][]adaptiveScoreV1Input
 	t.mu.Lock()
 	for key, series := range t.series {
 		if pos, ok := match(key); ok {
 			*appendAdaptiveScoreInput(&v1Inputs) = adaptiveScoreV1Input{key, pos, series.samples, series.health}
-		}
-	}
-	for key, series := range t.scoreSeries {
-		if pos, ok := match(key); ok {
-			*appendAdaptiveScoreInput(&v1Inputs) = adaptiveScoreV1Input{key: key, position: pos, samples: series.samples}
 		}
 	}
 	t.mu.Unlock()
@@ -244,7 +243,7 @@ func (t *adaptiveTelemetry) accountScores(groupID int64, accounts []Account, now
 			input := &batch[i]
 			var count int
 			var latest adaptiveSample
-			textStream := adaptiveTextStream(input.key.route)
+
 			for _, sample := range input.samples {
 				age := now.Sub(sample.at)
 				if age < 0 || age >= adaptiveWindow {
@@ -254,11 +253,7 @@ func (t *adaptiveTelemetry) accountScores(groupID int64, accounts []Account, now
 				if !sample.at.Before(latest.at) {
 					latest = sample
 				}
-				// V2 details can overlap V1 and the score-only buckets.
-				overall[input.position].add(sample, age, textStream)
-			}
-			if input.key.scoreOnly {
-				continue
+
 			}
 			rankAt := latest.at
 			if input.health.Last.After(healthCutoff) && !input.health.Last.After(now) && input.health.Last.After(rankAt) {
