@@ -1050,6 +1050,14 @@ const publicReady = ref(false)
 const menuReady = computed(() => publicReady.value && detectionStore.ready &&
   (!isAdmin.value || adminSettingsStore.ready))
 
+watch(menuReady, async () => {
+  // The hidden menu cannot be scrolled until Vue has shown it.
+  await nextTick()
+  if (sidebarNavRef.value) {
+    sidebarNavRef.value.scrollTop = appStore.sidebarScrollTop
+  }
+}, { once: true })
+
 watch([isAdmin, () => adminSettingsStore.generation], ([admin, owner]) => {
   publicReady.value = false
   void Promise.allSettled([appStore.fetchPublicSettings(), refreshBatchImageAccess()])
@@ -1060,19 +1068,11 @@ watch([isAdmin, () => adminSettingsStore.generation], ([admin, owner]) => {
 onMounted(() => {
   document.addEventListener('keydown', handleMobileKeydown)
   if (!detectionStore.ready || detectionStore.failed) void detectionStore.refresh()
-  // Restore sidebar scroll position after route change re-mounts the component
-  if (appStore.sidebarScrollTop > 0 && sidebarNavRef.value) {
-    void nextTick(() => {
-      if (sidebarNavRef.value) {
-        sidebarNavRef.value.scrollTop = appStore.sidebarScrollTop
-      }
-    })
-  }
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleMobileKeydown)
-  if (sidebarNavRef.value) {
+  if (menuReady.value && sidebarNavRef.value) {
     appStore.sidebarScrollTop = sidebarNavRef.value.scrollTop
   }
 })
