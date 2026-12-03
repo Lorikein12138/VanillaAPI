@@ -301,6 +301,12 @@ func observeAdaptiveStreamResult(ctx context.Context, o *adaptiveObservation, ac
 		health.observe(key, now, latency)
 		// The ordinary observer rejects all protected requests. Use this
 		// strict V2 success only to fill that gap in the administrator score.
+		o.mu.Lock()
+		o.adminDone = true
+		o.mu.Unlock()
+		if !route.protected {
+			telemetry.recordMinute(key.sample, adaptiveSample{at: now, latency: latency, success: true})
+		}
 		if route.protected && key.sample.groupID > 0 && key.sample.accountID > 0 {
 			scoreKey := key.sample
 			scoreKey.scoreOnly = true

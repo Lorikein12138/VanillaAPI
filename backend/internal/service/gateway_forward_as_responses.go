@@ -39,7 +39,7 @@ func (s *GatewayService) ForwardAsResponses(
 	ctx, adaptiveObservation := beginAdaptiveObservation(ctx)
 	if adaptiveObservation != nil {
 		defer func() {
-			observeAdaptiveGatewayResult(originalAdaptiveContext, adaptiveObservation, account, adaptiveResult, adaptiveErr)
+			observeAdaptiveGatewayResult(originalAdaptiveContext, adaptiveObservation, account, adaptiveResult, adaptiveErr, upstreamResponseModelObserverFromContext(c))
 		}()
 	}
 	startTime := time.Now()
@@ -190,6 +190,7 @@ func (s *GatewayService) ForwardAsResponses(
 
 	// 12. Handle error response with failover
 	if resp.StatusCode >= 400 {
+		stageAdminHTTPFailure(ctx, account, mappedModel, resp.StatusCode, nil)
 		respBody, _ := s.readUpstreamErrorBody(resp)
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(respBody))

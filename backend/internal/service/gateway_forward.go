@@ -124,7 +124,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	ctx, adaptiveObservation := beginAdaptiveObservation(ctx)
 	if adaptiveObservation != nil {
 		defer func() {
-			observeAdaptiveGatewayResult(originalAdaptiveContext, adaptiveObservation, account, result, err)
+			observeAdaptiveGatewayResult(originalAdaptiveContext, adaptiveObservation, account, result, err, upstreamResponseModelObserverFromContext(c))
 		}()
 	}
 	startTime := time.Now()

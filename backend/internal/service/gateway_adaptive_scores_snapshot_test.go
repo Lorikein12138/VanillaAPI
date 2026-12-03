@@ -202,7 +202,7 @@ func TestAdaptiveAccountScoresOverallUsesAllCurrentV1Samples(t *testing.T) {
 
 	add(keyFor(0, text, "exactly-expired"), adaptiveWindow, 0, false)
 	add(keyFor(0, text, "expired"), adaptiveWindow+time.Second, 0, false)
-	add(keyFor(0, text, "future"), -time.Second, 0, false)
+	add(keyFor(0, text, "future"), -time.Minute, 0, false)
 	oldConfig := keyFor(0, text, "old-configuration")
 	oldConfig.config = "previous-config"
 	add(oldConfig, 0, 0, false)

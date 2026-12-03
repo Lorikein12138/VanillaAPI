@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '../auth'
 import { useAdminSettingsStore } from '../adminSettings'
 
 const mocks = vi.hoisted(() => ({ getSettings: vi.fn(), getConfig: vi.fn() }))
-vi.mock('@/api', () => ({ adminAPI: { settings: { getSettings: mocks.getSettings }, payment: { getConfig: mocks.getConfig } } }))
+vi.mock('@/api', () => ({ authAPI: { login: async () => ({ access_token: 'new', user: { id: 1, role: 'admin' } }) }, isTotp2FARequired: () => false, adminAPI: { settings: { getSettings: mocks.getSettings }, payment: { getConfig: mocks.getConfig } } }))
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
@@ -30,14 +31,15 @@ describe('admin settings fetch retry', () => {
     expect(store.customMenuItems).toEqual([{ id: 'custom', title: 'Custom' }])
   })
 
-  it('keeps cached values visible when the initial request fails', async () => {
+  it('ignores unscoped cached values when the initial request fails', async () => {
     localStorage.setItem('ops_monitoring_enabled_cached', 'false')
     localStorage.setItem('payment_enabled_cached', 'true')
     mocks.getSettings.mockRejectedValueOnce(new Error('Offline'))
     const store = useAdminSettingsStore()
     await store.fetch()
     expect(store.opsMonitoringEnabled).toBe(false)
-    expect(store.paymentEnabled).toBe(true)
+    expect(store.ready).toBe(true)
+    expect(store.paymentEnabled).toBe(false)
     expect(localStorage.getItem('payment_enabled_cached')).toBe('true')
   })
 
@@ -73,4 +75,51 @@ describe('admin settings fetch retry', () => {
     store.setGatewayAdaptiveSchedulingEnabled(false)
     expect(store.gatewayAdaptiveSchedulingEnabled).toBe(false)
   })
+})
+
+it.each([true, false])('isolates pending settings across identities (old first: %s)', async (oldFirst) => {
+  const auth = useAuthStore()
+  const store = useAdminSettingsStore()
+  let finishOld!: (value: unknown) => void
+  let finishNew!: (value: unknown) => void
+  mocks.getSettings.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+  mocks.getSettings.mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve }))
+  auth.token = 'initial'
+  auth.user = { id: 1, role: 'admin' } as NonNullable<typeof auth.user>
+  const old = store.fetch()
+  auth.user = { ...auth.user, id: 2 }
+  const current = store.fetch()
+  const stale = async () => {
+    finishOld({ channel_detection_enabled: true, gateway_adaptive_scheduling_enabled: true })
+    await old
+  }
+  if (oldFirst) {
+    await stale()
+    expect(store.ready).toBe(false)
+    expect(store.loading).toBe(true)
+  }
+  finishNew({ channel_detection_enabled: false, gateway_adaptive_scheduling_enabled: false })
+  await current
+  if (!oldFirst) await stale()
+  expect(store.ready).toBe(true)
+  expect(store.channelDetectionEnabled).toBe(false)
+  expect(store.gatewayAdaptiveSchedulingEnabled).toBe(false)
+})
+
+it('keeps confirmed permissions on token rotation and resets on a new login', async () => {
+  const auth = useAuthStore()
+  const store = useAdminSettingsStore()
+  const credentials = { email: 'fixture@example.com', password: 'fixture' }
+  await auth.login(credentials)
+  mocks.getSettings.mockResolvedValueOnce({ channel_detection_enabled: true })
+  await store.fetch()
+  const generation = store.generation
+  auth.token = 'rotated'
+  expect(store.generation).toBe(generation)
+  expect(store.ready).toBe(true)
+  expect(store.channelDetectionEnabled).toBe(true)
+  await auth.login(credentials)
+  expect(store.generation).toBeGreaterThan(generation)
+  expect(store.ready).toBe(false)
+  expect(store.channelDetectionEnabled).toBe(false)
 })

@@ -11935,9 +11935,11 @@ async function saveSettings() {
     );
     appendAuthSourceDefaultsToUpdateRequest(payload, authSourceDefaults);
 
+    const owner = adminSettingsStore.generation;
     const updated = await settingsStepUp.run(() =>
       adminAPI.settings.updateSettings(payload),
     );
+    if (owner !== adminSettingsStore.generation) return;
     if (typeof updated.gateway_adaptive_scheduling_enabled === "boolean") {
       adminSettingsStore.setGatewayAdaptiveSchedulingEnabled(updated.gateway_adaptive_scheduling_enabled);
     }
@@ -12022,6 +12024,7 @@ async function saveSettings() {
     // Save web search emulation config separately (errors handled internally)
     const wsOk = await saveWebSearchConfig();
     // Refresh cached settings so sidebar/header update immediately
+    if (owner !== adminSettingsStore.generation) return;
     if (typeof updated.channel_detection_enabled === "boolean") {
       adminSettingsStore.setChannelDetectionEnabled(updated.channel_detection_enabled);
       if (!updated.channel_detection_enabled) channelDetectionStore.setPublicEnabled(false);

@@ -4,7 +4,8 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref, computed, readonly } from 'vue'
+import { ref, computed, readonly, watch } from 'vue'
+import { advanceStoredLogin, bindSessionSignal, storedLoginGeneration } from '@/api/sessionSignal'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
   User,
@@ -79,6 +80,29 @@ export const useAuthStore = defineStore('auth', () => {
 
   const user = ref<User | null>(null)
   const token = ref<string | null>(null)
+  const loginGeneration = ref(0)
+  // Token rotation preserves a login. Re-authentication, even as the same
+  // account, must invalidate permission snapshots and in-flight requests.
+  const sessionIdentity = computed(() =>
+    JSON.stringify([loginGeneration.value, !!token.value, user.value?.id, user.value?.role])
+  )
+  let controllerGeneration = storedLoginGeneration()
+  let sessionController = new AbortController()
+  watch(sessionIdentity, () => {
+    sessionController.abort()
+    sessionController = new AbortController()
+    controllerGeneration = storedLoginGeneration()
+  }, { flush: 'sync' })
+
+  function sessionSignal() {
+    const generation = storedLoginGeneration()
+    if (controllerGeneration !== generation) {
+      sessionController.abort()
+      sessionController = new AbortController()
+      controllerGeneration = generation
+    }
+    return bindSessionSignal(sessionController.signal)
+  }
   const refreshTokenValue = ref<string | null>(null)
   const tokenExpiresAt = ref<number | null>(null) // 过期时间戳（毫秒）
   const runMode = ref<'standard' | 'simple'>('standard')
@@ -213,7 +237,9 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     try {
+      const owner = loginGeneration.value
       const response = await authAPI.refreshToken()
+      if (owner !== loginGeneration.value) return
 
       // Update state
       token.value = response.access_token
@@ -284,6 +310,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function loginWithPasskey(proof?: ActionCaptchaRequestProof): Promise<User> {
     try {
       const response = await passkeyAPI.login(proof)
+      advanceStoredLogin()
       setAuthFromResponse(response)
       return user.value!
     } catch (error) {
@@ -297,6 +324,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Internal helper function
    */
   function setAuthFromResponse(response: AuthResponse): void {
+    loginGeneration.value++
     // Store token and user
     token.value = response.access_token
 
@@ -355,6 +383,8 @@ export const useAuthStore = defineStore('auth', () => {
    * @param newToken - 后端签发的 JWT access token
    */
   async function setToken(newToken: string): Promise<User> {
+    advanceStoredLogin()
+    const owner = ++loginGeneration.value
     // Clear any previous state first (avoid mixing sessions)
     // Note: Don't clear localStorage here as OAuth callback may have set refresh_token
     stopAutoRefresh()
@@ -389,6 +419,7 @@ export const useAuthStore = defineStore('auth', () => {
       clearPendingAuthSession()
       return userData
     } catch (error) {
+      if (owner !== loginGeneration.value) throw error
       clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
       throw error
     }
@@ -437,8 +468,10 @@ export const useAuthStore = defineStore('auth', () => {
       throw new Error('Not authenticated')
     }
 
+    const owner = loginGeneration.value
     try {
       const response = await authAPI.getCurrentUser()
+      if (owner !== loginGeneration.value) throw new Error('Login session changed')
       if (response.data.run_mode) {
         runMode.value = response.data.run_mode
       }
@@ -450,6 +483,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       return userData
     } catch (error) {
+      if (owner !== loginGeneration.value) throw error
       // If refresh fails with 401, clear auth state
       if ((error as { status?: number }).status === 401) {
         clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
@@ -463,6 +497,8 @@ export const useAuthStore = defineStore('auth', () => {
    * Internal helper function
    */
   function clearAuth(options?: { preservePendingAuthSession?: boolean }): void {
+    if (localStorage.getItem(AUTH_TOKEN_KEY)) advanceStoredLogin()
+    loginGeneration.value++
     // Stop auto-refresh
     stopAutoRefresh()
     // Stop token refresh
@@ -492,6 +528,7 @@ export const useAuthStore = defineStore('auth', () => {
     // State
     user,
     token,
+    sessionIdentity, sessionSignal,
     runMode: readonly(runMode),
     pendingAuthSession: readonly(pendingAuthSession),
 

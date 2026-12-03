@@ -93,6 +93,17 @@ func TestOpenAIWSDownstreamWriteContext_CancellationOwnership(t *testing.T) {
 }
 
 func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_KeepLeaseAcrossTurns(t *testing.T) {
+	for _, prior := range []string{"none", "handshake", "event"} {
+		t.Run(prior, func(t *testing.T) { testAdaptiveWSLease(t, prior) })
+	}
+}
+
+type adaptiveHandshake429 struct{}
+
+func (adaptiveHandshake429) Dial(context.Context, string, http.Header, string) (openAIWSClientConn, int, http.Header, error) {
+	return nil, 429, http.Header{"Retry-After": {"1"}}, errors.New("rate limited")
+}
+func testAdaptiveWSLease(t *testing.T, prior string) {
 
 	cfg := &config.Config{}
 	cfg.Security.URLAllowlist.Enabled = false
@@ -110,10 +121,13 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_KeepLeaseAcrossT
 	cfg.Gateway.OpenAIWS.WriteTimeoutSeconds = 3
 
 	captureConn := &openAIWSCaptureConn{
+		readDelays: []time.Duration{4 * time.Millisecond, 4 * time.Millisecond, 0, 4 * time.Millisecond},
 		events: [][]byte{
 			[]byte(`{"type":"response.output_item.done","item":{"id":"ig_ingress_1","type":"image_generation_call","status":"generating","result":"iVBORw0KGgoAAAANSUhEUg/+=="}}`),
+			[]byte(`{"type":"response.output_text.delta","delta":"hello"}`),
 			[]byte(`{"type":"response.completed","response":{"id":"resp_ingress_turn_1","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`),
-			[]byte(`{"type":"response.completed","response":{"id":"resp_ingress_turn_2","model":"gpt-5.1","usage":{"input_tokens":1,"output_tokens":1}}}`),
+			[]byte(`{"type":"response.output_text.delta","delta":"hello"}`),
+			[]byte(`{"type":"response.completed","response":{"id":"resp_ingress_turn_2","model":"gpt-5.1","service_tier":"priority","usage":{"input_tokens":1,"output_tokens":1}}}`),
 		},
 	}
 	captureDialer := &openAIWSCaptureDialer{conn: captureConn}
@@ -145,6 +159,12 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_KeepLeaseAcrossT
 		},
 	}
 
+	if prior != "none" {
+		account.Type = AccountTypeOAuth
+	}
+	group := int64(72)
+	account.GroupIDs = []int64{group}
+	tel := &adaptiveTelemetry{}
 	serverErrCh := make(chan error, 1)
 	turnTerminalCh := make(chan string, 2)
 	hooks := &OpenAIWSIngressHooks{
@@ -185,7 +205,30 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_KeepLeaseAcrossT
 			return
 		}
 
-		serverErrCh <- svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "sk-test", firstMessage, hooks)
+		ctx := WithGatewayAdaptiveIngress(r.Context(), &SettingService{settingRepo: adaptiveTestSettings{}, adaptiveTelemetry: tel}, "GET /v1/responses", "ws")
+		ctx = SetGatewayAdaptiveInput(WithGatewayAdaptiveProbeGroup(ctx, &group), firstMessage)
+		if prior != "none" {
+			priorPool := newOpenAIWSConnPool(cfg)
+			if prior == "handshake" {
+				priorPool.setClientDialerForTest(adaptiveHandshake429{})
+			} else {
+				priorPool.setClientDialerForTest(&openAIWSCaptureDialer{conn: &openAIWSCaptureConn{events: [][]byte{[]byte(`{"type":"error","error":{"code":"rate_limit_exceeded","type":"usage_limit_reached","message":"The usage limit has been reached","resets_in_seconds":1}}`)}}})
+			}
+			priorSvc := &OpenAIGatewayService{cfg: cfg, cache: &stubGatewayCache{}, openaiWSResolver: NewOpenAIWSProtocolResolver(cfg), openaiWSPool: priorPool}
+			err := priorSvc.ProxyResponsesWebSocketFromClient(ctx, ginCtx, conn, account, "sk-test", firstMessage, hooks)
+			var fail *UpstreamFailoverError
+			if !errors.As(err, &fail) || fail.StatusCode != 429 {
+				t.Errorf("expected prior 429, got %v", err)
+			}
+		}
+		after := hooks.AfterTurn
+		hooks.AfterTurn = func(turn int, result *OpenAIForwardResult, err error) {
+			if turn == 1 {
+				ObserveAdaptiveOpenAIResult(ctx, account, result, err)
+			}
+			after(turn, result, err)
+		}
+		serverErrCh <- svc.ProxyResponsesWebSocketFromClient(ctx, ginCtx, conn, account, "sk-test", firstMessage, hooks)
 	}))
 	defer wsServer.Close()
 
@@ -216,17 +259,29 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_KeepLeaseAcrossT
 	require.Equal(t, "response.output_item.done", gjson.GetBytes(firstTurnImageEvent, "type").String())
 	require.Equal(t, "completed", gjson.GetBytes(firstTurnImageEvent, "item.status").String())
 	require.Equal(t, "iVBORw0KGgoAAAANSUhEUg/+==", gjson.GetBytes(firstTurnImageEvent, "item.result").String())
+	require.Equal(t, "hello", gjson.GetBytes(readMessage(), "delta").String())
 	firstTurnEvent := readMessage()
 	require.Equal(t, "response.completed", gjson.GetBytes(firstTurnEvent, "type").String())
 	require.Equal(t, "resp_ingress_turn_1", gjson.GetBytes(firstTurnEvent, "response.id").String())
+	require.Equal(t, "response.completed", <-turnTerminalCh)
+	firstCount := 1
+	if prior == "event" {
+		firstCount = 0
+	}
+	require.Equal(t, firstCount, tel.accountScores(group, []Account{*account}, time.Now()).Items[0].OverallSampleCount)
 
-	writeMessage(`{"type":"response.create","model":"gpt-5.1","stream":false,"previous_response_id":"resp_ingress_turn_1"}`)
+	writeMessage(`{"type":"response.create","stream":false,"service_tier":"priority","previous_response_id":"resp_ingress_turn_1"}`)
+	require.Equal(t, "hello", gjson.GetBytes(readMessage(), "delta").String())
 	secondTurnEvent := readMessage()
 	require.Equal(t, "response.completed", gjson.GetBytes(secondTurnEvent, "type").String())
 	require.Equal(t, "resp_ingress_turn_2", gjson.GetBytes(secondTurnEvent, "response.id").String())
-	require.Equal(t, "response.completed", <-turnTerminalCh, "首轮 turn 应保留成功终态")
 	require.Equal(t, "response.completed", <-turnTerminalCh, "第二轮 turn 应保留成功终态")
 
+	want := 2
+	if prior == "event" {
+		want = 1
+	}
+	require.Equal(t, want, tel.accountScores(group, []Account{*account}, time.Now()).Items[0].OverallSampleCount)
 	_ = clientConn.Close(coderws.StatusNormalClosure, "done")
 
 	select {

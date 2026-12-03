@@ -3,6 +3,7 @@
  * Handles user login, registration, and logout operations
  */
 
+import { advanceStoredLogin } from './sessionSignal'
 import { apiClient } from './client'
 import { refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
 export type { RefreshTokenResponse } from './tokenRefresh'
@@ -72,6 +73,7 @@ export function isTotp2FARequired(response: LoginResponse): response is TotpLogi
  * Store authentication token in localStorage
  */
 export function setAuthToken(token: string): void {
+  advanceStoredLogin()
   localStorage.setItem('auth_token', token)
 }
 
@@ -117,6 +119,7 @@ export function getTokenExpiresAt(): number | null {
  * Clear authentication token from localStorage
  */
 export function clearAuthToken(): void {
+  advanceStoredLogin()
   localStorage.removeItem('auth_token')
   localStorage.removeItem('refresh_token')
   localStorage.removeItem('auth_user')

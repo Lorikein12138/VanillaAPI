@@ -2,7 +2,12 @@ export default {
   "accountScores": {
     "memberPageLimit": "Showing up to {accessible} of {total} members. To find other members, filter by group on the Accounts page.",
     "overallScore": "Overall account score (0–100)",
-    "overallHint": "Uses samples from the past 24 hours in this group with a 6-hour half-life and a four-sample minimum. Successful text streams are scored on first output time. Other samples are scored on success or failure. Scheduling uses data for each request type.",
+    "shared": "Shared totals update asynchronously.",
+    "local": "Totals cover this instance only.",
+    "unavailable": "Shared totals unavailable.",
+    "partial": "Local writes delayed or samples missing.",
+    "outcomes": "Succeeded {success} · Failed {failed} · Earliest {since}",
+    "overallHint": "Collection begins with this version and covers 1,440 minute buckets. Scheduling details are capped and may overlap. Uses samples from the past 24 hours in this group with a 6-hour half-life and a four-sample minimum. Successful text streams are scored on first output time. Other samples are scored on success or failure. Scheduling uses data for each request type.",
     "overallInsufficient": "Insufficient samples ({count})",
     "overallSamples": "Samples {count}",
     "title": "Account Scores",

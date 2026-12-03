@@ -67,8 +67,8 @@ export const adminPaymentAPI = {
   // ==================== Config ====================
 
   /** Get payment configuration (admin view) */
-  getConfig() {
-    return apiClient.get<AdminPaymentConfig>('/admin/payment/config')
+  getConfig(signal?: AbortSignal) {
+    return apiClient.get<AdminPaymentConfig>('/admin/payment/config', { signal })
   },
 
   /** Update payment configuration */

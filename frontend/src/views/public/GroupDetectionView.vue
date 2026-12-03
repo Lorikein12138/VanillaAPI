@@ -88,6 +88,7 @@
 </template>
 
 <script setup lang="ts">
+import { getGroupProvider, KEY_GROUP_PROVIDERS } from '@/utils/keyGroupProviders'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -128,14 +129,19 @@ let mounted = false
 async function load(replace = false) {
   if (!mounted || (request && !replace)) return
   request?.abort()
+  const owner = authStore.sessionIdentity
   const controller = new AbortController()
   request = controller
   try {
     const results = administrator.value
       ? await channelDetectionAPI.adminResults(controller.signal)
       : await channelDetectionAPI.results(controller.signal)
-    if (controller.signal.aborted) return
-    groups.value = results
+    if (controller.signal.aborted || owner !== authStore.sessionIdentity) return
+    // The API already orders by base multiplier. Stable sorting preserves ties.
+    const rank = (group: DetectionCard) => KEY_GROUP_PROVIDERS.indexOf(
+      getGroupProvider({ platform: group.platform ?? '', display_category: group.display_category })
+    )
+    groups.value = [...results].sort((a, b) => rank(a) - rank(b))
     const target = confirmation.value
     if (target && !confirming.value && !groups.value.some(group =>
       group.group_id === target.groupID && group.sample_id === target.sampleID &&
@@ -147,7 +153,7 @@ async function load(replace = false) {
     errorKey.value = ''
     detectionStore.setPublicEnabled(true)
   } catch (error) {
-    if (controller.signal.aborted) return
+    if (controller.signal.aborted || owner !== authStore.sessionIdentity) return
     const { status } = error as { status?: number }
     groups.value = []
     if (!confirming.value) confirmation.value = undefined
@@ -161,15 +167,17 @@ async function load(replace = false) {
 
 async function trigger(groupID: number) {
   if (pendingTriggers.value.has(groupID) || !administrator.value) return
+  const owner = authStore.sessionIdentity
   pendingTriggers.value.add(groupID)
   try {
     await channelDetectionAPI.trigger(groupID)
   } catch (error) {
+    if (owner !== authStore.sessionIdentity) return
     const reason = (error as { reason?: string }).reason
     appStore.showError(t(reason === 'CHANNEL_DETECTION_BUSY' ? 'channelDetection.busyRetry' : 'channelDetection.triggerError'))
   } finally {
-    await load(true)
-    pendingTriggers.value.delete(groupID)
+    if (owner === authStore.sessionIdentity) await load(true)
+    if (owner === authStore.sessionIdentity) pendingTriggers.value.delete(groupID)
   }
 }
 
@@ -189,22 +197,27 @@ function closeConfirmation() {
 async function confirm() {
   const target = confirmation.value
   if (!target || confirming.value || !administrator.value) return
+  const owner = authStore.sessionIdentity
   confirming.value = true
   try {
     const result = await channelDetectionAPI.confirm(target.groupID, target.sampleID, target.scope.scope_version)
+    if (owner !== authStore.sessionIdentity) return
     appStore.showSuccess(t(result.sync_pending ? 'channelDetection.confirmationPending' : 'channelDetection.confirmed', {
       until: formatTime(result.until),
     }))
   } catch (error) {
+    if (owner !== authStore.sessionIdentity) return
     const { status, reason } = error as { status?: number; reason?: string }
     const key = reason === 'CHANNEL_DETECTION_ALREADY_PROTECTED'
       ? 'channelDetection.alreadyProtected'
       : status === 409 || status === 404 ? 'channelDetection.confirmationChanged' : 'channelDetection.confirmationError'
     appStore.showError(t(key))
   } finally {
-    confirmation.value = undefined
-    await load(true)
-    confirming.value = false
+    if (owner === authStore.sessionIdentity) {
+      confirmation.value = undefined
+      await load(true)
+      if (owner === authStore.sessionIdentity) confirming.value = false
+    }
   }
 }
 
@@ -240,7 +253,10 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', loadIfVisible)
 })
 
-watch(administrator, () => {
+watch([administrator, () => authStore.sessionIdentity], () => {
+  pendingTriggers.value.clear()
+  confirming.value = false
+  groups.value = []
   confirmation.value = undefined
   void load(true)
 })

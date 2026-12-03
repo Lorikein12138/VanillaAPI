@@ -86,16 +86,21 @@ type adaptiveHistoryEntry struct {
 }
 
 type adaptiveHistory struct {
-	store     AdaptiveHistoryStore
-	scoreOnly bool
-	queue     chan adaptiveHistoryEntry
-	mu        sync.Mutex
-	stopped   bool
-	stop      context.CancelFunc
-	done      chan struct{}
-	stopErr   error // published by closing done
-	writerID  string
-	sequence  atomic.Uint64
+	store          AdaptiveHistoryStore
+	scoreOnly      bool
+	queue          chan adaptiveHistoryEntry
+	mu             sync.Mutex
+	stopped        bool
+	stop           context.CancelFunc
+	done           chan struct{}
+	stopErr        error // published by closing done
+	writerID       string
+	sequence       atomic.Uint64
+	lost           atomic.Int64
+	failed         atomic.Bool
+	minuteBatch    []AdaptiveMinute
+	restoredScores map[string]bool
+	batchID        uint64
 
 	// Only the worker accesses the pending batch. Retry the exact same ZSET
 	// members when a write may have succeeded but its response was lost.
@@ -109,7 +114,12 @@ func newAdaptiveTelemetry(store AdaptiveHistoryStore) *adaptiveTelemetry {
 		ctx := t.attachAdaptiveHistory(store)
 		t.history.start(ctx, t)
 	}
-	if scoreStore, ok := store.(AdaptiveScoreHistoryStore); ok {
+	if minutes, ok := store.(AdaptiveMinuteStore); ok {
+		t.minutes.store = minutes
+		ctx, h := makeAdaptiveHistory(nil, true)
+		t.scoreHistory = h
+		go func() { ticker := time.NewTicker(time.Second); defer ticker.Stop(); h.run(ctx, t, ticker.C) }()
+	} else if scoreStore, ok := store.(AdaptiveScoreHistoryStore); ok {
 		ctx := t.attachAdaptiveScoreHistory(scoreStore)
 		t.scoreHistory.start(ctx, t)
 	}
@@ -165,6 +175,7 @@ func (h *adaptiveHistory) enqueue(key adaptiveSampleKey, sample adaptiveSample) 
 	select {
 	case h.queue <- adaptiveHistoryEntry{key, sample}:
 	default:
+		h.lost.Store(time.Now().Unix())
 	}
 }
 
@@ -213,7 +224,19 @@ func (h *adaptiveHistory) restore(ctx context.Context, t *adaptiveTelemetry, now
 			continue
 		}
 		if age := now.Sub(entry.At); age >= 0 && age < adaptiveWindow {
-			t.addSample(key, adaptiveSample{at: entry.At, latency: data.Latency, success: data.Success, id: data.ID})
+			sample := adaptiveSample{at: entry.At, latency: data.Latency, success: data.Success, id: data.ID}
+			// Legacy score-only stores are isolated from the shared minute store.
+			if h.scoreOnly {
+				if h.restoredScores == nil {
+					h.restoredScores = make(map[string]bool)
+				}
+				if h.restoredScores[data.ID] {
+					continue
+				}
+				h.restoredScores[data.ID] = true
+				t.recordMinute(key, sample)
+			}
+			t.addSample(key, sample)
 		}
 	}
 	for key, state := range states {
@@ -328,7 +351,12 @@ func (h *adaptiveHistory) fillBatch(t *adaptiveTelemetry, allowHealth bool) {
 
 func (h *adaptiveHistory) run(ctx context.Context, t *adaptiveTelemetry, ticks <-chan time.Time) {
 	defer close(h.done)
-	restored := false
+	if h.scoreOnly {
+		if closer, ok := t.minutes.store.(interface{ CloseMinutes() error }); ok {
+			defer func() { h.stopErr = errors.Join(h.stopErr, closer.CloseMinutes()) }()
+		}
+	}
+	restored := h.scoreOnly && t.minutes.store != nil
 	for initial := true; ctx.Err() == nil; initial = false {
 		if !initial {
 			writeCtx, cancel := context.WithTimeout(ctx, adaptiveHistoryTimeout)
@@ -346,6 +374,7 @@ func (h *adaptiveHistory) run(ctx context.Context, t *adaptiveTelemetry, ticks <
 					h.reconcilePendingHealth(t, time.Now())
 				}
 				restored = true
+				h.restoredScores = nil
 			}
 			cancel()
 		}
@@ -356,7 +385,7 @@ func (h *adaptiveHistory) run(ctx context.Context, t *adaptiveTelemetry, ticks <
 	}
 	drainCtx, cancel := context.WithTimeout(context.Background(), adaptiveHistoryTimeout)
 	defer cancel()
-	for len(h.pending) > 0 || len(h.queue) > 0 || len(h.reconciled) > 0 {
+	for len(h.minuteBatch) > 0 || len(h.pending) > 0 || len(h.queue) > 0 || len(h.reconciled) > 0 {
 		if err := h.flush(drainCtx, t, restored && !h.scoreOnly); err != nil {
 			h.stopErr = fmt.Errorf("flush gateway adaptive history: %w", err)
 			return
@@ -366,6 +395,32 @@ func (h *adaptiveHistory) run(ctx context.Context, t *adaptiveTelemetry, ticks <
 
 func (h *adaptiveHistory) flush(ctx context.Context, t *adaptiveTelemetry, allowHealth bool) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if h.scoreOnly && t.minutes.store != nil {
+		if len(h.minuteBatch) == 0 {
+			h.batchID++
+			positions := make(map[minuteSlot]int)
+			for range min(len(h.queue), adaptiveHistoryBatch) {
+				e := <-h.queue
+				m := minuteSample(e.key, e.sample)
+				slot := minuteSlot{m.Identity, m.Minute}
+				if pos, ok := positions[slot]; ok {
+					h.minuteBatch[pos].merge(m)
+				} else {
+					positions[slot] = len(h.minuteBatch)
+					h.minuteBatch = append(h.minuteBatch, m)
+				}
+			}
+		}
+		if len(h.minuteBatch) == 0 {
+			return nil
+		}
+		err := t.minutes.store.MergeMinutes(ctx, h.writerID, h.batchID, h.minuteBatch)
+		h.failed.Store(err != nil)
+		if err == nil {
+			h.minuteBatch = h.minuteBatch[:0]
+		}
 		return err
 	}
 	// An uncertain batch must keep the same member IDs until it is acknowledged.

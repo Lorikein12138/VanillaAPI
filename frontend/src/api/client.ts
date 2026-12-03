@@ -12,6 +12,7 @@ import {
   shouldMarkAdminUIRequest,
   shouldMarkUserUIRequest,
 } from './adminUIRequest'
+import { staleSessionSignal } from './sessionSignal'
 import { refreshAuthTokens } from './tokenRefresh'
 import { getAPIBaseURL } from './url'
 export { buildApiUrl, buildGatewayUrl } from './url'
@@ -40,6 +41,7 @@ const getUserTimezone = (): string => {
 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    if (staleSessionSignal(config.signal)) throw new axios.CanceledError()
     // Attach token from localStorage
     const token = localStorage.getItem('auth_token')
     if (token && config.headers) {
@@ -87,6 +89,7 @@ const parseRetryAfterSeconds = (headers: unknown): number | undefined => {
 
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => {
+    if (staleSessionSignal(response.config?.signal)) throw new axios.CanceledError()
     // Unwrap standard API response format { code, message, data }
     const apiResponse = response.data as ApiResponse<unknown>
     if (apiResponse && typeof apiResponse === 'object' && 'code' in apiResponse) {
@@ -115,6 +118,8 @@ apiClient.interceptors.response.use(
     }
 
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
+
+    if (staleSessionSignal(originalRequest?.signal)) throw new axios.CanceledError()
 
     // Handle common errors
     if (error.response) {
@@ -194,6 +199,7 @@ apiClient.interceptors.response.use(
             }
             return apiClient(originalRequest)
           } catch (refreshError) {
+            if (staleSessionSignal(originalRequest.signal)) throw new axios.CanceledError()
             // A stale request must never destroy a session that was logged out or replaced while
             // its refresh was in flight (for example, when another tab signs in as another user).
             const sessionChanged =

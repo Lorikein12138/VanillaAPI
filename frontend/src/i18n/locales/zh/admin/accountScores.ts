@@ -2,7 +2,12 @@ export default {
   "accountScores": {
     "memberPageLimit": "共 {total} 名成员，本页可查询前 {accessible} 名。其余成员可在账号管理中按分组查询。",
     "overallScore": "账号综合分（0–100）",
-    "overallHint": "根据该账号在此组过去 24 小时的样本计分，按 6 小时半衰期加权，至少需要 4 个样本。成功的文本流按首输出耗时计分，其余样本按请求成败计分。实际调度使用对应请求类型的数据。",
+    "shared": "总分使用共享数据，异步写入。",
+    "local": "总分仅含本机数据。",
+    "unavailable": "共享统计暂不可用。",
+    "partial": "本机写入延迟或样本缺失。",
+    "outcomes": "成功 {success} · 失败 {failed} · 最早 {since}",
+    "overallHint": "新版从启用后累计，按分钟取最近 1440 分钟。调度明细有上限且可能重叠。根据该账号在此组过去 24 小时的样本计分，按 6 小时半衰期加权，至少需要 4 个样本。成功的文本流按首输出耗时计分，其余样本按请求成败计分。实际调度使用对应请求类型的数据。",
     "overallInsufficient": "样本不足（{count}）",
     "overallSamples": "样本数 {count}",
     "title": "账号评分",
