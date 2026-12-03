@@ -99,6 +99,9 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   }
 
   async function refreshGatewayAdaptiveScheduling(): Promise<void> {
+    // Use the same settings snapshot as the sidebar during its initial load.
+    if (inFlight && !ready.value) return inFlight
+
     const revision = ++adaptiveRevision
     try {
       const settings = await adminAPI.settings.getSettings(auth.sessionSignal())

@@ -61,6 +61,22 @@ describe('admin settings fetch retry', () => {
     expect(store.loaded).toBe(false)
   })
 
+  it('shares the initial sidebar settings request with the account scores page', async () => {
+    mocks.getSettings.mockResolvedValueOnce({ gateway_adaptive_scheduling_enabled: true })
+    const store = useAdminSettingsStore()
+    const sidebar = store.fetch()
+    const scores = store.refreshGatewayAdaptiveScheduling()
+
+    await sidebar
+    expect(store.ready).toBe(true)
+    expect(store.gatewayAdaptiveSchedulingEnabled).toBe(true)
+    await scores
+    expect(mocks.getSettings).toHaveBeenCalledTimes(1)
+
+    await store.refreshGatewayAdaptiveScheduling()
+    expect(mocks.getSettings).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps a saved adaptive value when an earlier GET resolves later', async () => {
     let resolveSettings!: (value: { gateway_adaptive_scheduling_enabled: boolean }) => void
     mocks.getSettings.mockImplementationOnce(() => new Promise((resolve) => { resolveSettings = resolve }))
