@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -381,6 +382,9 @@ func (h *ConcurrencyHelper) waitForSlotWithPingTimeout(c *gin.Context, slotType 
 
 	// Determine if ping is needed (streaming + ping format defined)
 	needPing := isStream && h.pingFormat != "" && h.pingInterval > 0
+	if needPing && slotType == "user" {
+		needPing = !upstreamrefusal.FromContext(ctx).DeferUserWaitHeartbeat(ctx, id)
+	}
 
 	var flusher http.Flusher
 	if needPing {

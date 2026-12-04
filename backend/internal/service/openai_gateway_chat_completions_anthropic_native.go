@@ -145,10 +145,13 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	reasoningEffort := NormalizeClaudeOutputEffort(gjson.GetBytes(forwardedBody, "output_config.effort").String())
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, forwardedBody, upstreamModel)
 
+	observeUpstreamRefusal(ctx, c, resp, upstreamReq, account)
 	if clientStream {
-		return s.handleCCStreamingFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
+		result, err := s.handleCCStreamingFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
+		return result, upstreamRefusalTerminalError(resp, err)
 	}
-	return s.handleCCBufferedFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
+	result, err := s.handleCCBufferedFromNativeAnthropic(resp, c, originalModel, billingModel, upstreamModel, reasoningEffort, startTime)
+	return result, upstreamRefusalTerminalError(resp, err)
 }
 
 // handleCCBufferedFromNativeAnthropic reads Anthropic SSE events, assembles the
@@ -170,7 +173,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+	scanner.Split(upstreamRefusalSplit(s.cfg, maxLineSize, resp))
 
 	var finalResp *apicompat.AnthropicResponse
 	var usage ClaudeUsage
@@ -202,7 +205,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 	for {
 		line, rerr := pump.next()
 		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+			if errors.Is(rerr, errAnthropicNativeStreamIdle) && !upstreamRefusalObserver(resp).Seen() {
 				return onIdle()
 			}
 			logReadErr(rerr)
@@ -217,7 +220,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 
 		dataLine, rerr := pump.next()
 		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+			if errors.Is(rerr, errAnthropicNativeStreamIdle) && !upstreamRefusalObserver(resp).Seen() {
 				return onIdle()
 			}
 			logReadErr(rerr)
@@ -353,7 +356,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+	scanner.Split(upstreamRefusalSplit(s.cfg, maxLineSize, resp))
 
 	resultWithUsage := func() *OpenAIForwardResult {
 		return &OpenAIForwardResult{
@@ -459,7 +462,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 	for {
 		line, rerr := pump.next()
 		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+			if errors.Is(rerr, errAnthropicNativeStreamIdle) && !upstreamRefusalObserver(resp).Seen() {
 				return onIdle()
 			}
 			logReadErr(rerr)
@@ -472,7 +475,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 
 		dataLine, rerr := pump.next()
 		if rerr != nil {
-			if errors.Is(rerr, errAnthropicNativeStreamIdle) {
+			if errors.Is(rerr, errAnthropicNativeStreamIdle) && !upstreamRefusalObserver(resp).Seen() {
 				return onIdle()
 			}
 			// EOF / 读错误：事件行后流终止，进入 finalize。

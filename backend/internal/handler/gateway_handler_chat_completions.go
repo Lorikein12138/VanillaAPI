@@ -214,6 +214,14 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				reqLog.Info("gateway.cc.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				if streamStarted {
+					h.handleStreamingAwareError(c, http.StatusForbidden, "permission_error", limited.Error(), true)
+				} else {
+					h.chatCompletionsErrorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
+				}
+				return
+			}
 			if len(fs.FailedAccountIDs) == 0 {
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, groupPlatform)
 				cls = classifySelectionFailureError(err, cls)
@@ -331,7 +339,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			setActualUpstreamEndpoint(c, EndpointAntigravityGenerateContent)
 			result, err = h.antigravityGatewayService.ForwardAsChatCompletions(c.Request.Context(), c, account, forwardBody, parsedReq)
 		} else {
-			result, err = h.gatewayService.ForwardAsChatCompletions(c.Request.Context(), c, account, forwardBody, parsedReq)
+			result, err = h.gatewayService.ForwardAsChatCompletions(service.WithRefusalDispatchGroup(c.Request.Context(), selection.DispatchGroupID), c, account, forwardBody, parsedReq)
 		}
 
 		if accountReleaseFunc != nil {

@@ -224,6 +224,14 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				reqLog.Info("gateway.responses.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				if streamStarted {
+					writeResponsesFailedSSE(c, "permission_error", "", limited.Error())
+				} else {
+					h.responsesErrorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
+				}
+				return
+			}
 			if len(fs.FailedAccountIDs) == 0 {
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, effectiveAPIKeyPlatform(c, apiKey))
 				cls = classifySelectionFailureError(err, cls)
@@ -332,7 +340,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			setActualUpstreamEndpoint(c, EndpointAntigravityGenerateContent)
 			result, err = h.antigravityGatewayService.ForwardAsResponses(requestCtx, c, account, forwardBody, parsedReq)
 		} else {
-			result, err = h.gatewayService.ForwardAsResponses(requestCtx, c, account, forwardBody, parsedReq)
+			result, err = h.gatewayService.ForwardAsResponses(service.WithRefusalDispatchGroup(requestCtx, selection.DispatchGroupID), c, account, forwardBody, parsedReq)
 		}
 
 		if accountReleaseFunc != nil {

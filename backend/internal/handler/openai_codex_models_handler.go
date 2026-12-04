@@ -105,6 +105,10 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			if c.Request.Context().Err() != nil {
 				return
 			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				h.errorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
+				return
+			}
 			if lastUpstreamErr != nil {
 				h.errorResponse(c, infraerrors.Code(lastUpstreamErr), "upstream_error", infraerrors.Message(lastUpstreamErr))
 				return

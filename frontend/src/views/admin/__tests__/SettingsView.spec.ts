@@ -3,11 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 
+import { upstreamRefusalCooldown, type RefusalConfig } from "@/api/admin/upstreamRefusalCooldown";
 import enCommon from "@/i18n/locales/en/common";
 import enSettings from "@/i18n/locales/en/admin/settings";
 import zhCommon from "@/i18n/locales/zh/common";
 import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
+
+vi.mock("@/api/admin/upstreamRefusalCooldown", () => ({
+  upstreamRefusalCooldown: {
+    getConfig: vi.fn().mockResolvedValue(null),
+    saveConfig: vi.fn(),
+    list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+  },
+}));
 
 vi.mock("@/api/channelDetection", () => ({
   channelDetectionAPI: { publicEnabled: vi.fn().mockResolvedValue(false) },
@@ -580,8 +589,9 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView() {
+function mountView(attachTo?: HTMLElement) {
   return mount(SettingsView, {
+    attachTo,
     global: {
       plugins: [createPinia()],
       stubs: {
@@ -623,6 +633,49 @@ async function openSecurityTab(wrapper: ReturnType<typeof mountView>) {
 }
 
 describe("admin SettingsView scoped admin key placement", () => {
+  it("routes native button and field-owner submissions to the cooldown settings only", async () => {
+    const config: RefusalConfig = {
+      version: "initial",
+      mode: "observe",
+      categories: ["general_harms"],
+      account_ids: [],
+      group_ids: [],
+      scope: "account",
+      ladder_minutes: [5, 10],
+      window_hours: 3,
+      allowed_count: 5,
+      overflow_scope: "account",
+      overflow_hours: 24,
+      exempt_user_ids: [],
+      site_exempt_user_ids: [],
+    };
+    getSettings.mockResolvedValueOnce(baseSettingsResponse);
+    vi.mocked(upstreamRefusalCooldown.getConfig).mockResolvedValueOnce(config);
+    vi.mocked(upstreamRefusalCooldown.saveConfig).mockImplementation(async (value) => ({ ...value, version: "saved" }));
+    updateSettings.mockClear();
+    const wrapper = mountView(document.body);
+    try {
+      await flushPromises();
+      await openSecurityTab(wrapper);
+      const card = wrapper.get<HTMLFormElement>("#upstream-refusal-form");
+      const system = wrapper.get<HTMLFormElement>("#system-settings-form");
+      expect(system.element.contains(card.element)).toBe(false);
+      const duration = card.get<HTMLInputElement>("#refusal-window");
+      await duration.setValue("4");
+      card.get<HTMLButtonElement>('button[type="submit"]').element.click();
+      await flushPromises();
+      expect(upstreamRefusalCooldown.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ window_hours: 4 }));
+      await duration.setValue("5");
+      expect(duration.element.form).toBe(card.element);
+      duration.element.form?.requestSubmit();
+      await flushPromises();
+      expect(upstreamRefusalCooldown.saveConfig).toHaveBeenLastCalledWith(expect.objectContaining({ window_hours: 5 }));
+      expect(updateSettings).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("keeps admin key management and existing security/payment settings reachable", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,

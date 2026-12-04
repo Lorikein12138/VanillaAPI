@@ -11,6 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/websearch"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -26,6 +27,7 @@ var ProviderSet = wire.NewSet(
 	ProvideRouter,
 	ProvideHTTPServer,
 	service.NewChannelDetection,
+	upstreamrefusal.NewService,
 )
 
 // ProvideRouter 提供路由器
@@ -45,6 +47,7 @@ func ProvideRouter(
 	compositeResolver *service.CompositeRouteResolver,
 	detection *service.ChannelDetection,
 	redisClient *redis.Client,
+	refusal *upstreamrefusal.Service,
 ) *gin.Engine {
 	if cfg.Server.Mode == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -90,7 +93,7 @@ func ProvideRouter(
 		service.SetWebSearchManager(websearch.NewManager(configs, redisClient))
 	})
 
-	return SetupRouter(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, detection, cfg, redisClient)
+	return SetupRouter(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, detection, cfg, redisClient, refusal)
 }
 
 func configureTrustedProxies(r *gin.Engine, cfg config.ServerConfig) {

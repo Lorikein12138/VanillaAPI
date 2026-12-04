@@ -3,8 +3,10 @@ package middleware
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -95,6 +97,15 @@ func jwtAuth(
 		// 会话绑定校验：IP/UA 任一变化即撤销会话（功能可在系统设置中关闭）
 		if !enforceSessionBinding(c, authService, settingService, auditService, claims) {
 			return
+		}
+
+		if !user.IsAdmin() {
+			ctx := c.Request.Context()
+			if limited := upstreamrefusal.FromContext(ctx).CheckSite(ctx, user.ID); limited != nil {
+				c.Header("Retry-After", limited.RetryAfter())
+				AbortWithError(c, http.StatusForbidden, "UPSTREAM_REFUSAL_COOLDOWN", limited.Error())
+				return
+			}
 		}
 
 		c.Set(string(ContextKeyUser), AuthSubject{

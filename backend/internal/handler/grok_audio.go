@@ -87,6 +87,10 @@ func (h *OpenAIGatewayHandler) GrokRealtime(c *gin.Context) {
 			false, false, false, service.PlatformGrok,
 		)
 		if selectErr != nil || candidate == nil || candidate.Account == nil {
+			if limited := refusalSelectionError(c, selectErr); limited != nil {
+				h.errorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
+				return
+			}
 			break
 		}
 		candidateSeen = true
@@ -280,6 +284,10 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 			service.PlatformGrok,
 		)
 		if selectErr != nil || selection == nil || selection.Account == nil {
+			if limited := refusalSelectionError(c, selectErr); limited != nil {
+				h.errorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
+				return
+			}
 			if last != nil {
 				h.handleFailoverExhausted(c, last, false)
 			} else {

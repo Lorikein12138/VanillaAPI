@@ -2,6 +2,7 @@
 package response
 
 import (
+	"errors"
 	"log"
 	"math"
 	"net/http"
@@ -85,6 +86,10 @@ func ErrorFrom(c *gin.Context, err error) bool {
 		return false
 	}
 
+	var retry interface{ RetryAfter() string }
+	if errors.As(err, &retry) {
+		c.Header("Retry-After", retry.RetryAfter())
+	}
 	statusCode, status := infraerrors.ToHTTP(err)
 
 	// Log internal errors with full details for debugging

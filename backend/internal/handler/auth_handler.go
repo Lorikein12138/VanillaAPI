@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -123,10 +125,19 @@ func respondWithTokenPair(c *gin.Context, authService *service.AuthService, user
 
 	tokenPair, err := authService.GenerateTokenPair(c.Request.Context(), user, "")
 	if err != nil {
+		var limited *upstreamrefusal.Limited
+		if errors.As(err, &limited) {
+			response.ErrorFrom(c, err)
+			return
+		}
 		slog.Error("failed to generate token pair", "error", err, "user_id", user.ID)
 		// 回退到只返回Access Token
 		token, tokenErr := authService.GenerateToken(c.Request.Context(), user)
 		if tokenErr != nil {
+			if errors.As(tokenErr, &limited) {
+				response.ErrorFrom(c, tokenErr)
+				return
+			}
 			response.InternalError(c, "Failed to generate token")
 			return
 		}

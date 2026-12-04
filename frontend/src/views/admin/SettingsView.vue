@@ -8,8 +8,7 @@
         ></div>
       </div>
 
-      <!-- Settings Form -->
-      <form v-else @submit.prevent="saveSettings" class="space-y-6" novalidate>
+      <template v-else>
         <!-- Tab Navigation -->
         <div class="settings-tabs-shell">
           <nav
@@ -44,6 +43,9 @@
           </nav>
         </div>
 
+        <UpstreamRefusalCooldownCard v-show="activeTab === 'security'" :active="activeTab === 'security'" />
+
+      <form id="system-settings-form" @submit.prevent="saveSettings" class="space-y-6" novalidate>
         <!-- Tab: Security — Admin API Key -->
         <div v-show="activeTab === 'security'" class="space-y-6">
           <AdminAccessKeysSettings />
@@ -8978,6 +8980,7 @@
           </button>
         </div>
       </form>
+      </template>
 
       <!-- Provider dialogs placed outside the settings form to prevent form submission bubbling -->
       <PaymentProviderDialog
@@ -9092,6 +9095,7 @@ import {
 } from "@/utils/paymentQuickAmounts";
 import RegistrationEmailBlacklistEditor from "@/components/admin/settings/RegistrationEmailBlacklistEditor.vue";
 import OpenAIFastPolicyUserSelector from "@/views/admin/settings/OpenAIFastPolicyUserSelector.vue";
+import UpstreamRefusalCooldownCard from "@/views/admin/settings/UpstreamRefusalCooldownCard.vue";
 import { useClipboard } from "@/composables/useClipboard";
 import {
   useStepUp,

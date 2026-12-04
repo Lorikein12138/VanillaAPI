@@ -396,6 +396,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 
 	// 重试循环
 	var resp *http.Response
+	var sent *http.Request
 	lastWireBody := body
 	retryStart := time.Now()
 	retriedRotatedToken := false
@@ -411,6 +412,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		lastWireBody = wireBody
 
 		// 发送请求
+		sent = upstreamReq
 		resp, err = adaptiveHTTP(upstreamReq.Context(), func() (*http.Response, error) {
 			return s.httpUpstream.DoWithTLS(upstreamReq, proxyURL, account.ID, account.Concurrency, tlsProfile)
 		})
@@ -498,7 +500,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 									return nil, err
 								}
 								logger.LegacyPrintf("service.gateway", "Account %d: thinking block retry succeeded (blocks downgraded)", account.ID)
-								resp = retryResp
+								resp, sent = retryResp, retryReq
 								break
 							}
 
@@ -543,7 +545,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 													return nil, err
 												}
 											}
-											resp = retryResp2
+											resp, sent = retryResp2, retryReq2
 											break
 										}
 										if retryResp2 != nil && retryResp2.Body != nil {
@@ -628,7 +630,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 										return nil, err
 									}
 								}
-								resp = budgetRetryResp
+								resp, sent = budgetRetryResp, budgetRetryReq
 								break
 							}
 							if budgetRetryResp != nil && budgetRetryResp.Body != nil {
@@ -845,6 +847,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		parsed.OnUpstreamAccepted()
 	}
 
+	observeUpstreamRefusal(ctx, c, resp, sent, account)
 	var usage *ClaudeUsage
 	var firstTokenMs *int
 	var clientDisconnect bool
@@ -852,6 +855,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		writerSizeBeforeStream := c.Writer.Size()
 		streamResult, err := s.handleStreamingResponse(ctx, resp, c, account, startTime, originalModel, reqModel, shouldMimicClaudeCode)
 		if err != nil {
+			err = upstreamRefusalTerminalError(resp, err)
 			var sseErr *sseStreamErrorEventError
 			if errors.As(err, &sseErr) {
 				return nil, s.sseStreamErrorEventFailover(ctx, c, account, resp, sseErr.RawData, reqModel, c.Writer.Size() != writerSizeBeforeStream)

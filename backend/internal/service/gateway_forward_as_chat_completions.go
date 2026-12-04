@@ -218,6 +218,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		s.rateLimitService.UpdateSessionWindow(ctx, account, resp.Header)
 	}
 
+	observeUpstreamRefusal(ctx, c, resp, upstreamReq, account)
 	// 13. Handle normal response
 	// Read Anthropic SSE → convert to Responses events → convert to CC format
 	var result *ForwardResult
@@ -225,6 +226,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	if clientStream {
 		writerSizeBeforeStream := c.Writer.Size()
 		result, handleErr = s.handleCCStreamingFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
+		handleErr = upstreamRefusalTerminalError(resp, handleErr)
 		var sseErr *sseStreamErrorEventError
 		switch {
 		case errors.As(handleErr, &sseErr):
@@ -236,7 +238,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		result, handleErr = s.handleCCBufferedFromAnthropic(resp, c, originalModel, mappedModel, reasoningEffort, startTime)
 	}
 
-	return result, handleErr
+	return result, upstreamRefusalTerminalError(resp, handleErr)
 }
 
 // extractCCReasoningEffortFromBody reads reasoning effort from a Chat Completions
@@ -280,7 +282,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 		maxLineSize = s.cfg.Gateway.MaxLineSize
 	}
 	scanner.Buffer(make([]byte, 0, 64*1024), maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.cfg, maxLineSize, nil))
+	scanner.Split(upstreamRefusalSplit(s.cfg, maxLineSize, resp))
 
 	var finalResp *apicompat.AnthropicResponse
 	var usage ClaudeUsage

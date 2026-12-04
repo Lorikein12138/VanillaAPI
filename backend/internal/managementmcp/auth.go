@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -62,6 +63,14 @@ func Authenticate(tokens TokenAuthenticator, allowedOrigins []string, resourceUR
 			c.Header("WWW-Authenticate", challenge+`, error="invalid_token"`)
 			middleware.AbortWithError(c, http.StatusUnauthorized, "INVALID_MCP_TOKEN", "MCP OAuth access token is invalid or expired")
 			return
+		}
+		if principal.Role != service.RoleAdmin {
+			ctx := c.Request.Context()
+			if limited := upstreamrefusal.FromContext(ctx).CheckSite(ctx, principal.UserID); limited != nil {
+				c.Header("Retry-After", limited.RetryAfter())
+				middleware.AbortWithError(c, http.StatusForbidden, "UPSTREAM_REFUSAL_COOLDOWN", limited.Error())
+				return
+			}
 		}
 		identity := &authenticatedRequest{principal: principal, request: c.Request}
 		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), requestKey{}, identity))

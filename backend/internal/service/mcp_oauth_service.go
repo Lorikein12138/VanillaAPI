@@ -529,10 +529,14 @@ func (s *MCPOAuthService) Token(ctx context.Context, input MCPOAuthTokenInput, r
 	if grant.ClientID != input.ClientID || resource == "" || grant.Resource != resource || (input.Resource != "" && input.Resource != grant.Resource) {
 		return nil, mcpOAuthError("invalid_grant", "Token is not bound to this client and resource")
 	}
-	if _, err := s.validateGrant(ctx, grant); err != nil {
+	user, err := s.validateGrant(ctx, grant)
+	if err != nil {
 		if errors.Is(err, ErrMCPOAuthInvalidToken) {
 			return nil, mcpOAuthError("invalid_grant", "Authorization is no longer valid")
 		}
+		return nil, err
+	}
+	if err := checkRefusalTokenIssuance(ctx, user); err != nil {
 		return nil, err
 	}
 	now := time.Now().UTC()
