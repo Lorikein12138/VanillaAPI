@@ -309,6 +309,14 @@ func mcpOAuthHandleError(c *gin.Context, err error, protocol bool) bool {
 	if err == nil {
 		return false
 	}
+	if limited := refusalSelectionError(c, err); limited != nil {
+		if protocol {
+			mcpOAuthErrorResponse(c, http.StatusForbidden, "access_denied", limited.Error())
+		} else {
+			response.ErrorFrom(c, limited)
+		}
+		return true
+	}
 	var oauthErr *service.MCPOAuthError
 	if errors.As(err, &oauthErr) {
 		if protocol {

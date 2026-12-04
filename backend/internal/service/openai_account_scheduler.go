@@ -473,7 +473,13 @@ func (s *defaultOpenAIAccountScheduler) Select(
 	if previousResponseID != "" && NormalizeOpenAICompatiblePlatform(req.Platform) == PlatformOpenAI &&
 		(!req.StickyWeighted || !req.PreviousResponseCanMove || adaptiveHardContinuity(ctx)) {
 		requireOwner := s.service.adaptivePreviousResponseRequiresOwner(ctx, req.GroupID, previousResponseID, req.PreviousResponseCanMove)
-		selection, err := s.service.selectAccountByPreviousResponseIDForCapability(
+		eligible := func(account *Account) bool {
+			compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, req)
+			hasGroupMetadata := len(account.GroupIDs) > 0 || len(account.AccountGroups) > 0
+			groupCompatible := !hasGroupMetadata || s.service.openAIAccountMatchesSchedulingGroup(account, req.GroupID)
+			return groupCompatible && compatible && s.isAccountTransportCompatible(account, req.RequiredTransport)
+		}
+		selection, err := s.service.selectEligibleAccountByPreviousResponseID(
 			ctx,
 			req.GroupID,
 			previousResponseID,
@@ -481,24 +487,16 @@ func (s *defaultOpenAIAccountScheduler) Select(
 			req.ExcludedIDs,
 			req.RequiredCapability,
 			req.RequireCompact,
+			eligible,
 		)
 		if err != nil {
 			return nil, decision, err
 		}
-		if selection != nil && selection.Account != nil {
-			compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, selection.Account.ID), selection.Account, req)
-			hasGroupMetadata := len(selection.Account.GroupIDs) > 0 || len(selection.Account.AccountGroups) > 0
-			groupCompatible := !hasGroupMetadata || openAIStickyAccountMatchesGroup(selection.Account, req.GroupID)
-			if hasGroupMetadata && s.service != nil {
-				groupCompatible = s.service.openAIAccountMatchesSchedulingGroup(selection.Account, req.GroupID)
+		if selection != nil && selection.Account != nil && !eligible(selection.Account) {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
 			}
-			if !groupCompatible ||
-				!compatible || !s.isAccountTransportCompatible(selection.Account, req.RequiredTransport) {
-				if selection.ReleaseFunc != nil {
-					selection.ReleaseFunc()
-				}
-				selection = nil
-			}
+			selection = nil
 		}
 		if selection != nil && selection.Account != nil {
 			decision.Layer = openAIAccountScheduleLayerPreviousResponse
@@ -658,6 +656,9 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	}
 	if account != nil && isGrokModelQuotaBlocked(account.ID, upstreamModel, now) {
 		clearBinding()
+		return nil, false, nil
+	}
+	if !refusalCandidate(ctx, account.ID, req.GroupID) {
 		return nil, false, nil
 	}
 	escapeCfg := s.service.openAIStickyEscapeConfig()
@@ -1529,6 +1530,9 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 			isGrokModelQuotaBlocked(account.ID, upstreamModel, now) {
 			continue
 		}
+		if !refusalCandidate(ctx, account.ID, req.GroupID) {
+			continue
+		}
 		result, acquireErr := s.service.tryAcquireAccountSlot(ctx, account.ID, account.Concurrency)
 		if acquireErr != nil {
 			return nil, acquireErr
@@ -1609,7 +1613,22 @@ func (s openAISelectionFilterStats) summary(extra string) string {
 func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
-) (*AccountSelectionResult, int, int, float64, error) {
+) (selection *AccountSelectionResult, candidateCount int, topK int, loadSkew float64, selectionErr error) {
+	var cooled []*Account
+	defer func() {
+		if selection != nil || (!errors.Is(selectionErr, ErrNoAvailableAccounts) && !errors.Is(selectionErr, ErrNoAvailableCompactAccounts)) {
+			return
+		}
+		// The pool snapshot can predate a model, group or account change. Only
+		// attribute exhaustion to cooldown after checking actual eligibility.
+		for _, account := range cooled {
+			fresh := s.service.resolveFreshSchedulableOpenAIAccount(ctx, account, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability)
+			fresh = s.service.recheckSelectedOpenAIAccountFromDB(ctx, fresh, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.RequiredCapability)
+			if fresh != nil && s.isAccountTransportCompatible(fresh, req.RequiredTransport) && s.isAccountRequestCompatible(ctx, fresh, req) {
+				refusalCandidate(ctx, fresh.ID, req.GroupID)
+			}
+		}
+	}()
 	budget := newOpenAISelectionProbeBudget()
 	accounts, err := s.service.listSchedulableAccounts(ctx, req.GroupID, req.Platform)
 	if err != nil {
@@ -1681,6 +1700,11 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 		}
 		if !s.isAccountTransportCompatible(account, req.RequiredTransport) {
 			filterStats.exclude("transport_incompatible")
+			continue
+		}
+		if (!req.RequireCompact || openAICompactSupportTier(account) > 0) && refusalCandidateBlocked(ctx, account.ID, req.GroupID) {
+			cooled = append(cooled, account)
+			filterStats.exclude("refusal_cooldown")
 			continue
 		}
 		filtered = append(filtered, account)
@@ -2409,8 +2433,10 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	platform string,
 	previousResponseCanMove bool,
 	useUpstreamTokenCost bool,
-) (*AccountSelectionResult, OpenAIAccountScheduleDecision, error) {
-	selection, decision, err := s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+) (selection *AccountSelectionResult, decision OpenAIAccountScheduleDecision, err error) {
+	ctx = withRefusalCandidates(ctx, groupID)
+	defer func() { err = refusalSelectionFailure(ctx, err, excludedIDs) }()
+	selection, decision, err = s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
 		return selection, decision, err
 	}
@@ -2540,16 +2566,8 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 	if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
 		return nil, false, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
 	}
-	selection, err := s.selectAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
-	if err != nil {
-		return nil, false, err
-	}
-	if selection == nil || selection.Account == nil {
-		return nil, false, nil
-	}
-	account := selection.Account
 	scheduler := &defaultOpenAIAccountScheduler{service: s, stats: newOpenAIAccountRuntimeStats()}
-	compatible, _ := scheduler.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, OpenAIAccountScheduleRequest{
+	req := OpenAIAccountScheduleRequest{
 		GroupID:                 groupID,
 		Platform:                platform,
 		RequestedModel:          requestedModel,
@@ -2559,8 +2577,20 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 		RequireCompact:          requireCompact,
 		ExcludedIDs:             excludedIDs,
 		RequirePrivacySet:       s.openAIGroupRequiresPrivacySet(ctx, groupID),
-	})
-	if !s.openAIAccountMatchesSchedulingGroup(account, groupID) || !compatible || !scheduler.isAccountTransportCompatible(account, requiredTransport) {
+	}
+	eligible := func(account *Account) bool {
+		compatible, _ := scheduler.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, req)
+		return s.openAIAccountMatchesSchedulingGroup(account, groupID) && compatible && scheduler.isAccountTransportCompatible(account, requiredTransport)
+	}
+	selection, err := s.selectEligibleAccountByPreviousResponseID(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact, eligible)
+	if err != nil {
+		return nil, false, err
+	}
+	if selection == nil || selection.Account == nil {
+		return nil, false, nil
+	}
+	account := selection.Account
+	if !eligible(account) {
 		if selection.ReleaseFunc != nil {
 			selection.ReleaseFunc()
 		}

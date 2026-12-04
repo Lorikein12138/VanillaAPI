@@ -129,6 +129,7 @@ func newMinimalCleanup(rdb *redis.Client, channelSvc *service.ChannelService, tl
 		tlsSvc,
 		settingSvc,
 		nil, // channelDetection
+		nil, // refusal cooldown
 	)
 	return cleanupFixture{cleanup: cleanup, moderation: moderationSvc}
 }

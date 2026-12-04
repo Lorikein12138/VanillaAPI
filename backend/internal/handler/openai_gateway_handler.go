@@ -24,6 +24,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -735,6 +736,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("openai.account_select_aborted_client_disconnected", zap.Error(err))
+				return
+			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				h.handleStreamingAwareError(c, http.StatusForbidden, "permission_error", limited.Error(), streamStarted)
 				return
 			}
 			reqLog.Warn("openai.account_select_failed",
@@ -1464,6 +1469,10 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("openai_messages.account_select_aborted_client_disconnected", zap.Error(err))
+				return
+			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				h.anthropicStreamingAwareError(c, http.StatusForbidden, "permission_error", limited.Error(), streamStarted)
 				return
 			}
 			reqLog.Warn("openai_messages.account_select_failed",
@@ -2789,6 +2798,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	setOpsRequestContext(c, reqModel, true)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeWSV2))
 
+	if limited := upstreamrefusal.FromContext(ctx).CheckSite(ctx, subject.UserID); limited != nil {
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, limited.Error())
+		return
+	}
+
 	if decision := h.checkSecurityAuditStage(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, firstMessage, "first_turn"); decision != nil && !decision.AllowNextStage {
 		writeSecurityAuditWSError(ctx, wsConn, decision)
 		closeOpenAIClientWS(wsConn, securityAuditWSCloseStatus(decision), securityAuditWSCloseReason(decision))
@@ -3028,6 +3042,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			requestPlatform,
 		)
 		if err != nil {
+			if limited := refusalSelectionError(c, err); limited != nil {
+				closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, limited.Error())
+				return
+			}
 			reqLog.Warn("openai.websocket_account_select_failed",
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
@@ -3200,6 +3218,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			ReasoningEffortMappings:     reasoningEffortMappings,
 			TurnStarted:                 recordTurnStart,
 			BeforeRequest: func(turn int, payload []byte, originalModel string) error {
+				if turn > 1 {
+					if limited := service.CheckBoundRefusalCooldown(ctx, apiKey.GroupID, account.ID); limited != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, limited.Error(), limited)
+					}
+				}
 				c.Set(securityAuditWSTurnContextKey, turn)
 				service.BeginOpsStreamTurn(c, turn)
 				setCyberTurnBody(turn, payload)
@@ -3445,6 +3468,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		}
 
 		for {
+			if limited := service.CheckBoundRefusalCooldown(ctx, apiKey.GroupID, account.ID); limited != nil {
+				closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, limited.Error())
+				return
+			}
 			err := h.gatewayService.ProxyResponsesWebSocketFromClient(ctx, c, wsConn, account, token, wsFirstMessage, hooks)
 			if err == nil {
 				reqLog.Info("openai.websocket_ingress_closed", zap.Int64("account_id", account.ID))

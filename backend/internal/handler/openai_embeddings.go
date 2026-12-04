@@ -154,6 +154,10 @@ func (h *OpenAIGatewayHandler) Embeddings(c *gin.Context) {
 				reqLog.Info("openai_embeddings.account_select_aborted_client_disconnected", zap.Error(err))
 				return
 			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				h.errorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
+				return
+			}
 			reqLog.Warn("openai_embeddings.account_select_failed",
 				zap.Error(err),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),

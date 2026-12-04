@@ -110,6 +110,7 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 	}
 
 	// 处理成功响应（流式/非流式）
+	observeUpstreamRefusal(ctx, c, resp, req, account)
 	var usage *ClaudeUsage
 	var firstTokenMs *int
 	var clientDisconnect bool
@@ -132,6 +133,7 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 		if err != nil {
 			return nil, fmt.Errorf("read upstream response: %w", err)
 		}
+		upstreamRefusalObserver(resp).JSON(respBody)
 
 		// 提取 usage
 		upstreamResponseModelObserverFromContext(c).ObserveAnthropic(respBody)
@@ -177,7 +179,7 @@ func (s *AntigravityGatewayService) streamUpstreamResponse(c *gin.Context, resp 
 		maxLineSize = s.settingService.cfg.Gateway.MaxLineSize
 	}
 	scanner.Buffer(make([]byte, 64*1024), maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.settingService.cfg, maxLineSize, nil))
+	scanner.Split(upstreamRefusalSplit(s.settingService.cfg, maxLineSize, resp))
 
 	type scanEvent struct {
 		line string

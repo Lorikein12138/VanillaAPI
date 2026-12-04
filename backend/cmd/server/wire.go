@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/securityaudit"
 	"github.com/Wei-Shaw/sub2api/internal/server"
@@ -139,6 +140,7 @@ func provideCleanup(
 	tlsFingerprintProfileService *service.TLSFingerprintProfileService,
 	settingService *service.SettingService,
 	channelDetection *service.ChannelDetection,
+	refusal *upstreamrefusal.Service,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -445,6 +447,7 @@ func provideCleanup(
 		}
 
 		infraSteps := []cleanupStep{
+			{"UpstreamRefusalCooldown", refusal.Close},
 			{"GatewayAdaptiveHistory", func() error {
 				// History has its own drain budget even if application cleanup timed out.
 				historyCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

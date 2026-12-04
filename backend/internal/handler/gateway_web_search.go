@@ -158,6 +158,10 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 			c.Request.Context(), groupID, "", searchModel, failedAccounts, "", 0,
 		)
 		if selectErr != nil {
+			if limited := refusalSelectionError(c, selectErr); limited != nil {
+				c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"type": "permission_error", "message": limited.Error()}})
+				return
+			}
 			if attempt == 0 {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{
 					"type":    "scheduling_error",

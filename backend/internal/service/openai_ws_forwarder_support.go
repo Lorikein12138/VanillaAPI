@@ -469,11 +469,31 @@ func (s *OpenAIGatewayService) selectAccountByPreviousResponseIDForCapability(
 	requiredCapability OpenAIEndpointCapability,
 	requireCompact bool,
 ) (*AccountSelectionResult, error) {
+	return s.selectEligibleAccountByPreviousResponseID(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact, nil)
+}
+
+func (s *OpenAIGatewayService) selectEligibleAccountByPreviousResponseID(
+	ctx context.Context,
+	groupID *int64,
+	previousResponseID string,
+	requestedModel string,
+	excludedIDs map[int64]struct{},
+	requiredCapability OpenAIEndpointCapability,
+	requireCompact bool,
+	eligible func(*Account) bool,
+) (*AccountSelectionResult, error) {
 	if s == nil {
 		return nil, nil
 	}
 	accountID, account, responseID, store := s.resolveAccountByPreviousResponseIDForCapability(ctx, groupID, previousResponseID, requestedModel, excludedIDs, requiredCapability, requireCompact)
 	if accountID <= 0 || account == nil || store == nil {
+		return nil, nil
+	}
+	// The legacy caller validates and releases its acquired slot after lookup.
+	// Before classifying an active cooldown, validate the same routing gates so
+	// an incompatible owner never counts as a blocked candidate.
+	cooldown, _ := ctx.Value(refusalCandidatesKey{}).(*refusalCandidates)
+	if cooldown != nil && cooldown.deadlines != nil && ((eligible != nil && !eligible(account)) || !refusalCandidate(ctx, accountID, groupID)) {
 		return nil, nil
 	}
 

@@ -175,6 +175,10 @@ func (h *GatewayHandler) GeminiCachedContentsCreate(c *gin.Context) {
 			if failoverClientGone(c) {
 				return
 			}
+			if limited := refusalSelectionError(c, err); limited != nil {
+				googleError(c, http.StatusForbidden, limited.Error())
+				return
+			}
 			reqLog.Info("gemini.cached_content.account_select_exhausted", zap.Error(err))
 			break
 		}

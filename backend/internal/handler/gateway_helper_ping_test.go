@@ -1,15 +1,95 @@
 package handler
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestUpstreamRefusalDoesNotCommitHTTPHeadersWhileWaitingForUserSlot(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		mode        string
+		waitAccount bool
+		wantStatus  int
+	}{
+		{"enforced user cooldown", upstreamrefusal.ModeEnforce, false, http.StatusForbidden},
+		{"disabled policy", upstreamrefusal.ModeOff, false, http.StatusOK},
+		{"post-selection account wait", upstreamrefusal.ModeEnforce, true, http.StatusOK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rules := testutil.NewRedisUpstreamRefusal(t)
+			config := upstreamrefusal.DefaultConfig()
+			config.Mode = test.mode
+			_, err := rules.SaveConfig(context.Background(), config)
+			require.NoError(t, err)
+			const user, account, group int64 = 9, 8, 7
+			sent := httptest.NewRequest(http.MethodPost, "https://upstream.test/v1/messages", nil)
+			if test.wantStatus == http.StatusForbidden {
+				rules.Observe(context.Background(), &http.Response{StatusCode: 200}, sent, user, account, group).
+					JSON([]byte(`{"stop_reason":"refusal","stop_details":{"type":"refusal"}}`))
+			}
+			cache := &helperConcurrencyCacheStub{userSeq: []bool{false, true}, accountSeq: []bool{false, true}, waitAllowed: true}
+			helper := NewConcurrencyHelper(service.NewConcurrencyService(cache), SSEPingFormatClaude, 5*time.Millisecond)
+			router := gin.New()
+			gateway := &GatewayHandler{}
+			router.POST("/v1/messages", func(c *gin.Context) {
+				ctx := upstreamrefusal.WithService(c.Request.Context(), rules)
+				c.Request = c.Request.WithContext(ctx)
+				started := false
+				release, err := helper.AcquireUserSlotWithWait(c, user, 1, true, &started)
+				if err != nil {
+					c.Status(http.StatusInternalServerError)
+					return
+				}
+				defer release()
+				candidates := rules.Candidates(ctx, user, group)
+				if candidates.Skip(account, group) {
+					limited := refusalSelectionError(c, candidates.Failure())
+					gateway.handleStreamingAwareError(c, http.StatusForbidden, "permission_error", limited.Error(), started)
+					return
+				}
+				if test.waitAccount {
+					releaseAccount, acquireErr := helper.AcquireAccountSlotWithWait(c, account, 1, true, &started)
+					if acquireErr != nil {
+						c.Status(http.StatusInternalServerError)
+						return
+					}
+					defer releaseAccount()
+				}
+				_, _ = fmt.Fprint(c.Writer, "data: [DONE]\n\n")
+			})
+			server := httptest.NewServer(router)
+			t.Cleanup(server.Close)
+			client := server.Client()
+			client.Timeout = 5 * time.Second
+			resp, err := client.Post(server.URL+"/v1/messages", "application/json", nil)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, test.wantStatus, resp.StatusCode)
+			if test.wantStatus == http.StatusForbidden {
+				require.Equal(t, "300", resp.Header.Get("Retry-After"))
+				require.NotContains(t, string(body), string(SSEPingFormatClaude))
+				require.Contains(t, string(body), "permission_error")
+			} else {
+				require.Contains(t, string(body), string(SSEPingFormatClaude))
+				require.Contains(t, string(body), "data: [DONE]")
+			}
+		})
+	}
+}
 
 func TestConcurrencyWaitPingInterval(t *testing.T) {
 	for _, slotType := range []string{"user", "account"} {
