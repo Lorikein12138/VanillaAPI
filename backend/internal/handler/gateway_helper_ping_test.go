@@ -11,9 +11,8 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/alicebob/miniredis/v2"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,11 +28,7 @@ func TestUpstreamRefusalDoesNotCommitHTTPHeadersWhileWaitingForUserSlot(t *testi
 		{"post-selection account wait", upstreamrefusal.ModeEnforce, true, http.StatusOK},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			redisServer := miniredis.RunT(t)
-			redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
-			t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
-			rules := upstreamrefusal.NewService(redisClient)
-			t.Cleanup(func() { require.NoError(t, rules.Close()) })
+			rules := testutil.NewRedisUpstreamRefusal(t)
 			config := upstreamrefusal.DefaultConfig()
 			config.Mode = test.mode
 			_, err := rules.SaveConfig(context.Background(), config)

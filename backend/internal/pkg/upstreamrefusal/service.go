@@ -126,10 +126,12 @@ func (s *Service) snapshotWithClock(ctx context.Context) *cachedConfig {
 	})
 	select {
 	case value := <-result:
-		return value.Val.(*cachedConfig)
+		if cached, ok := value.Val.(*cachedConfig); ok && cached != nil {
+			return cached
+		}
 	case <-ctx.Done():
-		return &cachedConfig{config: DefaultConfig()}
 	}
+	return &cachedConfig{config: DefaultConfig()}
 }
 
 func (s *Service) GetConfig(ctx context.Context) (Config, error) {

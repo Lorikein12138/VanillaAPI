@@ -12,9 +12,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
-	"github.com/alicebob/miniredis/v2"
+	"github.com/Wei-Shaw/sub2api/internal/testutil"
 	"github.com/gin-gonic/gin"
-	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,11 +27,7 @@ func (r refusalCountAccountRepo) ListSchedulableByGroupIDAndPlatforms(_ context.
 
 func TestTokenCountHandlersReturnLocalRefusalCooldown(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	redisServer := miniredis.RunT(t)
-	redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
-	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
-	rules := upstreamrefusal.NewService(redisClient)
-	t.Cleanup(func() { require.NoError(t, rules.Close()) })
+	rules := testutil.NewRedisUpstreamRefusal(t)
 	const user, account, group int64 = 7, 8, 9
 	ctx := context.WithValue(upstreamrefusal.WithService(context.Background(), rules), ctxkey.UserID, user)
 	settings := upstreamrefusal.DefaultConfig()
