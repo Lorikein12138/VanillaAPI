@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+-r[0-9]+']
+
+concurrency:
+  group: publish-ghcr-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  publish-ghcr:
+    name: Publish GHCR Image
+    if: >-
+      github.repository == 'Lorikein12138/VanillaAPI' &&
+      github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve image metadata
+        id: image
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            tag=main
+            version=$(tr -d '\r\n' < backend/cmd/server/VERSION)
+            test -n "$version"
+          elif [[ "$GITHUB_REF" =~ ^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+-r[0-9]+)$ ]]; then
+            version=${BASH_REMATCH[1]}
+            tag=$version
+          else
+            echo "Unexpected image release ref: $GITHUB_REF" >&2
+            exit 1
+          fi
+          commit=$(git rev-parse --verify "${GITHUB_SHA}^{commit}")
+          test "$(git rev-parse HEAD)" = "$commit"
+          printf 'ref=ghcr.io/lorikein12138/vanilla-api:%s\nversion=%s\ncommit=%s\n' \
+            "$tag" "$version" "$commit" >> "$GITHUB_OUTPUT"
+      - name: Check remote ref before build
+        id: before-build
+        env: &release_commit
+          IMAGE_COMMIT: ${{ steps.image.outputs.commit }}
+        run: &check_remote_ref |
+          # An annotated tag advertises both its own object and the peeled commit.
+          if refs=$(git ls-remote --exit-code origin "$GITHUB_REF" "${GITHUB_REF}^{}"); then
+            remote_commit=
+            peeled_commit=
+            while IFS=$'\t' read -r oid ref; do
+              case "$ref" in
+                "$GITHUB_REF") remote_commit=$oid ;;
+                "${GITHUB_REF}^{}") peeled_commit=$oid ;;
+              esac
+            done <<< "$refs"
+            if [[ "${peeled_commit:-$remote_commit}" != "$IMAGE_COMMIT" ]]; then
+              echo "Skipping publication because $GITHUB_REF has advanced or moved."
+              exit 0
+            fi
+          else
+            status=$?
+            if [[ "$status" == 2 ]]; then
+              echo "Skipping publication because $GITHUB_REF no longer exists."
+              exit 0
+            fi
+            echo "Could not read remote ref $GITHUB_REF." >&2
+            exit "$status"
+          fi
+          echo 'current=true' >> "$GITHUB_OUTPUT"
+      - name: Verify release tag is on main
+        if: ${{ steps.before-build.outputs.current == 'true' && startsWith(github.ref, 'refs/tags/') }}
+        env: *release_commit
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if git merge-base --is-ancestor "$IMAGE_COMMIT" refs/remotes/origin/main; then
+            exit 0
+          else
+            status=$?
+            if [[ "$status" == 1 ]]; then
+              echo "Release tag must point to a commit in main history." >&2
+            fi
+            exit "$status"
+          fi
+      - name: Build and verify release image
+        if: ${{ steps.before-build.outputs.current == 'true' }}
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+          IMAGE_VERSION: ${{ steps.image.outputs.version }}
+          IMAGE_COMMIT: ${{ steps.image.outputs.commit }}
+        run: |
+          docker build --file Dockerfile --platform linux/amd64 --tag "$IMAGE_REF" \
+            --build-arg VERSION="$IMAGE_VERSION" \
+            --build-arg COMMIT="$IMAGE_COMMIT" \
+            --build-arg GOPROXY=https://proxy.golang.org,direct \
+            --build-arg GOSUMDB=sum.golang.org \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$IMAGE_COMMIT" \
+            --label org.opencontainers.image.version="$IMAGE_VERSION" .
+          reported=$(docker run --rm --network none "$IMAGE_REF" --version 2>&1)
+          grep -Fq "Sub2API $IMAGE_VERSION (commit: $IMAGE_COMMIT, built: " <<< "$reported"
+      - name: Check remote ref before push
+        id: before-push
+        if: ${{ steps.before-build.outputs.current == 'true' }}
+        env: *release_commit
+        run: *check_remote_ref
+      - name: Log in to GHCR
+        if: ${{ steps.before-push.outputs.current == 'true' }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push image to GHCR
+        if: ${{ steps.before-push.outputs.current == 'true' }}
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+        run: docker push "$IMAGE_REF"

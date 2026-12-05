@@ -149,12 +149,13 @@ issues/
 /.github/workflows/*
 !/.github/workflows/ci.yml
 !/.github/workflows/pr-conventions.yml
+!/.github/workflows/publish-ghcr.yml
 /skills/
 
-# 普通 Markdown 是本机文档；产品协议正文在前端源码中例外跟踪
+# Markdown 默认留在本机，根 README 和产品协议正文随仓库发布
 *.md
 !/frontend/src/content/legal/*.md
-/README.md
+!/README.md
 /README_CN.md
 /README_JA.md
 /DEV_GUIDE.md
