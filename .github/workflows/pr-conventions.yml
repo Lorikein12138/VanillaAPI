@@ -3,7 +3,7 @@ name: Repository Policy
 on:
   pull_request:
     branches: [main]
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -22,9 +22,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 检查分支、标题及逐提交变动
+      - name: Check branch, titles, and paths in each commit
         env:
           BRANCH: ${{ github.head_ref }}
+          PR_ACTION: ${{ github.event.action }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -40,7 +41,11 @@ jobs:
           TITLE_RE = re.compile(rf"(?:{TYPES})\([A-Za-z0-9./_-]+\): (\S[^\r\n]*)")
           HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002ffff\U00030000-\U000323af]")
           SHA_RE = re.compile(r"[0-9a-f]{40}")
-          WORKFLOWS = {".github/workflows/ci.yml", ".github/workflows/pr-conventions.yml"}
+          WORKFLOWS = {
+              ".github/workflows/ci.yml",
+              ".github/workflows/pr-conventions.yml",
+              ".github/workflows/publish-ghcr.yml",
+          }
           LOCAL_ROOTS = {
               "openspec", "tools", "deploy", "assets", "docs", "docs-local", "skills",
               "plugins", ".workflow", "scratchpad", "dockerfile.goreleaser", ".goreleaser.yaml",
@@ -58,7 +63,7 @@ jobs:
           def check_title(label, title):
               match = TITLE_RE.fullmatch(title)
               if not match or not title.isprintable() or not HAN_RE.search(match[1]):
-                  errors.append(f"{label}须使用 type(scope): 中文说明")
+                  errors.append(f"{label} must use type(scope): description and include Chinese characters in the description")
 
           def is_local_path(path):
               normalized = path.lower()
@@ -78,42 +83,45 @@ jobs:
               if filename != ".env.example" and (filename.endswith(".env") or filename.startswith(".env.")):
                   return True
               if normalized.endswith(".md"):
-                  return components[:-1] != ["frontend", "src", "content", "legal"]
+                  return path != "README.md" and components[:-1] != ["frontend", "src", "content", "legal"]
               return False
 
           if not BRANCH_RE.fullmatch(os.environ["BRANCH"]):
-              errors.append("分支名须使用 type/slug 或 codex/type/slug")
-          check_title("PR 标题", os.environ["PR_TITLE"])
+              errors.append("Branch name must use type/slug or codex/type/slug")
+          pr_title = os.environ["PR_TITLE"]
+          check_title("PR title", pr_title)
 
           base = os.environ["BASE_SHA"]
           head = os.environ["HEAD_SHA"]
           if not SHA_RE.fullmatch(base) or not SHA_RE.fullmatch(head):
-              sys.exit("::error::PR 事件中的提交 SHA 无效")
+              sys.exit("::error::Invalid commit SHA in the PR event")
 
           try:
               commits = git("rev-list", f"{base}..{head}", "--").decode("ascii").splitlines()
               for sha in commits:
                   headers, _, message = git("cat-file", "commit", sha).partition(b"\n\n")
                   if sum(line.startswith(b"parent ") for line in headers.split(b"\n")) > 1:
-                      errors.append(f"提交 {sha} 有多个父提交")
+                      errors.append(f"Commit {sha} has multiple parents")
                   title, _, body = message.partition(b"\n")
                   try:
-                      check_title(f"提交 {sha} 的标题", title.decode("utf-8"))
+                      check_title(f"Title of commit {sha}", title.decode("utf-8"))
                   except UnicodeDecodeError:
-                      errors.append(f"提交 {sha} 的标题须使用 UTF-8")
+                      errors.append(f"Title of commit {sha} must use UTF-8")
                   if body.strip():
-                      errors.append(f"提交 {sha} 只能写标题")
+                      errors.append(f"Commit {sha} must contain only a title")
 
                   # Treat renames and copies as additions at the destination.
                   paths = git("diff-tree", "--root", "-m", "--no-commit-id", "-r",
                               "--name-only", "-z", "--no-renames", "--diff-filter=ACMT", sha)
                   if any(is_local_path(os.fsdecode(path)) for path in paths.split(b"\0") if path):
-                      errors.append(f"提交 {sha} 包含本机专用路径或未许可的 .github 路径")
+                      errors.append(f"Commit {sha} includes a local-only or unauthorized .github path")
           except subprocess.CalledProcessError:
-              sys.exit("::error::无法读取 PR 提交范围或提交变动")
+              sys.exit("::error::Could not read the PR commit range or changed paths")
 
           for error in errors:
               print(f"::error::{error}")
           if errors:
               sys.exit(1)
-          print("分支、PR 标题及所有新提交均符合规范")
+          # The runner also recognizes legacy commands inside a log line.
+          logged_title = repr(pr_title).replace("##[", r"##\x5b")
+          print(f"PR conventions passed for action {os.environ['PR_ACTION']!r} with title {logged_title}")
