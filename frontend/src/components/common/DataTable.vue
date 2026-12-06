@@ -45,6 +45,7 @@
           <span>{{ t('common.selectAll') }}</span>
         </label>
       </div>
+      <slot name="mobile-select-all" />
       <div
         v-for="(row, index) in sortedData"
         :key="resolveRowKey(row, index)"

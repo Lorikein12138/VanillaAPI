@@ -336,8 +336,8 @@ export async function update(id: number, updates: UpdateGroupRequest): Promise<A
  * @param id - Group ID
  * @returns Success confirmation
  */
-export async function deleteGroup(id: number): Promise<{ message: string }> {
-  const { data } = await apiClient.delete<{ message: string }>(`/admin/groups/${id}`)
+export async function deleteGroup(id: number, signal?: AbortSignal): Promise<{ message: string }> {
+  const { data } = await apiClient.delete<{ message: string }>(`/admin/groups/${id}`, signal ? { signal } : undefined)
   return data
 }
 
@@ -560,24 +560,22 @@ export async function clearGroupRPMOverrides(id: number): Promise<{ message: str
  * Get usage summary (today + yesterday + cumulative cost) for all groups
  * @returns Array of group usage summaries
  */
-export async function getUsageSummary(): Promise<
-  { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
-> {
-  const { data } = await apiClient.get<
-    { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
-  >('/admin/groups/usage-summary')
+export async function getUsageSummary(signal?: AbortSignal) {
+  type Summary = { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
+  const path = '/admin/groups/usage-summary'
+  const { data } = await (signal ? apiClient.get<Summary>(path, { signal }) : apiClient.get<Summary>(path))
   return data
 }
 
 /**
  * Get capacity summary (concurrency/sessions/RPM) for all active groups
  */
-export async function getCapacitySummary(): Promise<
+export async function getCapacitySummary(signal?: AbortSignal): Promise<
   { group_id: number; concurrency_used: number; concurrency_max: number; sessions_used: number; sessions_max: number; rpm_used: number; rpm_max: number }[]
 > {
   const { data } = await apiClient.get<
     { group_id: number; concurrency_used: number; concurrency_max: number; sessions_used: number; sessions_max: number; rpm_used: number; rpm_max: number }[]
-  >('/admin/groups/capacity-summary')
+  >('/admin/groups/capacity-summary', signal ? { signal } : undefined)
   return data
 }
 
