@@ -26,14 +26,14 @@
               :options="platformFilterOptions"
               :placeholder="t('admin.groups.allPlatforms')"
               class="w-44"
-              @change="loadGroups"
+              @change="handleFilterChange"
             />
             <Select
               v-model="filters.status"
               :options="statusOptions"
               :placeholder="t('admin.groups.allStatus')"
               class="w-40"
-              @change="loadGroups"
+              @change="handleFilterChange"
             />
             <Select
               v-if="!authStore.isSimpleMode"
@@ -41,7 +41,7 @@
               :options="exclusiveOptions"
               :placeholder="t('admin.groups.allGroups')"
               class="w-44"
-              @change="loadGroups"
+              @change="handleFilterChange"
             />
           </div>
 
@@ -51,7 +51,7 @@
           >
             <button
               @click="loadGroups"
-              :disabled="loading"
+              :disabled="loading || deleteInProgress"
               class="btn btn-secondary"
               :title="t('common.refresh')"
             >
@@ -115,6 +115,32 @@
       </template>
 
       <template #table>
+        <div
+          v-if="batchDeleteResult"
+          class="shrink-0 border-b border-gray-200 p-3 text-sm text-gray-700 dark:border-dark-700 dark:text-gray-300"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <p role="status" data-testid="group-batch-result">{{ batchDeleteSummary }}</p>
+            <button type="button" class="btn btn-secondary btn-sm" @click="batchDeleteResult = null">
+              {{ t('common.close') }}
+            </button>
+          </div>
+          <ul v-if="batchDeleteResult.issues.length" class="mt-2 max-h-28 list-disc space-y-1 overflow-auto break-words pl-5">
+            <li v-for="issue in batchDeleteResult.issues" :key="issue.id">
+              {{ t('admin.groups.bulkDelete.issue', issue) }}
+            </li>
+          </ul>
+        </div>
+        <TableBulkActionsBar
+          v-if="groupSelection.selectedCount.value > 0"
+          :selection-label="t('admin.groups.bulkDelete.selected', { count: groupSelection.selectedCount.value })"
+          :clear-text="t('admin.groups.bulkDelete.clear')"
+          :delete-text="t('admin.groups.bulkDelete.action')"
+          :disabled="groupSelectionLocked"
+          data-testid="group-batch-actions"
+          @clear="groupSelection.clear"
+          @delete="openBatchDelete"
+        />
         <DataTable
           :columns="columns"
           :data="groups"
@@ -124,10 +150,55 @@
           default-sort-order="asc"
           @sort="handleSort"
         >
-          <template #cell-name="{ value }">
+          <template #header-select>
+            <input
+              type="checkbox"
+              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-600 dark:bg-dark-800 dark:checked:bg-primary-600"
+              :aria-label="t('admin.groups.bulkDelete.selectPage')"
+              :checked="groupSelection.allVisibleSelected.value"
+              :indeterminate="someGroupsSelected"
+              :disabled="groupSelectionLocked || !selectableGroups.length"
+              data-testid="group-select-page"
+              @click.stop
+              @change="toggleGroupPage"
+            />
+          </template>
+
+          <template #mobile-select-all>
+            <label class="flex items-center justify-end gap-2 px-1 text-sm font-medium text-gray-600 dark:text-gray-300">
+              <input
+                type="checkbox"
+                class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-600 dark:bg-dark-800 dark:checked:bg-primary-600"
+                :checked="groupSelection.allVisibleSelected.value"
+                :indeterminate="someGroupsSelected"
+                :disabled="groupSelectionLocked || !selectableGroups.length"
+                data-testid="group-select-page"
+                @change="toggleGroupPage"
+              />
+              {{ t('admin.groups.bulkDelete.selectPage') }}
+            </label>
+          </template>
+
+          <template #cell-select="{ row }">
+            <input
+              type="checkbox"
+              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-600 dark:bg-dark-800 dark:checked:bg-primary-600"
+              :aria-label="t('admin.groups.bulkDelete.selectGroup', { name: row.name, id: row.id })"
+              :checked="groupSelection.isSelected(row.id)"
+              :disabled="groupSelectionLocked || hasSimpleModeAccounts(row)"
+              :aria-describedby="hasSimpleModeAccounts(row) ? `group-selection-reason-${row.id}` : undefined"
+              data-testid="group-select-row"
+              @click.stop
+              @change="toggleGroupSelection(row)"
+            />
+          </template>
+          <template #cell-name="{ row, value }">
             <span class="font-medium text-gray-900 dark:text-white">{{
               value
             }}</span>
+            <p v-if="hasSimpleModeAccounts(row)" :id="`group-selection-reason-${row.id}`" class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.groups.bulkDelete.containsAccounts') }}
+            </p>
           </template>
 
           <template #cell-id="{ value }">
@@ -444,7 +515,8 @@
               </button>
               <button
                 @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                :disabled="deleteInProgress || batchDeleteTargets !== null"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
                 <Icon name="trash" size="sm" />
                 <span class="text-xs">{{ t("common.delete") }}</span>
@@ -3738,9 +3810,30 @@
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       :danger="true"
+      :busy="deleteInProgress"
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
     />
+
+    <ConfirmDialog
+      :show="batchDeleteTargets !== null"
+      :title="t('admin.groups.bulkDelete.title')"
+      :message="t('admin.groups.bulkDelete.confirm', { count: batchDeleteTargets?.length ?? 0 })"
+      :confirm-text="t('admin.groups.bulkDelete.action')"
+      :danger="true"
+      :busy="deleteInProgress"
+      @confirm="confirmBatchDelete"
+      @cancel="groupDeleteBatch = null"
+    >
+      <template #description>
+        <p v-if="batchDeleteTargets?.some(group => group.subscription_type === 'subscription')">
+          {{ t('admin.groups.bulkDelete.subscriptionWarning') }}
+        </p>
+      </template>
+      <p v-if="deleteInProgress" role="status" class="text-sm text-gray-600 dark:text-gray-400">
+        {{ t('admin.groups.bulkDelete.progress', { current: batchDeleteProgress, total: batchDeleteTargets?.length ?? 0 }) }}
+      </p>
+    </ConfirmDialog>
 
     <ConfirmDialog
       :show="showUnsupportedLiveConfirm"
@@ -4234,7 +4327,7 @@
 
 <script setup lang="ts">
 import { getSiteCurrencySymbol } from "@/utils/siteCurrency";
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, shallowRef, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
@@ -4261,6 +4354,7 @@ import type { Column } from "@/components/common/types";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import TablePageLayout from "@/components/layout/TablePageLayout.vue";
 import DataTable from "@/components/common/DataTable.vue";
+import TableBulkActionsBar from "@/components/common/TableBulkActionsBar.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import Toggle from "@/components/common/Toggle.vue";
 import HelpTooltip from "@/components/common/HelpTooltip.vue";
@@ -4292,9 +4386,11 @@ import {
 import type { ChannelModelPricing } from "@/api/admin/channels";
 import { VueDraggable } from "vue-draggable-plus";
 import { createStableObjectKeyResolver } from "@/utils/stableObjectKey";
-import { extractApiErrorMessage } from "@/utils/apiError";
+import { extractApiErrorCode, extractApiErrorMessage } from "@/utils/apiError";
+import { staleSessionSignal, withSessionSignal } from "@/api/sessionSignal";
 import { useKeyedDebouncedSearch } from "@/composables/useKeyedDebouncedSearch";
 import { getPersistedPageSize } from "@/composables/usePersistedPageSize";
+import { useTableSelection } from "@/composables/useTableSelection";
 import {
   createDefaultMessagesDispatchFormState,
   messagesDispatchConfigToFormState,
@@ -4567,11 +4663,12 @@ const toggleColumn = (key: string) => {
   }
 };
 
-const columns = computed<Column[]>(() =>
-  allColumns.value.filter(
+const columns = computed<Column[]>(() => [
+  { key: "select", label: "", sortable: false },
+  ...allColumns.value.filter(
     (col) => ALWAYS_VISIBLE_COLUMNS.has(col.key) || !hiddenColumns.has(col.key),
   ),
-);
+]);
 
 if (typeof window !== "undefined") {
   loadSavedColumns();
@@ -4768,6 +4865,43 @@ const copyAccountsGroupOptionsForEdit = computed(() => {
 
 const groups = ref<AdminGroup[]>([]);
 const loading = ref(false);
+const groupListReady = ref(false);
+const deleteInProgress = ref(false);
+const groupViewController = new AbortController();
+type GroupDeleteTarget = Pick<AdminGroup, "id" | "name" | "subscription_type">;
+type BatchDeleteResult = {
+  deleted: number;
+  absent: number;
+  failed: number;
+  unknown: number;
+  unprocessed: number;
+  sessionEnded: boolean;
+  issues: Array<{ id: number; name: string; reason: string }>;
+};
+const groupDeleteBatch = shallowRef<{ targets: GroupDeleteTarget[]; session: AbortSignal } | null>(null);
+const batchDeleteTargets = computed(() => groupDeleteBatch.value?.targets ?? null);
+const batchDeleteProgress = ref(0);
+const batchDeleteResult = ref<BatchDeleteResult | null>(null);
+const batchDeleteSummary = computed(() => {
+  const result = batchDeleteResult.value;
+  if (!result) return "";
+  const outcomes = ["deleted", "absent", "failed", "unknown", "unprocessed"] as const;
+  const summary = outcomes
+    .filter(outcome => result[outcome] > 0)
+    .map(outcome => t(`admin.groups.bulkDelete.result.${outcome}`, { count: result[outcome] }));
+  if (result.sessionEnded) summary.push(t('admin.groups.bulkDelete.sessionEnded'));
+  return summary.join(" · ");
+});
+const hasSimpleModeAccounts = (group: AdminGroup) =>
+  authStore.isSimpleMode && (group.account_count ?? 0) > 0;
+const selectableGroups = computed(() => groups.value.filter(group => !hasSimpleModeAccounts(group)));
+const groupSelection = useTableSelection({ rows: selectableGroups, getId: group => group.id });
+const groupSelectionLocked = computed(() =>
+  !groupListReady.value || deleteInProgress.value || batchDeleteTargets.value !== null,
+);
+const someGroupsSelected = computed(() =>
+  groupSelection.selectedCount.value > 0 && !groupSelection.allVisibleSelected.value,
+);
 type GroupUsageSummary = {
   today_cost: number;
   yesterday_cost: number;
@@ -4807,6 +4941,7 @@ const sortState = reactive({
 });
 
 let abortController: AbortController | null = null;
+let searchTimeout: ReturnType<typeof setTimeout> | undefined;
 
 const showCreateModal = ref(false);
 const showEditModal = ref(false);
@@ -5611,45 +5746,57 @@ const cancelUnsupportedLive = () => {
   pendingLiveForm.value = null;
 };
 
-const loadGroups = async () => {
-  if (abortController) {
-    abortController.abort();
-  }
+const groupRequestEnded = (signal: AbortSignal) => signal.aborted || staleSessionSignal(signal);
+
+const loadGroupList = async (session?: AbortSignal) => {
+  clearTimeout(searchTimeout);
+  abortController?.abort();
+  groupListReady.value = false;
+  if (!deleteInProgress.value) groupDeleteBatch.value = null;
   const currentController = new AbortController();
   abortController = currentController;
-  const { signal } = currentController;
   loading.value = true;
+  const fetchGroupList = async (signal: AbortSignal) => {
+    const listFilters = {
+      platform: (filters.platform as GroupPlatform) || undefined,
+      status: (filters.status as "active" | "inactive") || undefined,
+      is_exclusive: !authStore.isSimpleMode && filters.is_exclusive
+        ? filters.is_exclusive === "true"
+        : undefined,
+      search: searchQuery.value.trim() || undefined,
+      sort_by: sortState.sort_by,
+      sort_order: sortState.sort_order,
+    };
+    while (!groupRequestEnded(signal)) {
+      const response = await adminAPI.groups.list(
+        pagination.page, pagination.page_size, listFilters, { signal },
+      );
+      if (groupRequestEnded(signal)) return;
+      const lastPage = Math.max(1, response.pages);
+      if (response.total > 0 && pagination.page > lastPage) {
+        pagination.page = lastPage;
+        continue;
+      }
+      if (response.total === 0) pagination.page = 1;
+      groups.value = response.items;
+      pagination.total = response.total;
+      pagination.pages = response.pages;
+      groupSelection.setSelectedIds(selectableGroups.value
+        .filter(group => groupSelection.isSelected(group.id))
+        .map(group => group.id));
+      groupListReady.value = true;
+      const summarySignal = session ? signal : undefined;
+      const summaries = [loadUsageSummary(summarySignal), loadCapacitySummary(summarySignal)];
+      if (session) await Promise.all(summaries);
+      return;
+    }
+  };
   try {
-    const response = await adminAPI.groups.list(
-      pagination.page,
-      pagination.page_size,
-      {
-        platform: (filters.platform as GroupPlatform) || undefined,
-        status: filters.status as any,
-        is_exclusive: !authStore.isSimpleMode && filters.is_exclusive
-          ? filters.is_exclusive === "true"
-          : undefined,
-        search: searchQuery.value.trim() || undefined,
-        sort_by: sortState.sort_by,
-        sort_order: sortState.sort_order,
-      },
-      { signal },
-    );
-    if (signal.aborted) return;
-    groups.value = response.items;
-    pagination.total = response.total;
-    pagination.pages = response.pages;
-    if (hasVisibleUsageSummaryConsumer.value) {
-      loadUsageSummary();
-    } else {
-      usageLoading.value = false;
-    }
-    if (hasVisibleCapacityColumn.value) {
-      loadCapacitySummary();
-    }
+    if (session) await withSessionSignal(session, currentController.signal, fetchGroupList);
+    else await fetchGroupList(currentController.signal);
   } catch (error: any) {
     if (
-      signal.aborted ||
+      currentController.signal.aborted ||
       error?.name === "AbortError" ||
       error?.code === "ERR_CANCELED"
     ) {
@@ -5658,11 +5805,13 @@ const loadGroups = async () => {
     appStore.showError(t("admin.groups.failedToLoad"));
     console.error("Error loading groups:", error);
   } finally {
-    if (abortController === currentController && !signal.aborted) {
+    if (abortController === currentController && !currentController.signal.aborted) {
       loading.value = false;
     }
   }
 };
+
+const loadGroups = () => loadGroupList();
 
 const formatCost = (cost: number): string => {
   if (cost >= 1000) return cost.toFixed(0);
@@ -5690,14 +5839,15 @@ const getQuotaUsageClass = (
   return "font-medium text-gray-700 dark:text-gray-300";
 };
 
-const loadUsageSummary = async () => {
+const loadUsageSummary = async (signal?: AbortSignal) => {
   if (!hasVisibleUsageSummaryConsumer.value) {
     usageLoading.value = false;
     return;
   }
   usageLoading.value = true;
   try {
-    const data = await adminAPI.groups.getUsageSummary();
+    const data = await (signal ? adminAPI.groups.getUsageSummary(signal) : adminAPI.groups.getUsageSummary());
+    if (signal && groupRequestEnded(signal)) return;
     const map = new Map<number, GroupUsageSummary>();
     for (const item of data) {
       map.set(item.group_id, {
@@ -5708,18 +5858,19 @@ const loadUsageSummary = async () => {
     }
     usageMap.value = map;
   } catch (error) {
-    console.error("Error loading group usage summary:", error);
+    if (!signal || !groupRequestEnded(signal)) console.error("Error loading group usage summary:", error);
   } finally {
     usageLoading.value = false;
   }
 };
 
-const loadCapacitySummary = async () => {
+const loadCapacitySummary = async (signal?: AbortSignal) => {
   if (!hasVisibleCapacityColumn.value) {
     return;
   }
   try {
-    const data = await adminAPI.groups.getCapacitySummary();
+    const data = await (signal ? adminAPI.groups.getCapacitySummary(signal) : adminAPI.groups.getCapacitySummary());
+    if (signal && groupRequestEnded(signal)) return;
     const map = new Map<
       number,
       {
@@ -5743,12 +5894,19 @@ const loadCapacitySummary = async () => {
     }
     capacityMap.value = map;
   } catch (error) {
-    console.error("Error loading group capacity summary:", error);
+    if (!signal || !groupRequestEnded(signal)) console.error("Error loading group capacity summary:", error);
   }
 };
 
-let searchTimeout: ReturnType<typeof setTimeout>;
+const resetGroupSelection = () => {
+  groupListReady.value = false;
+  groupSelection.clear();
+  if (!deleteInProgress.value) groupDeleteBatch.value = null;
+};
+
 const handleSearch = () => {
+  resetGroupSelection();
+  abortController?.abort();
   clearTimeout(searchTimeout);
   searchTimeout = setTimeout(() => {
     pagination.page = 1;
@@ -5756,18 +5914,27 @@ const handleSearch = () => {
   }, 300);
 };
 
+const handleFilterChange = () => {
+  resetGroupSelection();
+  pagination.page = 1;
+  loadGroups();
+};
+
 const handlePageChange = (page: number) => {
+  resetGroupSelection();
   pagination.page = page;
   loadGroups();
 };
 
 const handlePageSizeChange = (pageSize: number) => {
+  resetGroupSelection();
   pagination.page_size = pageSize;
   pagination.page = 1;
   loadGroups();
 };
 
 const handleSort = (key: string, order: 'asc' | 'desc') => {
+  resetGroupSelection();
   sortState.sort_by = key;
   sortState.sort_order = order;
   pagination.page = 1;
@@ -6659,24 +6826,117 @@ const previewCompositeRoute = async () => {
 };
 
 const handleDelete = (group: AdminGroup) => {
+  if (deleteInProgress.value || batchDeleteTargets.value) return;
   deletingGroup.value = group;
   showDeleteDialog.value = true;
 };
 
 const confirmDelete = async () => {
-  if (!deletingGroup.value) return;
+  const group = deletingGroup.value;
+  if (!group || !showDeleteDialog.value || deleteInProgress.value || batchDeleteTargets.value) return;
 
+  deleteInProgress.value = true;
   try {
-    await adminAPI.groups.delete(deletingGroup.value.id);
+    await adminAPI.groups.delete(group.id);
+    groupSelection.deselect(group.id);
     appStore.showSuccess(t("admin.groups.groupDeleted"));
     showDeleteDialog.value = false;
     deletingGroup.value = null;
-    loadGroups();
+    await loadGroups();
   } catch (error: any) {
     appStore.showError(
       error.response?.data?.detail || t("admin.groups.failedToDelete"),
     );
     console.error("Error deleting group:", error);
+  } finally {
+    deleteInProgress.value = false;
+  }
+};
+
+const toggleGroupPage = (event: Event) => {
+  if (!groupSelectionLocked.value) {
+    groupSelection.toggleVisible((event.target as HTMLInputElement).checked);
+  }
+};
+
+const toggleGroupSelection = (group: AdminGroup) => {
+  if (!groupSelectionLocked.value && selectableGroups.value.some(row => row.id === group.id)) {
+    groupSelection.toggle(group.id);
+  }
+};
+
+const openBatchDelete = () => {
+  if (groupSelectionLocked.value || showDeleteDialog.value) return;
+  const targets = selectableGroups.value
+    .filter(group => groupSelection.isSelected(group.id))
+    .map(({ id, name, subscription_type }) => ({ id, name, subscription_type }));
+  if (targets.length > 0) groupDeleteBatch.value = { targets, session: authStore.sessionSignal() };
+};
+
+const confirmBatchDelete = async () => {
+  const batch = groupDeleteBatch.value;
+  if (!batch || !groupListReady.value || deleteInProgress.value || showDeleteDialog.value) return;
+  const { targets, session } = batch;
+  const visibleIds = new Set(selectableGroups.value.map(group => group.id));
+  if (!targets.every(group => visibleIds.has(group.id) && groupSelection.isSelected(group.id))) {
+    groupDeleteBatch.value = null;
+    return;
+  }
+
+  deleteInProgress.value = true;
+  batchDeleteResult.value = null;
+  const result: BatchDeleteResult = {
+    deleted: 0, absent: 0, failed: 0, unknown: 0, unprocessed: targets.length, sessionEnded: false, issues: [],
+  };
+  try {
+    await withSessionSignal(session, groupViewController.signal, async signal => {
+      let complianceRequired = false;
+      for (const group of targets) {
+        if (groupRequestEnded(signal)) break;
+        batchDeleteProgress.value = targets.length - result.unprocessed + 1;
+        result.unprocessed -= 1;
+        try {
+          await adminAPI.groups.delete(group.id, signal);
+          if (groupRequestEnded(signal)) throw new Error(t('admin.groups.bulkDelete.sessionEnded'));
+          result.deleted += 1;
+          groupSelection.deselect(group.id);
+        } catch (error: unknown) {
+          const code = extractApiErrorCode(error);
+          const { status, code: transportCode } = (error ?? {}) as { status?: number; code?: string };
+          const sessionEnded = groupRequestEnded(signal);
+          if (!sessionEnded && code === "GROUP_NOT_FOUND") {
+            result.absent += 1;
+            groupSelection.deselect(group.id);
+            continue;
+          }
+          complianceRequired = status === 423 && code === "ADMIN_COMPLIANCE_ACK_REQUIRED";
+          const outcomeUnknown = sessionEnded || !status || status === 408 || status >= 500 || transportCode === "ERR_CANCELED";
+          if (outcomeUnknown) result.unknown += 1;
+          else result.failed += 1;
+          const message = sessionEnded ? t('admin.groups.bulkDelete.sessionEnded') : extractApiErrorMessage(error, t('admin.groups.failedToDelete'), {
+            GROUP_NOT_EMPTY: t('admin.groups.bulkDelete.containsAccounts'),
+            ADMIN_COMPLIANCE_ACK_REQUIRED: t('admin.groups.bulkDelete.complianceRequired'),
+          });
+          const reason = outcomeUnknown ? t('admin.groups.bulkDelete.unknownReason', { message }) : message;
+          result.issues.push({ id: group.id, name: group.name, reason });
+          if (outcomeUnknown || status === 401 || status === 403 || status === 429 || complianceRequired) break;
+        }
+      }
+      if (complianceRequired) groupListReady.value = false;
+      result.sessionEnded = groupRequestEnded(signal);
+      if (result.sessionEnded) resetGroupSelection();
+      batchDeleteResult.value = result;
+      if (result.sessionEnded || complianceRequired) return;
+
+      await loadGroupList(signal);
+      if (groupRequestEnded(signal)) {
+        resetGroupSelection();
+        batchDeleteResult.value = { ...result, sessionEnded: true };
+      }
+    });
+  } finally {
+    groupDeleteBatch.value = null;
+    deleteInProgress.value = false;
   }
 };
 
@@ -6918,6 +7178,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener("click", handleClickOutside);
+  groupViewController.abort();
+  clearTimeout(searchTimeout);
+  abortController?.abort();
   accountSearchRunner.clearAll();
   clearAllAccountSearchState();
 });

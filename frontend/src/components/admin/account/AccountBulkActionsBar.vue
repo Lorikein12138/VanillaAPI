@@ -1,15 +1,12 @@
 <template>
-  <div class="mb-4 flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900">
-    <div class="flex flex-wrap items-center gap-2">
-      <span v-if="allResultsSelected" class="text-sm font-medium text-gray-950 dark:text-dark-50">
-        {{ t('admin.accounts.bulkActions.selectedAll', { count: selectedIds.length }) }}
-      </span>
-      <span v-else-if="selectedIds.length > 0" class="text-sm font-medium text-gray-950 dark:text-dark-50">
-        {{ t('admin.accounts.bulkActions.selected', { count: selectedIds.length }) }}
-      </span>
-      <span v-else class="text-sm font-medium text-gray-950 dark:text-dark-50">
-        {{ t('admin.accounts.bulkEdit.title') }}
-      </span>
+  <TableBulkActionsBar
+    :selection-label="selectionLabel"
+    :clear-text="selectedIds.length > 0 ? t('admin.accounts.bulkActions.clear') : undefined"
+    :delete-text="selectedIds.length > 0 ? t('admin.accounts.bulkActions.delete') : undefined"
+    @clear="$emit('clear')"
+    @delete="$emit('delete')"
+  >
+    <template #selection>
       <template v-if="selectedIds.length > 0">
         <button
           @click="$emit('select-page')"
@@ -32,19 +29,9 @@
           }}
         </button>
       </template>
+    </template>
+    <template #default>
       <template v-if="selectedIds.length > 0">
-        <span class="text-gray-300 dark:text-dark-600">•</span>
-        <button
-          @click="$emit('clear')"
-          class="text-xs font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300"
-        >
-          {{ t('admin.accounts.bulkActions.clear') }}
-        </button>
-      </template>
-    </div>
-    <div class="flex gap-2">
-      <template v-if="selectedIds.length > 0">
-        <button @click="$emit('delete')" class="btn btn-danger btn-sm">{{ t('admin.accounts.bulkActions.delete') }}</button>
         <button @click="$emit('reset-status')" class="btn btn-secondary btn-sm">{{ t('admin.accounts.bulkActions.resetStatus') }}</button>
         <button @click="$emit('refresh-token')" class="btn btn-secondary btn-sm">{{ t('admin.accounts.bulkActions.refreshToken') }}</button>
         <button @click="$emit('probe-upstream-billing')" class="btn btn-secondary btn-sm">{{ t('admin.accounts.bulkActions.probeUpstreamBilling') }}</button>
@@ -55,14 +42,16 @@
       <button @click="$emit('edit-filtered')" class="btn btn-primary btn-sm">
         {{ t('admin.accounts.bulkEdit.submit') }}
       </button>
-    </div>
-  </div>
+    </template>
+  </TableBulkActionsBar>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import TableBulkActionsBar from '@/components/common/TableBulkActionsBar.vue'
 
-defineProps<{
+const props = defineProps<{
   selectedIds: number[]
   totalResults: number
   selectingAll: boolean
@@ -83,4 +72,11 @@ defineEmits([
 ])
 
 const { t } = useI18n()
+
+const selectionLabel = computed(() => {
+  const count = props.selectedIds.length
+  if (props.allResultsSelected) return t('admin.accounts.bulkActions.selectedAll', { count })
+  if (count > 0) return t('admin.accounts.bulkActions.selected', { count })
+  return t('admin.accounts.bulkEdit.title')
+})
 </script>
