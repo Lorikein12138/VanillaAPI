@@ -560,12 +560,10 @@ export async function clearGroupRPMOverrides(id: number): Promise<{ message: str
  * Get usage summary (today + yesterday + cumulative cost) for all groups
  * @returns Array of group usage summaries
  */
-export async function getUsageSummary(signal?: AbortSignal): Promise<
-  { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
-> {
-  const { data } = await apiClient.get<
-    { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
-  >('/admin/groups/usage-summary', signal ? { signal } : undefined)
+export async function getUsageSummary(signal?: AbortSignal) {
+  type Summary = { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
+  const path = '/admin/groups/usage-summary'
+  const { data } = await (signal ? apiClient.get<Summary>(path, { signal }) : apiClient.get<Summary>(path))
   return data
 }
 
