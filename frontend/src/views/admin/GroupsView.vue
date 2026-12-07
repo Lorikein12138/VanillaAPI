@@ -133,6 +133,7 @@
         </div>
         <TableBulkActionsBar
           v-if="groupSelection.selectedCount.value > 0"
+          embedded
           :selection-label="t('admin.groups.bulkDelete.selected', { count: groupSelection.selectedCount.value })"
           :clear-text="t('admin.groups.bulkDelete.clear')"
           :delete-text="t('admin.groups.bulkDelete.action')"
@@ -146,6 +147,7 @@
           :data="groups"
           :loading="loading"
           :server-side-sort="true"
+          :sticky-actions-column="false"
           default-sort-key="sort_order"
           default-sort-order="asc"
           @sort="handleSort"
@@ -153,7 +155,7 @@
           <template #header-select>
             <input
               type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-600 dark:bg-dark-800 dark:checked:bg-primary-600"
+              class="table-selection-checkbox"
               :aria-label="t('admin.groups.bulkDelete.selectPage')"
               :checked="groupSelection.allVisibleSelected.value"
               :indeterminate="someGroupsSelected"
@@ -165,10 +167,10 @@
           </template>
 
           <template #mobile-select-all>
-            <label class="flex items-center justify-end gap-2 px-1 text-sm font-medium text-gray-600 dark:text-gray-300">
+            <label class="flex min-h-10 items-center justify-end gap-2 px-2 text-sm font-medium text-gray-600 dark:text-gray-300">
               <input
                 type="checkbox"
-                class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-600 dark:bg-dark-800 dark:checked:bg-primary-600"
+                class="table-selection-checkbox"
                 :checked="groupSelection.allVisibleSelected.value"
                 :indeterminate="someGroupsSelected"
                 :disabled="groupSelectionLocked || !selectableGroups.length"
@@ -180,25 +182,26 @@
           </template>
 
           <template #cell-select="{ row }">
-            <input
-              type="checkbox"
-              class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-dark-600 dark:bg-dark-800 dark:checked:bg-primary-600"
-              :aria-label="t('admin.groups.bulkDelete.selectGroup', { name: row.name, id: row.id })"
-              :checked="groupSelection.isSelected(row.id)"
-              :disabled="groupSelectionLocked || hasSimpleModeAccounts(row)"
-              :aria-describedby="hasSimpleModeAccounts(row) ? `group-selection-reason-${row.id}` : undefined"
-              data-testid="group-select-row"
-              @click.stop
-              @change="toggleGroupSelection(row)"
-            />
+            <label class="inline-flex min-h-10 min-w-10 items-center justify-center md:min-h-0 md:min-w-0" @click.stop>
+              <input
+                type="checkbox"
+                class="table-selection-checkbox"
+                :aria-label="t('admin.groups.bulkDelete.selectGroup', { name: row.name, id: row.id })"
+                :checked="groupSelection.isSelected(row.id)"
+                :disabled="groupSelectionLocked || hasSimpleModeAccounts(row)"
+                :aria-describedby="hasSimpleModeAccounts(row) ? `group-selection-reason-${row.id}` : undefined"
+                data-testid="group-select-row"
+                @change="toggleGroupSelection(row)"
+              />
+            </label>
           </template>
           <template #cell-name="{ row, value }">
-            <span class="font-medium text-gray-900 dark:text-white">{{
-              value
-            }}</span>
-            <p v-if="hasSimpleModeAccounts(row)" :id="`group-selection-reason-${row.id}`" class="text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.groups.bulkDelete.containsAccounts') }}
-            </p>
+            <div class="min-w-0 whitespace-normal [overflow-wrap:anywhere] md:max-w-32 lg:max-w-[5.5rem] min-[1120px]:max-w-40 xl:max-w-64">
+              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+              <p v-if="hasSimpleModeAccounts(row)" :id="`group-selection-reason-${row.id}`" class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.groups.bulkDelete.containsAccounts') }}
+              </p>
+            </div>
           </template>
 
           <template #cell-id="{ value }">

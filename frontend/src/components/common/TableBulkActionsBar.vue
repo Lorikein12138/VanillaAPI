@@ -1,5 +1,10 @@
 <template>
-  <div class="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900">
+  <div
+    class="flex shrink-0 flex-wrap items-center justify-between gap-3 p-3"
+    :class="embedded
+      ? 'border-b border-gray-200 bg-white max-md:mb-3 max-md:bg-transparent dark:border-dark-700 dark:bg-dark-800 dark:max-md:bg-transparent'
+      : 'mb-4 rounded-lg border border-gray-200 bg-gray-50 dark:border-dark-700 dark:bg-dark-900'"
+  >
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ selectionLabel }}</span>
       <slot name="selection" />
@@ -36,6 +41,7 @@ defineProps<{
   clearText?: string
   deleteText?: string
   disabled?: boolean
+  embedded?: boolean
 }>()
 
 defineEmits<{
