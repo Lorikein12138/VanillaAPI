@@ -1,5 +1,6 @@
 <template>
   <TableBulkActionsBar
+    embedded
     :selection-label="selectionLabel"
     :clear-text="selectedIds.length > 0 ? t('admin.accounts.bulkActions.clear') : undefined"
     :delete-text="selectedIds.length > 0 ? t('admin.accounts.bulkActions.delete') : undefined"
