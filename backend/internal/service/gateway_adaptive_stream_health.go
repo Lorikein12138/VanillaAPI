@@ -64,7 +64,7 @@ func (effort adaptiveStreamEffort) outbound(account *Account, model string, work
 	if account.IsGrok() && (effort.flat != "" || work&adaptiveWorkDeclaredTools != 0) {
 		return "", false
 	}
-	if rawChatHasOutputTokenClamp(account, model) {
+	if rawChatHasOutputTokenClamp(account) {
 		cap := ollamaCloudMaxTokensCap(account)
 		if cap > 0 && effort.maxOutput > cap {
 			return "", false

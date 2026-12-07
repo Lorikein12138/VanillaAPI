@@ -454,6 +454,56 @@ func newDefaultOpenAIAccountScheduler(service *OpenAIGatewayService, stats *open
 	}
 }
 
+// attemptPreviousResponseLayer 尝试 previous_response_id 归属层：高级调度器
+// Select 与 legacy+active composite pool 两条路径共用同一套 pin 选择与
+// 兼容/transport/group/model/profit 复检。attempted=true 表示本层已执行（无论
+// 是否命中）；selection 非 nil 即命中（含 owner WaitPlan），decision 已置
+// StickyPreviousHit 与层名。
+func (s *defaultOpenAIAccountScheduler) attemptPreviousResponseLayer(
+	ctx context.Context,
+	req OpenAIAccountScheduleRequest,
+	decision *OpenAIAccountScheduleDecision,
+) (*AccountSelectionResult, bool, error) {
+	previousResponseID := strings.TrimSpace(req.PreviousResponseID)
+	if previousResponseID == "" || NormalizeOpenAICompatiblePlatform(req.Platform) != PlatformOpenAI ||
+		(req.StickyWeighted && req.PreviousResponseCanMove && !adaptiveHardContinuity(ctx)) {
+		return nil, false, nil
+	}
+	requireOwner := s.service.adaptivePreviousResponseRequiresOwner(ctx, req.GroupID, previousResponseID, req.PreviousResponseCanMove)
+	eligible := func(account *Account) bool {
+		compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, req)
+		hasGroupMetadata := len(account.GroupIDs) > 0 || len(account.AccountGroups) > 0
+		groupCompatible := !hasGroupMetadata || s.service.openAIAccountMatchesSchedulingGroup(account, req.GroupID)
+		return groupCompatible && compatible && s.isAccountTransportCompatible(account, req.RequiredTransport)
+	}
+	selection, err := s.service.selectEligibleAccountByPreviousResponseID(
+		ctx, req.GroupID, previousResponseID, req.RequestedModel, req.ExcludedIDs, req.RequiredCapability, req.RequireCompact, eligible,
+	)
+	if err != nil {
+		return nil, true, err
+	}
+	if selection != nil && selection.Account != nil && !eligible(selection.Account) {
+		if selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		selection = nil
+	}
+	if (selection == nil || selection.Account == nil) && requireOwner {
+		return nil, true, ErrNoAvailableAccounts
+	}
+	if selection != nil && selection.Account != nil {
+		decision.Layer = openAIAccountScheduleLayerPreviousResponse
+		decision.StickyPreviousHit = true
+		decision.SelectedAccountID = selection.Account.ID
+		decision.SelectedAccountType = selection.Account.Type
+		if req.SessionHash != "" {
+			_ = s.service.bindOpenAIStickySessionDuringSelection(ctx, req.GroupID, req.SessionHash, selection.Account.ID)
+		}
+		return selection, true, nil
+	}
+	return nil, true, nil
+}
+
 func (s *defaultOpenAIAccountScheduler) Select(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
@@ -469,48 +519,12 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		s.metrics.recordSelect(decision)
 	}()
 
-	previousResponseID := strings.TrimSpace(req.PreviousResponseID)
-	if previousResponseID != "" && NormalizeOpenAICompatiblePlatform(req.Platform) == PlatformOpenAI &&
-		(!req.StickyWeighted || !req.PreviousResponseCanMove || adaptiveHardContinuity(ctx)) {
-		requireOwner := s.service.adaptivePreviousResponseRequiresOwner(ctx, req.GroupID, previousResponseID, req.PreviousResponseCanMove)
-		eligible := func(account *Account) bool {
-			compatible, _ := s.isAccountRequestCompatibleReason(withOpenAIImageSizeStickyAccount(ctx, account.ID), account, req)
-			hasGroupMetadata := len(account.GroupIDs) > 0 || len(account.AccountGroups) > 0
-			groupCompatible := !hasGroupMetadata || s.service.openAIAccountMatchesSchedulingGroup(account, req.GroupID)
-			return groupCompatible && compatible && s.isAccountTransportCompatible(account, req.RequiredTransport)
-		}
-		selection, err := s.service.selectEligibleAccountByPreviousResponseID(
-			ctx,
-			req.GroupID,
-			previousResponseID,
-			req.RequestedModel,
-			req.ExcludedIDs,
-			req.RequiredCapability,
-			req.RequireCompact,
-			eligible,
-		)
-		if err != nil {
-			return nil, decision, err
-		}
-		if selection != nil && selection.Account != nil && !eligible(selection.Account) {
-			if selection.ReleaseFunc != nil {
-				selection.ReleaseFunc()
-			}
-			selection = nil
-		}
-		if selection != nil && selection.Account != nil {
-			decision.Layer = openAIAccountScheduleLayerPreviousResponse
-			decision.StickyPreviousHit = true
-			decision.SelectedAccountID = selection.Account.ID
-			decision.SelectedAccountType = selection.Account.Type
-			if req.SessionHash != "" {
-				_ = s.service.bindOpenAIStickySessionDuringSelection(ctx, req.GroupID, req.SessionHash, selection.Account.ID)
-			}
-			return selection, decision, nil
-		}
-		if requireOwner {
-			return nil, decision, ErrNoAvailableAccounts
-		}
+	selection, attempted, err := s.attemptPreviousResponseLayer(ctx, req, &decision)
+	if err != nil {
+		return nil, decision, err
+	}
+	if attempted && selection != nil {
+		return selection, decision, nil
 	}
 
 	if req.GuardianParentAccountID > 0 {
@@ -625,7 +639,13 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
-	if shouldClearStickySession(account, req.RequestedModel) || account.Platform != NormalizeOpenAICompatiblePlatform(req.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
+	// composite pool denied 平台：sticky 账号只是暂时排除——必须在
+	// shouldClearStickySession / recheck 等会 clearBinding 的分支之前跳过，
+	// 保留绑定回落其它候选。
+	if compositePoolPlatformDenied(ctx, account.Platform) {
+		return nil, false, nil
+	}
+	if shouldClearStickySession(account, req.RequestedModel) || !openAISchedulingPlatformMatchesAccount(ctx, account, req.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
 		clearBinding()
 		return nil, false, nil
 	}
@@ -723,26 +743,6 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		}), false, nil
 	}
 	return nil, false, nil
-}
-
-func openAIStickyAccountMatchesGroup(account *Account, groupID *int64) bool {
-	if account == nil {
-		return false
-	}
-	if groupID == nil {
-		return len(account.AccountGroups) == 0 && len(account.GroupIDs) == 0
-	}
-	for _, accountGroupID := range account.GroupIDs {
-		if accountGroupID == *groupID {
-			return true
-		}
-	}
-	for _, accountGroup := range account.AccountGroups {
-		if accountGroup.GroupID == *groupID {
-			return true
-		}
-	}
-	return false
 }
 
 func openAIAccountSchedulingPriority(account *Account) int {
@@ -1496,6 +1496,11 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 		if err != nil || account == nil {
 			continue
 		}
+		// composite pool denied 平台：weighted sticky 回落同样不得回到被暂时
+		// 排除的平台（不 delete，仅跳过）。
+		if compositePoolPlatformDenied(ctx, account.Platform) {
+			continue
+		}
 		if !s.isAccountRequestCompatible(ctx, account, req) || !s.isAccountTransportCompatible(account, req.RequiredTransport) {
 			continue
 		}
@@ -1572,6 +1577,9 @@ func (s *defaultOpenAIAccountScheduler) tryFallbackToWeightedSticky(
 type openAISelectionFilterStats struct {
 	pool    int
 	reasons map[string]int
+	// modelRateLimitReasons breaks the aggregated model_rate_limited count down
+	// by the persisted model-cooldown reason. It is diagnostics-only.
+	modelRateLimitReasons map[string]int
 }
 
 func (s *openAISelectionFilterStats) exclude(reason string) {
@@ -1579,6 +1587,22 @@ func (s *openAISelectionFilterStats) exclude(reason string) {
 		s.reasons = make(map[string]int, 4)
 	}
 	s.reasons[reason]++
+}
+
+// excludeModelRateLimited attributes an account excluded as model_rate_limited
+// to the reason persisted with its (account, model) cooldown. nil accounts and
+// unknown/legacy reasons fall back to "other" so keys stay bounded.
+func (s *openAISelectionFilterStats) excludeModelRateLimited(ctx context.Context, account *Account, requestedModel string) {
+	reason := modelRateLimitDiagnosticOtherReason
+	if account != nil {
+		if diagnostic, ok := account.activeModelRateLimitDiagnostic(ctx, requestedModel); ok {
+			reason = diagnostic.Reason
+		}
+	}
+	if s.modelRateLimitReasons == nil {
+		s.modelRateLimitReasons = make(map[string]int, 4)
+	}
+	s.modelRateLimitReasons[reason]++
 }
 
 // summary renders deterministic exclusion statistics for scheduling error
@@ -1602,6 +1626,12 @@ func (s openAISelectionFilterStats) summary(extra string) string {
 			_, _ = b.WriteString("=")
 			_, _ = b.WriteString(strconv.Itoa(s.reasons[reason]))
 		}
+	}
+	// Keep the aggregate model_rate_limited=<n> token intact for the handler
+	// regex; the breakdown only adds attributed detail.
+	if reasons := formatSelectionFailureReasonCounts(s.modelRateLimitReasons); reasons != "" {
+		_, _ = b.WriteString(", model_rate_limited_reasons=")
+		_, _ = b.WriteString(reasons)
 	}
 	if extra != "" {
 		_, _ = b.WriteString(", ")
@@ -1678,7 +1708,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 			filterStats.exclude("not_schedulable")
 			continue
 		}
-		if account.Platform != NormalizeOpenAICompatiblePlatform(req.Platform) || !account.IsOpenAICompatible() {
+		if !openAISchedulingPlatformMatchesAccount(ctx, account, req.Platform) || !account.IsOpenAICompatible() {
 			filterStats.exclude("platform_mismatch")
 			continue
 		}
@@ -2012,12 +2042,17 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 		return false, "account_nil"
 	}
 	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
-		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !explicitModelMappingClaims(*account, publicModel) {
+		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountMeetsClaimTier(ctx, account, publicModel) {
 			return false, "account_model_not_owned"
 		}
 	}
 	if req.RequirePrivacySet && !account.IsPrivacySet() {
 		return false, "privacy_not_set"
+	}
+	// composite account_pool：候选池 immutable，粘性/previous_response_id/抢槽后
+	// 复检都必须重新校验池成员资格，防止池外账号经复检路径混入（池塌缩）。
+	if openAICompositePoolActive(ctx) && !openAICompositePoolAllowsAccount(ctx, account) {
+		return false, "platform_mismatch"
 	}
 	if s != nil && s.service != nil && s.service.isOpenAIAccountRequestRuntimeBlocked(account, req.RequestedModel) {
 		return false, "runtime_blocked"
@@ -2047,7 +2082,7 @@ func (s *defaultOpenAIAccountScheduler) isAccountRequestCompatibleReason(ctx con
 	}) {
 		return false, "shadow_parent_unhealthy"
 	}
-	if req.RequestedModel != "" && !supportsOpenAIRequestModel(account, req.RequestedModel, req.RequireCompact) {
+	if req.RequestedModel != "" && !openAISchedulingModelSupported(ctx, account, req.RequestedModel, req.RequireCompact) {
 		return false, "model_not_supported"
 	}
 	if req.GroupID != nil && s != nil && s.service != nil &&
@@ -2836,6 +2871,9 @@ func (s *OpenAIGatewayService) isOpenAIAccountTransportCompatible(account *Accou
 		return false
 	}
 	if requiredTransport == OpenAIUpstreamTransportResponsesWebsocketV2Ingress {
+		if account.Platform == PlatformGrok {
+			return true
+		}
 		if s.cfg == nil || !s.cfg.Gateway.OpenAIWS.ModeRouterV2Enabled {
 			return s.getOpenAIWSProtocolResolver().Resolve(account).Transport == OpenAIUpstreamTransportResponsesWebsocketV2
 		}

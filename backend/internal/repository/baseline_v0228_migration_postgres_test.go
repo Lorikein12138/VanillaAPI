@@ -1,0 +1,208 @@
+//go:build unit || integration
+
+package repository
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"io/fs"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	dbmigrations "github.com/Wei-Shaw/sub2api/migrations"
+	"github.com/lib/pq"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	baselineV0228OllamaCloudMonitorMigration = "243_ollama_cloud_channel_monitor_provider.sql"
+	baselineV0228MigrationCount              = 316
+)
+
+type baselineV0228MigrationRecord struct {
+	Checksum  string
+	AppliedAt time.Time
+}
+
+func TestBaselineV0228PostgresMigrations(t *testing.T) {
+	for _, upgrade := range []bool{false, true} {
+		name := "fresh database"
+		if upgrade {
+			name = "existing migration history"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := openBaselineV0228Postgres(t, ctx)
+			readLedger := func() map[string]baselineV0228MigrationRecord {
+				t.Helper()
+				rows, err := db.QueryContext(ctx, `SELECT filename, checksum, applied_at FROM schema_migrations`)
+				require.NoError(t, err)
+				defer func() { _ = rows.Close() }()
+				ledger := make(map[string]baselineV0228MigrationRecord)
+				for rows.Next() {
+					var name string
+					var entry baselineV0228MigrationRecord
+					require.NoError(t, rows.Scan(&name, &entry.Checksum, &entry.AppliedAt))
+					ledger[name] = entry
+				}
+				require.NoError(t, rows.Err())
+				return ledger
+			}
+			readConfig := func() string {
+				t.Helper()
+				var config string
+				require.NoError(t, db.QueryRowContext(ctx, `SELECT to_jsonb(channel_monitor_v2_config)::text FROM channel_monitor_v2_config WHERE id = 1`).Scan(&config))
+				return config
+			}
+
+			var oldLedger map[string]baselineV0228MigrationRecord
+			var oldConfig string
+			var oldRows string
+			readOldRows := func() string {
+				t.Helper()
+				var data string
+				require.NoError(t, db.QueryRowContext(ctx, `
+					SELECT jsonb_build_array(to_jsonb(m), to_jsonb(t))::text
+					FROM channel_monitors m JOIN channel_monitor_request_templates t ON m.template_id = t.id
+					WHERE m.name = 'legacy'
+				`).Scan(&data))
+				return data
+			}
+			insertMonitor := func(name, provider string, templateID any) error {
+				_, err := db.ExecContext(ctx, `
+					INSERT INTO channel_monitors (name, provider, endpoint, api_key_encrypted, primary_model, interval_seconds, created_by, template_id)
+					VALUES ($1, $2, 'https://fixture.test', 'fixture', 'fixture', 60, 1, $3)
+				`, name, provider, templateID)
+				return err
+			}
+			insertTemplate := func(name, provider string) (int64, error) {
+				var id int64
+				err := db.QueryRowContext(ctx, `
+					INSERT INTO channel_monitor_request_templates (name, provider) VALUES ($1, $2) RETURNING id
+				`, name, provider).Scan(&id)
+				return id, err
+			}
+			requireRejected := func(err error, constraint string) {
+				t.Helper()
+				var pgErr *pq.Error
+				require.ErrorAs(t, err, &pgErr)
+				require.Equal(t, pq.ErrorCode("23514"), pgErr.Code)
+				require.Equal(t, constraint, pgErr.Constraint)
+			}
+			if upgrade {
+				names, err := fs.Glob(dbmigrations.FS, "*.sql")
+				require.NoError(t, err)
+				prior := make(fstest.MapFS)
+				for _, name := range names {
+					if name != baselineV0228OllamaCloudMonitorMigration {
+						data, err := dbmigrations.FS.ReadFile(name)
+						require.NoError(t, err)
+						prior[name] = &fstest.MapFile{Data: data}
+					}
+				}
+				require.NoError(t, applyMigrationsFS(ctx, db, prior))
+				oldLedger = readLedger()
+				require.Len(t, oldLedger, baselineV0228MigrationCount-1)
+				require.Contains(t, oldLedger, "243_finalize_retired_schema_hygiene.sql")
+				require.Contains(t, oldLedger, "243_gemini_cached_contents.sql")
+				require.Contains(t, oldLedger, "255_group_lifecycle_cleanup.sql")
+				legacyTemplateID, err := insertTemplate("legacy", "anthropic")
+				require.NoError(t, err)
+				require.NoError(t, insertMonitor("legacy", "anthropic", legacyTemplateID))
+				oldRows = readOldRows()
+				oldConfig = readConfig()
+				_, err = insertTemplate("new", "ollama_cloud")
+				requireRejected(err, "channel_monitor_request_templates_provider_check")
+				requireRejected(insertMonitor("new", "ollama_cloud", nil), "channel_monitors_provider_check")
+			}
+
+			require.NoError(t, ApplyMigrations(ctx, db))
+			after := readLedger()
+			require.Len(t, after, baselineV0228MigrationCount)
+			for name, entry := range oldLedger {
+				require.Equal(t, entry, after[name], "Preserve checksum and applied_at for %s", name)
+			}
+			migration, err := dbmigrations.FS.ReadFile(baselineV0228OllamaCloudMonitorMigration)
+			require.NoError(t, err)
+			sum := sha256.Sum256([]byte(strings.TrimSpace(string(migration))))
+			entry := after[baselineV0228OllamaCloudMonitorMigration]
+			require.Equal(t, hex.EncodeToString(sum[:]), entry.Checksum)
+			require.False(t, entry.AppliedAt.IsZero())
+
+			config := readConfig()
+			for _, platform := range []string{"typesafe", "command_code", "cline", "composite"} {
+				require.Contains(t, config, platform)
+			}
+			if upgrade {
+				require.Equal(t, oldConfig, config)
+				require.Equal(t, oldRows, readOldRows())
+			}
+			for _, name := range []string{"channel_monitors_provider_check", "channel_monitor_request_templates_provider_check"} {
+				var validated bool
+				require.NoError(t, db.QueryRowContext(ctx, `SELECT convalidated FROM pg_constraint WHERE conname = $1`, name).Scan(&validated))
+				require.True(t, validated, name)
+			}
+			var removedConstraints int
+			require.NoError(t, db.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM pg_constraint WHERE conname IN ('user_platform_quotas_platform_check', 'composite_model_routes_target_platform_check')
+			`).Scan(&removedConstraints))
+			require.Zero(t, removedConstraints)
+			for _, provider := range []string{"ollama_cloud", "openai", "opencode_go"} {
+				id, err := insertTemplate("allowed", provider)
+				require.NoError(t, err)
+				require.NoError(t, insertMonitor("allowed", provider, id))
+			}
+			_, err = insertTemplate("unknown", "unknown")
+			requireRejected(err, "channel_monitor_request_templates_provider_check")
+			requireRejected(insertMonitor("unknown", "unknown", nil), "channel_monitors_provider_check")
+
+			db.SetMaxIdleConns(0)
+			require.NoError(t, ApplyMigrations(ctx, db))
+			require.Equal(t, after, readLedger())
+			require.Equal(t, config, readConfig())
+		})
+	}
+}
+
+func openBaselineV0228Postgres(t *testing.T, ctx context.Context) *sql.DB {
+	t.Helper()
+	dsn := os.Getenv("CHANNEL_DETECTION_TEST_DSN")
+	if dsn == "" {
+		t.Skip("set CHANNEL_DETECTION_TEST_DSN to an isolated PostgreSQL database")
+	}
+	if strings.HasPrefix(dsn, "postgres:") || strings.HasPrefix(dsn, "postgresql:") {
+		var err error
+		dsn, err = pq.ParseURL(dsn)
+		require.NoError(t, err)
+	}
+	admin, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Close() })
+
+	var token [8]byte
+	_, err = rand.Read(token[:])
+	require.NoError(t, err)
+	name := "vanilla_migration_v0228_" + hex.EncodeToString(token[:])
+	_, err = admin.ExecContext(ctx, "CREATE DATABASE "+pq.QuoteIdentifier(name))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, err := admin.ExecContext(ctx, "DROP DATABASE "+pq.QuoteIdentifier(name)+" WITH (FORCE)")
+		require.NoError(t, err)
+	})
+	db, err := sql.Open("postgres", dsn+" dbname="+name)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	var connected string
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT current_database()").Scan(&connected))
+	require.Equal(t, name, connected)
+	return db
+}

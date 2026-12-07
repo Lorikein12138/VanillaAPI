@@ -292,10 +292,10 @@ func TestChatFallbackExplicitSSEError(t *testing.T) {
 				var err error
 				failure, success := "event: response.failed\n", "event: response.completed\n"
 				if protocol == "responses" {
-					result, err = svc.streamChatCompletionsAsResponses(c, resp, "model", nil, nil, false, nil, "model", "model", nil, nil, time.Now())
+					result, err = svc.streamChatCompletionsAsResponses(c, resp, nil, "model", nil, nil, false, nil, "model", "model", nil, nil, time.Now())
 				} else {
 					failure, success = "event: error\n", "event: message_stop\n"
-					result, err = svc.streamChatCompletionsAsAnthropic(c, resp, "model", "model", "model", nil, nil, time.Now())
+					result, err = svc.streamChatCompletionsAsAnthropic(c, resp, nil, "model", "model", "model", nil, nil, time.Now())
 				}
 				require.NotNil(t, result)
 				require.Equal(t, tc.wantInput, result.Usage.InputTokens)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,7 +36,10 @@ func TestChannelMonitorV2V0215MigrationCatalogAndDefault(t *testing.T) {
 		require.Equal(t, index+1, sortOrder)
 		gotPlatforms = append(gotPlatforms, match[1])
 	}
-	require.Equal(t, domain.SupportedGroupPlatforms(), gotPlatforms)
+	// Migration 245 freezes the v0.2.15 platform defaults.
+	require.Equal(t, slices.DeleteFunc(domain.SupportedGroupPlatforms(), func(platform string) bool {
+		return platform == domain.PlatformOllamaCloud
+	}), gotPlatforms)
 	require.Len(t, gotPlatforms, 14)
 	require.NotContains(t, gotPlatforms, "kiro")
 

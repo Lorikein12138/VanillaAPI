@@ -163,7 +163,11 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		defer userReleaseFunc()
 	}
 
-	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
+	quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
+	if quotaPlatform == "" {
+		quotaPlatform = platform
+	}
+	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, quotaPlatform); err != nil {
 		reqLog.Info("grok_media.billing_eligibility_check_failed", zap.Error(err))
 		status, code, message, retryAfter := billingErrorDetails(err)
 		if retryAfter > 0 {
@@ -210,6 +214,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	requestCtx = service.WithGatewayAdaptiveRequestModel(requestCtx, requestModel)
 	if isGrokVideoCreateEndpoint(endpoint) && strings.HasPrefix(strings.ToLower(contentType), "multipart/form-data") {
 		requestCtx = service.WithAdaptiveGrokVideoDuration(requestCtx, requestInfo.DurationSeconds)
+	}
+	if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
+		requestCtx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(requestCtx), platform)
 	}
 	profitVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
@@ -449,9 +456,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 						reqLog.Warn("grok_media.pool_mode_same_account_retry",
 							zap.Int64("account_id", account.ID),
 							zap.Int("upstream_status", failoverErr.StatusCode),
-							zap.Int("retry_limit", retryLimit),
+							zap.Int("retry_limit", sameAccountRetryLogLimit(failoverErr, retryLimit)),
 							zap.Int("retry_count", sameAccountRetryCount[account.ID]),
 							zap.Duration("retry_delay", retryDelay),
+							zap.Duration("retry_budget_remaining", sameAccountRetryBudgetRemaining(failoverErr)),
 						)
 						select {
 						case <-requestCtx.Done():

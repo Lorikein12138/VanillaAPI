@@ -1687,6 +1687,8 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 		// 官方地址、Vertex 认证方式与上游网关的显式缓存声明。缺这几个键时只能按类型粗筛，
 		// 不支持的账号要逐个选中后才被剔除。
 		"base_url", "auth_mode", service.GeminiExplicitCacheUpstreamCredentialKey, service.GeminiExplicitCacheUpstreamMaxTTLCredentialKey,
+		// Ollama credits and cross-platform candidates use this projection.
+		"account_mode", "api_protocol", "api_base_urls",
 		// 端点能力白名单：SupportsOpenAIEndpointCapability 在候选过滤阶段读本投影。缺了它，
 		// 须显式声明的 seedance 永远判不支持（503 seedance_no_eligible_account），
 		// 显式限定了能力的账号又会被当成不限能力放进候选。
@@ -1763,6 +1765,14 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_passthrough_model_filter",
 		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
 		service.AccountExtraOpenAIImageSizeTiers,
+		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
+		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。
+		// 裁掉它，白名单账号会在选号阶段被整体误判为 model_not_supported，
+		// 表现为 ollama_cloud 分组恒 no available accounts。
+		service.OllamaCloudAllowedModelsExtraKey,
+		// ollama_cloud legacy 账号的 5h/7d 调度阈值停调跑在本投影上：
+		// 缺该快照键会导致快照态 decodeOllamaCloudUsageSnapshot 恒为 nil 而失去停调保护。
+		service.OllamaCloudUsageSnapshotExtraKey,
 		"codex_fingerprint_mode",
 		"codex_fingerprint_seed",
 		"codex_5h_used_percent",

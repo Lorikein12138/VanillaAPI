@@ -104,7 +104,7 @@ describe('MonitorSettingsPanel', () => {
     }))
   })
 
-  it('shows all fourteen configured platforms using catalog labels without Kiro', async () => {
+  it('shows all fifteen configured platforms using catalog labels without Kiro', async () => {
     const wrapper = mountPanel()
     await flushPromises()
 
@@ -118,8 +118,9 @@ describe('MonitorSettingsPanel', () => {
     expect(wrapper.text()).toContain('TypeSafe / Jev')
     expect(wrapper.text()).toContain('Command Code')
     expect(wrapper.text()).toContain('Cline')
+    expect(wrapper.text()).toContain('Ollama Cloud')
     expect(wrapper.text()).not.toContain('Kiro')
-    expect(wrapper.findAll('input[type="text"]')).toHaveLength(14)
+    expect(wrapper.findAll('input[type="text"]')).toHaveLength(15)
     wrapper.unmount()
   })
 

@@ -306,7 +306,7 @@ func TestChannelMonitorV2ConfigValidation(t *testing.T) {
 	require.Equal(t, 300, cfg.RefreshIntervalSeconds)
 	require.Equal(t, "openai", cfg.Platforms[0].Platform)
 	require.Equal(t, "anthropic", cfg.Platforms[1].Platform)
-	require.Len(t, cfg.Platforms, 14)
+	require.Len(t, cfg.Platforms, len(domain.SupportedGroupPlatforms()))
 	commandCodeEnabled, commandCodePresent := channelMonitorPlatformEnabled(cfg.Platforms, domain.PlatformCommandCode)
 	clineEnabled, clinePresent := channelMonitorPlatformEnabled(cfg.Platforms, domain.PlatformCline)
 	require.True(t, commandCodePresent)
@@ -361,7 +361,7 @@ func TestChannelMonitorV2ConfigScopeCompatibility(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, test.wantMode, cfg.GroupScopeMode)
 			require.Equal(t, test.wantGroup, cfg.GroupIDs)
-			require.Len(t, cfg.Platforms, 14)
+			require.Len(t, cfg.Platforms, len(domain.SupportedGroupPlatforms()))
 		})
 	}
 }
@@ -395,7 +395,7 @@ func TestChannelMonitorV2SupportedPlatformCatalogParity(t *testing.T) {
 		apiPlatforms = append(apiPlatforms, platform.Platform)
 	}
 	require.Equal(t, domain.SupportedGroupPlatforms(), apiPlatforms)
-	require.Len(t, apiPlatforms, 14)
+	require.Contains(t, apiPlatforms, domain.PlatformOllamaCloud)
 	require.NotContains(t, apiPlatforms, "kiro")
 
 	platformsFile, err := os.ReadFile(filepath.Join("..", "..", "..", "frontend", "src", "constants", "platformCatalog.builtin.json"))

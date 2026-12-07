@@ -753,14 +753,14 @@ func TestNotificationEmailSiteDisplayCurrencySendsAndPreservesCustom(t *testing.
 	balanceSvc := NewBalanceNotifyService(emailSvc, repo, nil)
 	recipients := []string{"user@example.com"}
 
-	balanceSvc.sendBalanceLowEmails(ctx, recipients, 42, "User", recipients[0], 3.14, 10, "Site", "")
+	balanceSvc.sendBalanceLowEmails(ctx, recipients, 42, "User", recipients[0], 3.14, 10, "Site", "", "")
 	require.Equal(t, int64(1), smtpServer.messageCount())
 	body := smtpServer.lastMessageBody(t)
 	require.Contains(t, body, "¥3.14")
 	require.Contains(t, body, "¥10.00")
 
 	balanceSvc.SetNotificationEmailService(notificationSvc)
-	balanceSvc.sendBalanceLowEmails(ctx, recipients, 42, "User", recipients[0], 3.14, 10, "Site", "")
+	balanceSvc.sendBalanceLowEmails(ctx, recipients, 42, "User", recipients[0], 3.14, 10, "Site", "", "")
 	require.Equal(t, int64(2), smtpServer.messageCount())
 	body = smtpServer.lastMessageBody(t)
 	require.Contains(t, body, "<strong>¥3.14</strong>")

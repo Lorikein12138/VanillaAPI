@@ -44,7 +44,7 @@ func TestBaselineV0217MigrationIdentity(t *testing.T) {
 				!isMigrationAfterV0219(name) {
 				historical = append(historical, name)
 			}
-			if name >= "241_" && name < "246_" {
+			if name >= "241_" && name < "246_" && name != baselineV0228OllamaCloudMonitorMigration {
 				sameNumber = append(sameNumber, name)
 			}
 		}

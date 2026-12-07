@@ -73,7 +73,7 @@ func TestAdaptiveScoreOptionsRegisteredRoutesInSimpleMode(t *testing.T) {
 	groups.groups[10000] = service.Group{ID: 10001, Name: "Composite", Platform: service.PlatformComposite, Status: service.StatusDisabled,
 		Description: "Searchable", ModelAllowlist: service.GroupModelAllowlist{Enabled: true}, DisplayCategory: "anthropic", RateMultiplier: 7}
 	groups.groups[10001] = service.Group{ID: 10002, Name: "Empty", Platform: service.PlatformOpenAI, Status: service.StatusActive}
-	svc := service.NewAdminService(cfg, nil, groups, &adaptiveScoreRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := service.NewAdminService(cfg, nil, groups, &adaptiveScoreRouteAccounts{t: t}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	settings := service.NewSettingService(&channelMonitorRouteSettingRepoStub{
 		values: map[string]string{service.SettingKeyGatewayAdaptiveSchedulingEnabled: "true"},
 	}, cfg)
