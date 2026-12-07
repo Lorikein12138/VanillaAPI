@@ -1319,7 +1319,13 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 	}
 
 	// 5. OpenAI 模型回退策略
-	if strings.HasPrefix(lookupCandidates[0], "gpt-") {
+	// 带 ":tag" 的名字（如 gpt-oss:<tag>、gpt-j:6b 等 Ollama/OpenRouter 变体）不属于官方
+	// OpenAI API 模型命名：不进本回退链 —— 否则 matchOpenAIModel 的末端 catch-all 会把未定价的
+	// 带 tag 模型落到 DefaultTestModel("gpt-5.4") 的价卡（$2.5/$15 per MTok）上静默误计并绕过
+	// ollama_cloud 无价门禁；合法基础模型带 ":tag"（如 gpt-5.4:latest、gpt-4o-mini:free）已在
+	// BillingService 剥 tag 二级确定性查价中命中。无 tag 的连字符形态如 Antigravity 的
+	// "gpt-oss-120b-medium" 不在排除内，保持进 OpenAI 链的既有行为。
+	if strings.HasPrefix(lookupCandidates[0], "gpt-") && !strings.Contains(lookupCandidates[0], ":") {
 		return s.matchOpenAIModel(lookupCandidates[0])
 	}
 
@@ -1530,14 +1536,20 @@ func (s *PricingService) extractBaseName(model string) string {
 	// 移除日期后缀 (如 -20251101, -20241022)
 	parts := strings.Split(model, "-")
 	result := make([]string, 0, len(parts))
+	dateIndex := pricingDateSuffixIndex(parts)
 	for i, part := range parts {
-		// 仅跳过真实日历日期；其它八位数字仍是模型名的一部分。
-		if i == len(parts)-1 && isValidPricingDate(part) {
+		// 仅跳过真实日期后缀，包括紧邻 Bedrock 版本号之前的日期。
+		if i == dateIndex && isValidPricingDate(part) {
 			continue
 		}
-		// 跳过版本号（如 v1:0）
+		// 跳过 Bedrock 版本号（如 v1:0）；非 Bedrock 的 ":tag"（如 3:675b、oss:120b、
+		// mini:free）属于具体型号标签，整段剥掉会把多段名压成无关基础模型（mistral-large、
+		// gpt、gpt-4o），此处返回空串交由二级确定性剥 tag 查价处理。
 		if strings.Contains(part, ":") {
-			continue
+			if isBedrockVersionSegment(part) {
+				continue
+			}
+			return ""
 		}
 		result = append(result, part)
 	}
@@ -1577,15 +1589,24 @@ func sortPricingKeyCandidates(candidates []pricingKeyCandidate, canonical string
 
 func pricingKeyDate(key string) (time.Time, bool) {
 	parts := strings.Split(lastSegment(strings.ToLower(key)), "-")
-	if len(parts) == 0 {
+	index := pricingDateSuffixIndex(parts)
+	if index < 0 {
 		return time.Time{}, false
 	}
-	datePart := parts[len(parts)-1]
+	datePart := parts[index]
 	date, err := time.Parse("20060102", datePart)
 	if err != nil || date.Format("20060102") != datePart {
 		return time.Time{}, false
 	}
 	return date, true
+}
+
+func pricingDateSuffixIndex(parts []string) int {
+	index := len(parts) - 1
+	if index >= 0 && isBedrockVersionSegment(parts[index]) {
+		index--
+	}
+	return index
 }
 
 func isValidPricingDate(part string) bool {
@@ -1594,6 +1615,24 @@ func isValidPricingDate(part string) bool {
 	}
 	date, err := time.Parse("20060102", part)
 	return err == nil && date.Format("20060102") == part
+}
+
+func isBedrockVersionSegment(part string) bool {
+	if len(part) < 4 || part[0] != 'v' {
+		return false
+	}
+	colon := strings.IndexByte(part, ':')
+	if colon <= 1 || colon == len(part)-1 {
+		return false
+	}
+	for _, segment := range []string{part[1:colon], part[colon+1:]} {
+		for _, digit := range segment {
+			if digit < '0' || digit > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // matchByModelFamily 基于模型系列匹配
@@ -1872,7 +1911,7 @@ func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
 
 	// Remote price mirrors can lag new releases. Never bill GPT Image 2.5 / 2.6
 	// using the older image model's rates when its entry is absent.
-	if model == "gpt-image-2.6-flare" || model == "gpt-image-2.6-sunburst" {
+	if isGPTImage26Model(model) {
 		return openAIGPTImage25FallbackPricing
 	}
 	for _, imageModel := range []string{"gpt-image-2.5-flare", "gpt-image-2.5-sunburst"} {

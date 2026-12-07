@@ -733,6 +733,8 @@ type adminServiceImpl struct {
 	compositeRouteRepo      CompositeModelRouteRepository
 	compositeResolver       *CompositeRouteResolver
 
+	// Billing validates Ollama Cloud model prices before an account enters scheduling.
+	billingService        *BillingService
 	userPlatformQuotaRepo UserPlatformQuotaRepository
 	// 分组平台变更后用来失效渠道缓存；可为 nil（缓存会在 TTL 到期后自然重建）
 	channelCacheInvalidator ChannelCacheInvalidator
@@ -803,6 +805,7 @@ func NewAdminService(
 	compositeRouteRepo CompositeModelRouteRepository,
 	compositeResolver *CompositeRouteResolver,
 	channelCacheInvalidator ChannelCacheInvalidator,
+	billingService *BillingService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 ) AdminService {
 	return &adminServiceImpl{
@@ -833,6 +836,7 @@ func NewAdminService(
 		affiliateService:        affiliateService,
 		compositeRouteRepo:      compositeRouteRepo,
 		compositeResolver:       compositeResolver,
+		billingService:          billingService,
 
 		channelCacheInvalidator: channelCacheInvalidator,
 		userPlatformQuotaRepo:   userPlatformQuotaRepo,

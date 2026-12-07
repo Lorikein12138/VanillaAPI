@@ -32,6 +32,7 @@ var baselineV0216NewMigrationNames = []string{
 }
 
 var baselineV0216CurrentMigrationNames = []string{
+	baselineV0228OllamaCloudMonitorMigration,
 	"246_enable_gemini_image_generation_groups.sql",
 	"247_scoped_admin_api_keys.sql",
 	"248_group_image_count_billing.sql",
@@ -82,7 +83,7 @@ func baselineV0216RequireCurrentMigrationHistory(t *testing.T, ctx context.Conte
 	t.Helper()
 	current, err := baselineV0216ReadMigrationRecords(ctx, db)
 	require.NoError(t, err)
-	require.Len(t, current, baselineV0223MigrationCount)
+	require.Len(t, current, baselineV0228MigrationCount)
 	for name, before := range historical {
 		require.Equal(t, before, current[name], "historical checksum/applied_at must remain unchanged for %s", name)
 	}

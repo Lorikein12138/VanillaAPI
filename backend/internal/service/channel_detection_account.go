@@ -126,7 +126,7 @@ func (s *GatewayService) RecordDetectionAccountUsage(ctx context.Context, accoun
 	if !account.SupportsAccountQuota() || !account.HasAnyQuotaLimit() {
 		return
 	}
-	model := s.recordUsageBillingModel(ctx, routing, result, fields)
+	model := s.recordUsageBillingModel(ctx, routing, account, result, fields)
 	cost, err := s.calculateTokenCostChecked(ctx, result, routing, model, 1, pricingAt)
 	if err == nil && s.upstreamPriceFactorApplies(ctx, result, routing, model) {
 		applyUpstreamPriceFactor(cost, result)

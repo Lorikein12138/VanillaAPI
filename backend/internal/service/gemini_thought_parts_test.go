@@ -266,7 +266,7 @@ func TestConvertClaudeMessagesToGeminiContents_SkipsThinkingBlocks(t *testing.T)
 	raw, err := json.Marshal(messages)
 	require.NoError(t, err)
 
-	contents, err := convertClaudeMessagesToGeminiContents(messages, map[string]string{}, false)
+	contents, err := convertClaudeMessagesToGeminiContents(messages, map[string]string{}, false, false)
 	require.NoError(t, err, string(raw))
 	out, err := json.Marshal(contents)
 	require.NoError(t, err)

@@ -17,7 +17,8 @@ const (
 	accountTempUnschedulableProtectionMigration = "253_account_temp_unschedulable_protection.sql"
 	accountTempUnschedulableRevisionMigration   = "254_account_temp_unschedulable_revision.sql"
 	groupLifecycleMigration                     = "255_group_lifecycle_cleanup.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 3
+	baselineV0228OllamaCloudMonitorMigration    = "243_ollama_cloud_channel_monitor_provider.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 4
 )
 
 func isAccountTempUnschedulableMigration(name string) bool {
@@ -33,7 +34,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		accountTempUnschedulableProtectionMigration,
 		accountTempUnschedulableRevisionMigration,
 		groupLifecycleMigration,
-	}, names[baselineV0223MigrationCount-1:])
+	}, names[len(names)-4:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -42,4 +43,18 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 	require.NoError(t, err)
 	sum = sha256.Sum256(data)
 	require.Equal(t, "33b93cd085c5667f93d79fc2535779396765e9e5abf054f092e2473075f587e5", hex.EncodeToString(sum[:]))
+}
+func TestBaselineV0228MigrationIdentity(t *testing.T) {
+	content, err := FS.ReadFile(baselineV0228OllamaCloudMonitorMigration)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	require.Equal(t, "71bbc7247112b678a35bfd10b21cbbe8f1e28bfd5053ebe9d723f268fc312a9e", hex.EncodeToString(sum[:]))
+
+	names, err := fs.Glob(FS, "243_*.sql")
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"243_finalize_retired_schema_hygiene.sql",
+		"243_gemini_cached_contents.sql",
+		baselineV0228OllamaCloudMonitorMigration,
+	}, names)
 }
