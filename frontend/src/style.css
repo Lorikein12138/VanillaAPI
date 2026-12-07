@@ -60,6 +60,11 @@
 }
 
 @layer components {
+  .table-selection-checkbox {
+    @apply h-4 w-4 shrink-0 cursor-pointer rounded align-middle accent-primary-600 dark:accent-primary-400;
+    @apply disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
   /* ============ 按钮样式 ============ */
   .btn {
     @apply inline-flex items-center justify-center gap-2;

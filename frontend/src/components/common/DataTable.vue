@@ -36,7 +36,7 @@
         <label class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300">
           <input
             type="checkbox"
-            class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+            class="table-selection-checkbox"
             :checked="allVisibleSelected"
             :indeterminate="someVisibleSelected"
             data-test="select-all-mobile"
@@ -60,7 +60,7 @@
           <div v-if="selectable" class="flex justify-end">
             <input
               type="checkbox"
-              class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+              class="table-selection-checkbox"
               :checked="isRowSelected(row, index)"
               :aria-label="getRowSelectionLabel(row, index)"
               data-test="select-row"
@@ -101,16 +101,16 @@
     }"
   >
     <table class="w-full min-w-max">
-      <thead class="table-header">
+      <thead ref="tableHeaderRef" class="table-header">
         <tr>
           <th
             v-if="selectable"
             scope="col"
-            class="sticky-header-cell w-11 min-w-11 px-3 py-3 text-center"
+            class="sticky-header-cell table-selection-cell py-3"
           >
             <input
               type="checkbox"
-              class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+              class="table-selection-checkbox"
               :checked="allVisibleSelected"
               :indeterminate="someVisibleSelected"
               :aria-label="t('common.selectAll')"
@@ -125,14 +125,14 @@
             :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
             :class="[
               'sticky-header-cell py-3 text-left font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-gray-500 dark:text-dark-400',
-              getAdaptivePaddingClass(),
+              column.key === 'select' ? 'table-selection-cell' : getAdaptivePaddingClass(),
               { 'cursor-pointer hover:text-gray-900 dark:hover:text-dark-100': column.sortable },
               getStickyColumnClass(column, index),
               column.class
             ]"
             @click="column.sortable && handleSort(column.key)"
           >
-            <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
+            <div :class="['flex items-center space-x-1', column.key === 'select' ? 'justify-center' : getHeaderContentAlignmentClass(column)]">
               <component
                 :is="column.sortable ? 'button' : 'div'"
                 :type="column.sortable ? 'button' : undefined"
@@ -177,10 +177,10 @@
       <tbody class="table-body divide-y divide-gray-200/70 dark:divide-dark-700/70">
         <!-- Loading skeleton -->
         <tr v-if="loading" v-for="i in 5" :key="i">
-          <td v-if="selectable" class="w-11 min-w-11 px-3 py-4">
+          <td v-if="selectable" class="table-selection-cell py-4">
             <div class="mx-auto h-4 w-4 animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
           </td>
-          <td v-for="column in columns" :key="column.key" :class="['whitespace-nowrap py-4', getAdaptivePaddingClass()]">
+          <td v-for="column in columns" :key="column.key" :class="['whitespace-nowrap py-4', column.key === 'select' ? 'table-selection-cell' : getAdaptivePaddingClass()]">
             <div class="animate-pulse">
               <div class="h-4 w-3/4 rounded bg-gray-200 dark:bg-dark-700"></div>
             </div>
@@ -228,10 +228,10 @@
             }"
             @click="clickableRows && emit('rowClick', item.row)"
           >
-            <td v-if="selectable" class="w-11 min-w-11 px-3 py-4 text-center">
+            <td v-if="selectable" class="table-selection-cell py-4">
               <input
                 type="checkbox"
-                class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+                class="table-selection-checkbox"
                 :checked="isRowSelected(item.row, item.index)"
                 :aria-label="getRowSelectionLabel(item.row, item.index)"
                 data-test="select-row"
@@ -244,7 +244,7 @@
               :key="column.key"
               :class="[
                 'whitespace-nowrap py-4 text-sm text-gray-900 dark:text-gray-100',
-                getAdaptivePaddingClass(),
+                column.key === 'select' ? 'table-selection-cell' : getAdaptivePaddingClass(),
                 getStickyColumnClass(column, colIndex),
                 column.class
               ]"
@@ -293,6 +293,7 @@ const emit = defineEmits<{
 
 // 表格容器引用
 const tableWrapperRef = ref<HTMLElement | null>(null)
+const tableHeaderRef = ref<HTMLTableSectionElement | null>(null)
 const isScrollable = ref(false)
 const actionsColumnNeedsExpanding = ref(false)
 
@@ -378,35 +379,55 @@ const checkActionsColumnWidth = () => {
 // 监听尺寸变化
 let resizeObserver: ResizeObserver | null = null
 let resizeHandler: (() => void) | null = null
+let selectHeader: HTMLTableCellElement | null = null
 let desktopViewportMediaQuery: MediaQueryList | null = null
 let desktopViewportListener: ((event: MediaQueryListEvent) => void) | null = null
 
 const detachDesktopTableTracking = () => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  selectHeader = null
   if (resizeHandler) {
     window.removeEventListener('resize', resizeHandler)
     resizeHandler = null
   }
 }
 
-const attachDesktopTableTracking = () => {
+const measureDesktopTable = () => {
+  const wrapper = tableWrapperRef.value
+  if (!wrapper) return
   checkScrollable()
+  wrapper.style.setProperty('--select-col-width', `${selectHeader?.getBoundingClientRect().width ?? 0}px`)
+  wrapper.style.setProperty('--table-header-height', `${tableHeaderRef.value?.getBoundingClientRect().height ?? 0}px`)
+}
+
+const trackSelectHeader = () => {
+  const nextHeader = tableHeaderRef.value?.querySelector<HTMLTableCellElement>('th.sticky-col-left-first') ?? null
+  if (nextHeader === selectHeader) return
+  if (selectHeader) resizeObserver?.unobserve(selectHeader)
+  selectHeader = nextHeader
+  if (selectHeader) resizeObserver?.observe(selectHeader, { box: 'border-box' })
+}
+
+const attachDesktopTableTracking = (wrapper: HTMLElement) => {
   checkActionsColumnWidth()
-  if (tableWrapperRef.value && typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      checkScrollable()
-      checkActionsColumnWidth()
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(entries => {
+      measureDesktopTable()
+      if (entries.some(entry => entry.target === wrapper)) checkActionsColumnWidth()
     })
-    resizeObserver.observe(tableWrapperRef.value)
+    resizeObserver.observe(wrapper)
+    if (tableHeaderRef.value) resizeObserver.observe(tableHeaderRef.value, { box: 'border-box' })
   } else {
     // 降级方案：不支持 ResizeObserver 时使用 window resize
     resizeHandler = () => {
-      checkScrollable()
+      measureDesktopTable()
       checkActionsColumnWidth()
     }
     window.addEventListener('resize', resizeHandler)
   }
+  trackSelectHeader()
+  measureDesktopTable()
 }
 
 onMounted(() => {
@@ -648,23 +669,21 @@ const columnsSignature = computed(() =>
 )
 
 watch(
-  isDesktopViewport,
-  async (isDesktop) => {
+  tableWrapperRef,
+  (wrapper) => {
     detachDesktopTableTracking()
-    if (!isDesktop) return
-    await nextTick()
-    attachDesktopTableTracking()
+    if (wrapper) attachDesktopTableTracking(wrapper)
   },
-  { immediate: true, flush: 'post' }
+  { flush: 'post' }
 )
 
 // 数据/列变化时重新检查滚动状态
 // 注意：不能监听 actionsExpanded，因为 checkActionsColumnWidth 会临时修改它，会导致无限循环
 watch(
-  [() => props.data.length, columnsSignature],
-  async () => {
-    await nextTick()
-    checkScrollable()
+  [() => props.data.length, columnsSignature, () => props.stickyFirstColumn, () => props.selectable],
+  () => {
+    trackSelectHeader()
+    measureDesktopTable()
     checkActionsColumnWidth()
   },
   { flush: 'post' }
@@ -961,13 +980,20 @@ defineExpose({
 <style scoped>
 /* 表格横向滚动 */
 .table-wrapper {
-  --select-col-width: 52px; /* 勾选列宽度：px-6 (24px*2) + checkbox (16px) */
   position: relative;
   overflow-x: auto;
   overflow-y: auto;
   flex: 1;
   min-height: 0;
   isolation: isolate;
+  scroll-padding-top: var(--table-header-height, 0px);
+}
+
+.table-wrapper .table-selection-cell {
+  width: 3rem;
+  min-width: 3rem;
+  padding-inline: 0.625rem;
+  text-align: center;
 }
 
 /* 表格底色：与卡片一致，固定列/表头必须不透明且同色 */
@@ -1031,7 +1057,7 @@ defineExpose({
 
 /* 双列固定（有勾选列时）：第二列（名称） */
 .sticky-col-left-second {
-  left: var(--select-col-width);
+  left: var(--select-col-width, 0px);
 }
 
 /* 操作列固定 */
