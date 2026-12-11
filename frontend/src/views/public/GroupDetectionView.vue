@@ -15,14 +15,37 @@
               <h2 :title="group.name" class="truncate font-serif text-xl font-normal leading-6 text-gray-950 dark:text-dark-50">{{ group.name }}</h2>
               <div class="flex min-w-0 items-baseline justify-between gap-2 text-xs leading-4 text-gray-600 dark:text-dark-300">
                 <p :title="group.model" class="min-w-0 truncate">{{ group.model }}</p>
-                <time v-if="group.sample?.svg" :datetime="group.sample.checked_at" class="shrink-0 text-gray-500 dark:text-dark-400">
+                <time v-if="!group.latest_review && group.sample?.svg" :datetime="group.sample.checked_at" class="shrink-0 text-gray-500 dark:text-dark-400">
                   {{ formatTime(group.sample.checked_at) }}
+                </time>
+              </div>
+              <div v-if="group.latest_review" class="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs leading-4">
+                <span class="font-medium" :class="reviewTone(group.latest_review)" aria-live="polite" aria-atomic="true">
+                  <span class="sr-only">{{ group.name }} </span>
+                  {{ t('channelDetection.reviewResult.' + (group.latest_review.status === 'complete' ? group.latest_review.final : group.latest_review.status)) }}
+                </span>
+                <span v-if="group.latest_review.status === 'complete'" class="text-gray-600 dark:text-dark-300">
+                  {{ t('channelDetection.reviewSource.' + group.latest_review.source) }}
+                </span>
+                <time :datetime="group.latest_review.checked_at" class="text-gray-500 dark:text-dark-400">
+                  {{ formatTime(group.latest_review.checked_at) }}
                 </time>
               </div>
             </header>
             <template v-if="group.sample?.svg">
               <figure class="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-1">
-                <figcaption class="text-xs font-medium leading-4 text-gray-700 dark:text-dark-200">{{ t('channelDetection.pelican') }}</figcaption>
+                <figcaption class="flex flex-wrap items-baseline justify-between gap-x-2 text-xs leading-4 text-gray-700 dark:text-dark-200">
+                  <span class="inline-flex flex-wrap items-baseline gap-x-2">
+                    <span class="font-medium">{{ t('channelDetection.pelican') }}</span>
+                    <span
+                      v-if="group.latest_review && group.sample.checked_at !== group.latest_review.checked_at"
+                      class="text-gray-500 dark:text-dark-400"
+                    >{{ t('channelDetection.previousSample') }}</span>
+                  </span>
+                  <time v-if="group.latest_review" :datetime="group.sample.checked_at" class="text-gray-500 dark:text-dark-400">
+                    {{ formatTime(group.sample.checked_at) }}
+                  </time>
+                </figcaption>
                 <div class="detection-preview grid min-h-0 min-w-0 place-items-center">
                   <img
                     :src="imageSource(group.sample.svg)"
@@ -37,7 +60,13 @@
             <p v-else class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.noSample') }}</p>
           </div>
           <footer v-if="administrator && group.group_id" class="space-y-2 border-t border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-dark-700 dark:bg-dark-900/40 sm:px-4">
-            <p v-if="group.latest" class="text-xs text-gray-600 dark:text-dark-300">
+            <p v-if="group.latest_review?.status === 'review_failed' && group.vision_failure" class="text-xs text-gray-600 dark:text-dark-300">
+              {{ t('channelDetection.visionFailure.' + group.vision_failure) }}
+            </p>
+            <p v-else-if="group.latest_review?.status === 'detection_failed' && group.latest?.pelican_status === 'untested'" class="text-xs text-gray-600 dark:text-dark-300">
+              {{ t('channelDetection.noSend') }}
+            </p>
+            <p v-else-if="!group.latest_review && group.latest" class="text-xs text-gray-600 dark:text-dark-300">
               {{ group.latest.checked_at ? t('channelDetection.latestResult', {
                 time: formatTime(group.latest.checked_at),
                 status: t(latestStatuses[group.latest.pelican_status]),
@@ -94,7 +123,7 @@ import { useI18n } from 'vue-i18n'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { channelDetectionAPI, type AdminDetectionGroup, type DetectionConfirmationScope, type PublicDetectionGroup } from '@/api/channelDetection'
+import { channelDetectionAPI, type AdminDetectionGroup, type DetectionConfirmationScope, type DetectionReview, type PublicDetectionGroup } from '@/api/channelDetection'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
 
@@ -121,6 +150,16 @@ const latestStatuses = {
   error: 'channelDetection.latestError',
   untested: 'channelDetection.noSend',
 }
+const qualityTone = {
+  normal: 'text-emerald-700 dark:text-emerald-300',
+  suspected: 'text-amber-700 dark:text-amber-300',
+  obvious: 'text-red-700 dark:text-red-300',
+}
+
+function reviewTone(review: DetectionReview) {
+  return review.status === 'complete' ? qualityTone[review.final] : 'text-gray-700 dark:text-dark-200'
+}
+
 let request: AbortController | undefined
 let refreshTimer: number | undefined
 let runningTimer: number | undefined
@@ -238,7 +277,10 @@ onMounted(() => {
   void load()
   refreshTimer = window.setInterval(loadIfVisible, 60_000)
   runningTimer = window.setInterval(() => {
-    if (administrator.value && groups.value.some(group => group.trigger_state === 'running' || group.trigger_state === 'busy')) {
+    if (administrator.value && groups.value.some(group =>
+      group.trigger_state === 'running' || group.trigger_state === 'busy' ||
+      group.latest_review?.status === 'running' || group.latest_review?.status === 'pending'
+    )) {
       loadIfVisible()
     }
   }, 4_000)

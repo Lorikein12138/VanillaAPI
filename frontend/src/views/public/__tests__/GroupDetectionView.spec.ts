@@ -149,24 +149,93 @@ it('shows only the no-sample message when a public card has no image', async () 
   }
 })
 
+it('renders each current public review separately from the previous preview and hides private failures', async () => {
+  mocks.administrator = false
+  const checkedAt = '2026-11-27T02:00:30Z'
+  const previewAt = '2026-11-27T02:00:00Z'
+  const cases = [
+    { review: { status: 'complete', final: 'normal', source: 'vision' }, conclusion: 'normal', source: 'vision' },
+    { review: { status: 'complete', final: 'suspected', source: 'vision' }, conclusion: 'suspected', source: 'vision' },
+    { review: { status: 'complete', final: 'obvious', source: 'structure' }, conclusion: 'obvious', source: 'structure' },
+    { review: { status: 'running' }, conclusion: 'running' },
+    { review: { status: 'pending' }, conclusion: 'pending' },
+    { review: { status: 'review_failed' }, conclusion: 'review_failed' },
+    { review: { status: 'detection_failed' }, conclusion: 'detection_failed' },
+    { review: { status: 'unreviewed' }, conclusion: 'unreviewed' },
+  ]
+  mocks.results.mockResolvedValue(cases.map(({ review }, index) => ({
+    name: String(index),
+    latest_review: { ...review, checked_at: checkedAt },
+    vision_failure: 'timeout',
+    sample: { checked_at: index === 0 ? checkedAt : previewAt, pelican_status: 'generated', svg: '<svg><circle r="1"/></svg>' },
+  })))
+  const wrapper = mount(GroupDetectionView)
+  try {
+    await flushPromises()
+    const cards = wrapper.findAll('article')
+    for (const [index, result] of cases.entries()) {
+      const card = cards[index]
+      expect(card.text()).toContain('channelDetection.reviewResult.' + result.conclusion)
+      if (result.source) expect(card.text()).toContain('channelDetection.reviewSource.' + result.source)
+      expect(card.text()).not.toContain('channelDetection.visionFailure')
+      expect(card.get('figure time').attributes('datetime')).toBe(index === 0 ? checkedAt : previewAt)
+      expect(card.get('header time').attributes('datetime')).toBe(checkedAt)
+      expect(card.get('figure').text().includes('channelDetection.previousSample')).toBe(index !== 0)
+    }
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('refreshes an administrator card during review and shows a friendly failure after polling', async () => {
+  vi.useFakeTimers()
+  const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const checkedAt = '2026-11-27T02:00:00Z'
+  const group = { group_id: 1, name: 'One', trigger_state: 'idle' }
+  mocks.adminResults.mockResolvedValueOnce([
+    { ...group, latest_review: { checked_at: checkedAt, status: 'pending' } },
+  ]).mockResolvedValueOnce([
+    { ...group, latest_review: { checked_at: checkedAt, status: 'review_failed' }, vision_failure: 'timeout' },
+  ])
+  const wrapper = mount(GroupDetectionView)
+  try {
+    await flushPromises()
+    expect(wrapper.get('article').text()).toContain('channelDetection.reviewResult.pending')
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(wrapper.get('article [aria-live="polite"]').text()).toContain('channelDetection.reviewResult.review_failed')
+    expect(wrapper.get('footer').text()).toContain('channelDetection.visionFailure.timeout')
+  } finally {
+    wrapper.unmount()
+    visibility.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
 it('shows legacy no-send attempts to administrators with a time when available', async () => {
   const checkedAt = '2026-11-27T02:00:00Z'
   const legacy = { trigger_state: 'no_send', latest: { pelican_status: 'untested' } }
   mocks.adminResults.mockResolvedValue([
     { ...legacy, group_id: 1, name: 'One', latest: { ...legacy.latest, checked_at: checkedAt } },
     { ...legacy, group_id: 2, name: 'Two' },
+    {
+      ...legacy, group_id: 3, name: 'Three',
+      latest: { ...legacy.latest, checked_at: checkedAt },
+      latest_review: { checked_at: checkedAt, status: 'detection_failed' },
+    },
   ])
   const wrapper = mount(GroupDetectionView, { global: { stubs: { Icon: true } } })
   try {
     await flushPromises()
-    const [timed, untimed] = wrapper.findAll('article')
+    const [timed, untimed, reviewed] = wrapper.findAll('article')
     expect(timed.get('footer').text()).toContain('channelDetection.latestResult')
     expect(mocks.translate).toHaveBeenCalledWith('channelDetection.latestResult', {
       time: new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(checkedAt)),
       status: 'channelDetection.noSend',
     })
     expect(untimed.get('footer').text()).toContain('channelDetection.noSend')
-    for (const card of [timed, untimed]) {
+    expect(reviewed.text()).toContain('channelDetection.reviewResult.detection_failed')
+    expect(reviewed.get('footer').text()).toContain('channelDetection.noSend')
+    for (const card of [timed, untimed, reviewed]) {
       expect(card.text()).toContain('channelDetection.noSample')
       expect(card.findAll('footer button')).toHaveLength(1)
     }

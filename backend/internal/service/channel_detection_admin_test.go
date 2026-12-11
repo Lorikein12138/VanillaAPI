@@ -478,7 +478,8 @@ func TestChannelDetectionLegacyNoSendWithoutSample(t *testing.T) {
 	for _, card := range public {
 		require.Nil(t, card.Sample)
 	}
-	require.NotContains(t, string(mustDetectionJSON(t, public)), "latest")
+	require.Equal(t, &ChannelDetectionReview{CheckedAt: attempted, Status: detectionReviewDetectionFailed}, public[0].LatestReview)
+	require.Nil(t, public[1].LatestReview)
 }
 
 func mustDetectionJSON(t *testing.T, value any) []byte {

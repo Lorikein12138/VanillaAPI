@@ -343,7 +343,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	auditLogMiddleware := middleware.NewAuditLogMiddleware(auditLogService)
 	stepUpAuthMiddleware := middleware.NewStepUpAuthMiddleware(totpService, userService, settingService)
 	channelDetectionCoordinator := repository.NewChannelDetectionCoordinator(db, client, schedulerCache, tempUnschedCache)
-	channelDetection := service.NewChannelDetection(settingRepository, adminService, groupRepository, channelDetectionCoordinator)
+	channelDetection := service.ProvideChannelDetection(settingRepository, adminService, groupRepository, channelDetectionCoordinator, accountRepository, httpUpstream, concurrencyService, rateLimitService, configConfig)
 	upstreamrefusalService := upstreamrefusal.NewService(redisClient)
 	engine := server.ProvideRouter(configConfig, handlers, jwtAuthMiddleware, optionalJWTAuthMiddleware, adminAuthMiddleware, apiKeyAuthMiddleware, auditLogMiddleware, stepUpAuthMiddleware, apiKeyService, subscriptionService, opsService, settingService, compositeRouteResolver, channelDetection, redisClient, upstreamrefusalService)
 	httpServer := server.ProvideHTTPServer(configConfig, engine)

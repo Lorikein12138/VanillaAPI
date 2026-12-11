@@ -28,6 +28,12 @@ export interface DetectionConfig {
   auto_confirm_missing_svg: boolean
   daily_anchor_time: string
   groups: DetectionSelection[]
+  vision_reviewer?: DetectionVisionReviewer | null
+}
+
+export interface DetectionVisionReviewer {
+  account_id: number
+  model: string
 }
 
 export interface DetectionSample {
@@ -36,12 +42,27 @@ export interface DetectionSample {
   svg?: string
 }
 
+export type DetectionReview = { checked_at: string } & (
+  | { status: 'complete'; final: 'normal' | 'suspected' | 'obvious'; source: 'structure' | 'vision' }
+  | { status: 'running' | 'pending' | 'review_failed' | 'detection_failed' | 'unreviewed' }
+)
+
+type DetectionVisionFailure =
+  | 'not_configured'
+  | 'account_unavailable'
+  | 'raster_failed'
+  | 'upstream_failed'
+  | 'invalid_response'
+  | 'timeout'
+  | 'interrupted'
+
 export interface PublicDetectionGroup {
   platform?: string
   display_category?: string
   name: string
   model?: string
   sample?: DetectionSample
+  latest_review?: DetectionReview
 }
 
 export interface DetectionConfirmationScope {
@@ -57,6 +78,7 @@ export interface AdminDetectionGroup extends PublicDetectionGroup {
   sample_id?: string
   latest?: { checked_at?: string; pelican_status: DetectionSample['pelican_status'] }
   confirmation?: DetectionConfirmationScope
+  vision_failure?: DetectionVisionFailure
 }
 
 export interface DetectionConfirmation {

@@ -26,7 +26,7 @@ import (
 var ProviderSet = wire.NewSet(
 	ProvideRouter,
 	ProvideHTTPServer,
-	service.NewChannelDetection,
+	service.ProvideChannelDetection,
 	upstreamrefusal.NewService,
 )
 
