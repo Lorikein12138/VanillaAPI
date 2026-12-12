@@ -6,64 +6,82 @@
       <p role="alert">{{ t(loadError) }}</p>
       <button v-if="loadError !== 'channelDetection.sessionChanged'" type="button" class="btn btn-secondary" @click="load">{{ t('channelDetection.retry') }}</button>
     </div>
-    <form v-else class="max-w-5xl space-y-5" @submit.prevent="save">
-      <section class="card space-y-4 p-5" aria-labelledby="detection-schedule">
-        <div class="flex items-start justify-between gap-4">
-          <div>
+    <form v-else class="mx-auto max-w-6xl space-y-4 [overflow-wrap:anywhere]" @submit.prevent="save">
+      <div class="grid gap-4 xl:grid-cols-2">
+        <section class="card min-w-0 space-y-3 p-4 sm:p-5" aria-labelledby="detection-schedule">
+          <div class="flex items-center justify-between gap-3">
             <h2 id="detection-schedule" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.schedule') }}</h2>
-            <p class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.scheduleHint') }}</p>
+            <Toggle v-model="config.enabled" :disabled="saving" aria-labelledby="detection-schedule" aria-describedby="detection-schedule-hint" />
           </div>
-          <Toggle v-model="config.enabled" :disabled="saving" aria-labelledby="detection-schedule" />
-        </div>
-        <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
-          <div>
-            <label for="detection-interval" class="input-label">{{ t('channelDetection.interval') }}</label>
-            <input id="detection-interval" v-model.number="config.interval_minutes" class="input" type="number" min="15" max="1440" step="1" required :disabled="saving" />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label for="detection-interval" class="input-label">{{ t('channelDetection.interval') }}</label>
+              <input id="detection-interval" v-model.number="config.interval_minutes" class="input" type="number" min="15" max="1440" step="1" required :disabled="saving" />
+            </div>
+            <div>
+              <label for="detection-anchor" class="input-label">{{ t('channelDetection.dailyAnchorTime') }}</label>
+              <input
+                id="detection-anchor"
+                v-model="config.daily_anchor_time"
+                class="input"
+                type="text"
+                placeholder="08:00"
+                pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                maxlength="5"
+                aria-describedby="detection-anchor-hint"
+                :disabled="saving"
+              />
+            </div>
           </div>
-          <div>
-            <label for="detection-anchor" class="input-label">{{ t('channelDetection.dailyAnchorTime') }}</label>
-            <input
-              id="detection-anchor"
-              v-model="config.daily_anchor_time"
-              class="input"
-              type="text"
-              placeholder="08:00"
-              pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-              maxlength="5"
-              aria-describedby="detection-anchor-hint"
-              :disabled="saving"
-            />
-            <p id="detection-anchor-hint" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.dailyAnchorHint') }}</p>
+          <div class="space-y-1 text-xs leading-5 text-gray-500 dark:text-dark-400">
+            <p id="detection-schedule-hint">{{ t('channelDetection.scheduleHint') }}</p>
+            <p id="detection-anchor-hint">{{ t('channelDetection.dailyAnchorHint') }}</p>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="card space-y-4 p-5" aria-labelledby="detection-suspension">
-        <h2 id="detection-suspension" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.suspension') }}</h2>
-        <div class="max-w-xs">
-          <label for="detection-suspend-minutes" class="input-label">{{ t('channelDetection.suspendMinutes') }}</label>
-          <input id="detection-suspend-minutes" v-model.number="config.suspend_minutes" class="input" type="number" min="1" max="10080" step="1" required :disabled="saving" />
-        </div>
-        <div class="flex items-start justify-between gap-4">
-          <div>
-            <p id="detection-auto-suspend" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ t('channelDetection.autoSuspend') }}</p>
-            <p id="detection-auto-suspend-hint" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.autoSuspendHint') }}</p>
+        <section class="card min-w-0 space-y-3 p-4 sm:p-5" aria-labelledby="detection-suspension">
+          <h2 id="detection-suspension" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.suspension') }}</h2>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label for="detection-suspend-minutes" class="input-label">{{ t('channelDetection.suspendMinutes') }}</label>
+              <input id="detection-suspend-minutes" v-model.number="config.suspend_minutes" class="input" type="number" min="1" max="10080" step="1" required :disabled="saving" />
+            </div>
+            <div class="flex items-center justify-between gap-3 sm:pt-6">
+              <p id="detection-auto-suspend" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ t('channelDetection.autoSuspend') }}</p>
+              <Toggle v-model="config.auto_confirm_missing_svg" :disabled="saving" aria-labelledby="detection-auto-suspend" aria-describedby="detection-auto-suspend-hint" />
+            </div>
           </div>
-          <Toggle v-model="config.auto_confirm_missing_svg" :disabled="saving" aria-labelledby="detection-auto-suspend" aria-describedby="detection-auto-suspend-hint" />
-        </div>
-      </section>
+          <p class="text-xs leading-5 text-gray-500 dark:text-dark-400" id="detection-auto-suspend-hint">{{ t('channelDetection.autoSuspendHint') }}</p>
+        </section>
+      </div>
 
-      <section class="card space-y-4 p-5" aria-labelledby="detection-review">
-        <div class="space-y-1">
+      <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="detection-review">
+        <header class="flex flex-wrap items-center justify-between gap-2">
           <h2 id="detection-review" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.visionReviewer') }}</h2>
-          <p id="detection-review-hint" class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.visionReviewerHint') }}</p>
-        </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              id="detection-review-test"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="saving || testingReviewer || !hasReviewerDraft"
+              @click="testReviewer"
+            >{{ t(testingReviewer ? 'channelDetection.reviewerTesting' : 'channelDetection.reviewerTest') }}</button>
+            <button
+              v-if="hasReviewerDraft || ((savedCustomReviewer || legacyReviewer) && !reviewerCleared)"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="saving"
+              @click="clearReviewer"
+            >{{ t('channelDetection.clearReviewer') }}</button>
+          </div>
+        </header>
+        <p id="detection-review-hint" class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.visionReviewerHint') }}</p>
         <p v-if="legacyReviewer && !reviewerCleared" class="text-sm text-gray-600 dark:text-dark-300">
           {{ t('channelDetection.reviewerLegacy', { id: legacyReviewer.account_id, model: legacyReviewer.model }) }}
         </p>
         <p v-if="reviewerCleared && !hasReviewerDraft" role="status" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.reviewerClearPending') }}</p>
-        <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
-          <div>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+          <div class="min-w-0 sm:col-span-2 xl:col-span-4">
             <label for="detection-review-url" class="input-label">{{ t('channelDetection.reviewerURL') }}</label>
             <input
               id="detection-review-url"
@@ -78,7 +96,7 @@
               :disabled="saving"
             />
           </div>
-          <div>
+          <div class="min-w-0 xl:col-span-2">
             <label for="detection-review-protocol" class="input-label">{{ t('channelDetection.reviewerProtocol') }}</label>
             <Select
               id="detection-review-protocol"
@@ -90,7 +108,7 @@
               @update:model-value="setReviewerProtocol"
             />
           </div>
-          <div>
+          <div class="min-w-0 xl:col-span-2">
             <label for="detection-review-model" class="input-label">{{ t('channelDetection.reviewerModel') }}</label>
             <input
               id="detection-review-model"
@@ -102,7 +120,7 @@
               :disabled="saving"
             />
           </div>
-          <div>
+          <div class="min-w-0 xl:col-span-3">
             <label for="detection-review-key" class="input-label">{{ t('channelDetection.reviewerKey') }}</label>
             <input
               id="detection-review-key"
@@ -115,31 +133,15 @@
                 ? 'detection-review-key-hint detection-review-error' : 'detection-review-key-hint'"
               :disabled="saving"
             />
-            <p id="detection-review-key-hint" class="mt-1 text-sm text-gray-500 dark:text-dark-400">
-              {{ t(reviewerKeyHint) }}
-            </p>
           </div>
-          <div>
+          <div class="min-w-0">
             <label for="detection-vision-concurrency" class="input-label">{{ t('channelDetection.visionConcurrency') }}</label>
             <input id="detection-vision-concurrency" v-model.number="config.vision_concurrency" class="input" type="number" min="1" max="4" step="1" required :disabled="saving" aria-describedby="detection-vision-concurrency-hint" />
-            <p id="detection-vision-concurrency-hint" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.visionConcurrencyHint') }}</p>
           </div>
         </div>
-        <div class="flex flex-wrap items-center gap-3">
-          <button
-            id="detection-review-test"
-            type="button"
-            class="btn btn-secondary"
-            :disabled="saving || testingReviewer || !hasReviewerDraft"
-            @click="testReviewer"
-          >{{ t(testingReviewer ? 'channelDetection.reviewerTesting' : 'channelDetection.reviewerTest') }}</button>
-          <button
-            v-if="hasReviewerDraft || ((savedCustomReviewer || legacyReviewer) && !reviewerCleared)"
-            type="button"
-            class="btn btn-secondary"
-            :disabled="saving"
-            @click="clearReviewer"
-          >{{ t('channelDetection.clearReviewer') }}</button>
+        <div class="space-y-1 text-xs leading-5 text-gray-500 dark:text-dark-400">
+          <p id="detection-review-key-hint">{{ t(reviewerKeyHint) }}</p>
+          <p id="detection-vision-concurrency-hint">{{ t('channelDetection.visionConcurrencyHint') }}</p>
         </div>
         <p v-if="reviewerError" id="detection-review-error" role="alert" tabindex="-1" class="text-sm text-red-600 dark:text-red-400">{{ t(reviewerError) }}</p>
         <p v-if="reviewerTestPassed" role="status" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.reviewerTestPassed') }}</p>
@@ -147,9 +149,28 @@
 
       <section class="card" aria-labelledby="detection-groups">
         <header class="space-y-1 px-4 py-4 sm:px-5">
-          <h2 id="detection-groups" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.groups') }}</h2>
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 id="detection-groups" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.groups') }}</h2>
+            <span role="status" class="shrink-0 rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium tabular-nums text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
+              {{ t('channelDetection.groupLimit') }} {{ config.groups.length }} / {{ maxGroups }}
+            </span>
+            <button
+              id="detection-trigger-all"
+              type="button"
+              class="btn btn-secondary ml-auto max-sm:w-full"
+              :disabled="!canTriggerAll"
+              aria-describedby="detection-batch-status"
+              @click="trigger()"
+            >
+              <Icon name="play" size="sm" aria-hidden="true" />
+              {{ t(batchStarting ? 'channelDetection.triggering' : 'channelDetection.triggerAll') }}
+            </button>
+          </div>
           <p class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.groupModelsHint') }}</p>
-          <p class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.groupLimit') }}</p>
+          <p id="detection-batch-status" role="status" class="text-sm text-gray-600 empty:hidden dark:text-dark-300">
+            <template v-if="batchNeedsSave">{{ t('channelDetection.batchNeedsSave') }}</template>
+            <template v-else-if="batchSummary">{{ t('channelDetection.batchSummary', batchSummary) }}</template>
+          </p>
         </header>
         <p v-if="directoryLoading" role="status" class="px-4 pb-4 text-sm text-gray-600 dark:text-dark-300 sm:px-5">{{ t('common.loading') }}</p>
         <div v-else-if="directoryError" class="flex flex-wrap items-center gap-2 px-4 pb-4 sm:px-5">
@@ -162,27 +183,34 @@
           <button type="button" class="btn btn-secondary" @click="loadResults()">{{ t('channelDetection.retry') }}</button>
         </div>
         <ul v-if="rows.length" class="divide-y divide-gray-200 border-t border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-          <li v-for="group in rows" :key="group.id" class="space-y-3 px-4 py-4 sm:px-5">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <h3 :id="'detection-group-' + group.id" class="break-words text-sm font-medium text-gray-950 dark:text-dark-50">{{ group.name }}</h3>
-                <p v-if="group.message" :id="'detection-group-status-' + group.id" class="mt-1 text-sm text-gray-500 dark:text-dark-400">
-                  {{ t(group.message) }}
-                </p>
+          <li v-for="group in rows" :key="group.id" class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
+            <div class="col-start-1 row-start-1 min-w-0" :class="{ 'xl:col-span-2': !group.selection }">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 :id="'detection-group-' + group.id" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ group.name }}</h3>
+                <span v-if="group.multiplier" class="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs tabular-nums text-gray-600 dark:bg-dark-700 dark:text-dark-300">
+                  {{ group.multiplier }}
+                </span>
+                <span
+                  v-if="group.selection && group.progress"
+                  :id="'detection-progress-' + group.id"
+                  role="status"
+                  class="badge badge-primary"
+                >{{ t(group.progress) }}</span>
               </div>
-              <Toggle
-                :model-value="Boolean(group.selection)"
-                :disabled="saving || (!group.selection && (!group.selectable || config.groups.length >= 16))"
-                :aria-labelledby="'detection-group-' + group.id"
-                :aria-describedby="group.message ? 'detection-group-status-' + group.id : undefined"
-                class="disabled:cursor-not-allowed disabled:opacity-50"
-                @update:model-value="setGroup(group.id, $event)"
-              />
+              <p v-if="group.message" :id="'detection-group-status-' + group.id" class="input-hint">{{ t(group.message) }}</p>
             </div>
-            <div v-if="group.selection" class="space-y-2">
-              <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:gap-3">
-                <div class="w-full min-w-0 max-w-md">
-                  <label :for="'detection-model-' + group.id" class="input-label">{{ t('channelDetection.model') }}</label>
+            <Toggle
+              :model-value="Boolean(group.selection)"
+              :disabled="saving || (!group.selection && (!group.selectable || config.groups.length >= maxGroups))"
+              :aria-labelledby="'detection-group-' + group.id"
+              :aria-describedby="group.message ? 'detection-group-status-' + group.id : undefined"
+              class="col-start-2 row-start-1 disabled:cursor-not-allowed disabled:opacity-50 xl:col-start-3"
+              @update:model-value="setGroup(group.id, $event)"
+            />
+            <template v-if="group.selection">
+              <div class="col-span-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3 xl:col-span-1 xl:col-start-2 xl:row-start-1">
+                <div class="min-w-0 flex-1">
+                  <label :for="'detection-model-' + group.id" class="sr-only">{{ t('channelDetection.model') }}</label>
                   <Select
                     :id="'detection-model-' + group.id"
                     :aria-label="t('channelDetection.modelForGroup', { group: group.name })"
@@ -197,36 +225,36 @@
                 <button
                   :id="'detection-trigger-' + group.id"
                   type="button"
-                  class="btn btn-secondary btn-sm min-h-10 shrink-0 gap-1.5 sm:min-h-0"
+                  class="btn btn-secondary shrink-0 gap-1.5"
                   :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
-                  :aria-describedby="'detection-trigger-status-' + group.id"
-                  :disabled="Boolean(group.triggerBlock)"
+                  :aria-describedby="group.progress ? 'detection-progress-' + group.id + ' detection-trigger-status-' + group.id : 'detection-trigger-status-' + group.id"
+                  :disabled="batchStarting || Boolean(group.triggerBlock)"
                   @click="trigger(group.id)"
                 >
                   <Icon name="play" size="sm" aria-hidden="true" />
                   {{ t('channelDetection.trigger') }}
                 </button>
               </div>
-              <p v-if="modelLoading.has(group.id)" role="status" class="text-sm text-gray-500 dark:text-dark-400">{{ t('common.loading') }}</p>
-              <div v-else-if="modelErrors.has(group.id) && group.selectable" class="flex flex-wrap items-center gap-2">
-                <p role="alert" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.modelLoadError') }}</p>
-                <button type="button" class="btn btn-secondary" @click="loadModels(group.id)">{{ t('channelDetection.retry') }}</button>
-              </div>
-              <p v-else-if="group.selectable && models[group.id]?.length === 0" class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.noModels') }}</p>
-              <div :id="'detection-trigger-status-' + group.id" role="status" class="space-y-1 text-sm text-gray-600 empty:hidden dark:text-dark-300">
-                <p v-if="group.triggerBlock">{{ t(group.triggerBlock) }}</p>
+              <div :id="'detection-trigger-status-' + group.id" role="status" class="col-span-2 -mt-1.5 space-y-1 text-xs leading-5 text-gray-600 empty:hidden dark:text-dark-300 xl:col-span-1 xl:col-start-2">
+                <p v-if="modelLoading.has(group.id)">{{ t('common.loading') }}</p>
+                <div v-else-if="modelErrors.has(group.id) && group.selectable" class="flex flex-wrap items-center gap-2">
+                  <p role="alert">{{ t('channelDetection.modelLoadError') }}</p>
+                  <button type="button" class="btn btn-secondary" @click="loadModels(group.id)">{{ t('channelDetection.retry') }}</button>
+                </div>
+                <p v-else-if="group.selectable && models[group.id]?.length === 0">{{ t('channelDetection.noModels') }}</p>
+                <p v-if="group.triggerBlock && !group.progress">{{ t(group.triggerBlock) }}</p>
                 <p v-if="triggerErrors[group.id]" class="text-red-600 dark:text-red-400">{{ t(triggerErrors[group.id]) }}</p>
                 <p v-if="group.resultMessage">{{ group.resultMessage }}</p>
               </div>
-            </div>
+            </template>
           </li>
         </ul>
       </section>
 
-      <div class="flex flex-wrap items-center gap-3">
-        <button type="submit" class="btn btn-primary" :disabled="saving">{{ t(saving ? 'common.loading' : 'common.save') }}</button>
+      <div class="flex flex-wrap items-center justify-end gap-3">
         <p v-if="saveError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t(saveError) }}</p>
         <p v-if="saved" role="status" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.saved') }}</p>
+        <button type="submit" class="btn btn-primary" :disabled="saving || batchStarting">{{ t(saving ? 'common.loading' : 'common.save') }}</button>
       </div>
     </form>
   </AppLayout>
@@ -253,6 +281,7 @@ import {
 import { bindSessionSignal, staleSessionSignal } from '@/api/sessionSignal'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
 import { useAuthStore } from '@/stores/auth'
+import { groupProviderRank } from '@/utils/keyGroupProviders'
 
 const { t, locale } = useI18n()
 const detectionStore = useChannelDetectionStore()
@@ -289,6 +318,7 @@ const reviewerKeyHint = computed(() => {
 const hasReviewerDraft = computed(() => Boolean(
   reviewer.base_url || reviewer.model || reviewerKey.value || reviewer.protocol !== defaultProtocol
 ))
+const maxGroups = 16
 const groups = ref<DetectionGroupOption[]>([])
 const models = reactive<Record<number, string[]>>({})
 const modelLoading = reactive(new Set<number>())
@@ -301,6 +331,9 @@ const saving = ref(false)
 const saved = ref(false)
 const saveError = ref('')
 const savedGroups = ref<DetectionSelection[]>([])
+const savedEnabled = ref(false)
+const batchStarting = ref(false)
+const batchSummary = ref<{ started: number; skipped: number; failed: number } | null>(null)
 const results = ref(new Map<number, AdminDetectionGroup>())
 const resultsLoading = ref(false)
 const resultsError = ref(false)
@@ -317,6 +350,7 @@ const groupRows = computed(() => {
   const result = groups.value.map(group => ({
     id: group.id,
     name: group.name,
+    multiplier: group.rate_multiplier == null ? '' : `${group.rate_multiplier}×`,
     selection: selected.get(group.id),
     selectable: group.active && group.has_models && !group.mode_restricted && !group.claude_code_only,
     message: !group.active ? 'channelDetection.groupDisabled'
@@ -329,6 +363,7 @@ const groupRows = computed(() => {
     result.push({
       id,
       name: t('channelDetection.unavailableGroup', { id }),
+      multiplier: '',
       selection,
       selectable: false,
       message: directoryLoading.value || directoryError.value ? '' : 'channelDetection.groupDeleted',
@@ -337,12 +372,31 @@ const groupRows = computed(() => {
   return result
 })
 
+const progressLabels = new Set([
+  'channelDetection.triggering',
+  'channelDetection.running',
+  'channelDetection.reviewResult.pending',
+  'channelDetection.reviewResult.reviewing',
+  'common.loading',
+])
+
 const rows = computed(() => groupRows.value.map(row => {
   const result = results.value.get(row.id)
   const triggerBlock = triggerBlockReason(row, result)
-  const resultMessage = result && result.model === row.selection?.model && !resultsError.value ? describeResult(result) : ''
-  return { ...row, triggerBlock, resultMessage }
+  const progress = progressLabels.has(triggerBlock) ? triggerBlock : ''
+  const resultMessage = !progress && result && result.model === row.selection?.model && !resultsError.value ? describeResult(result) : ''
+  return { ...row, triggerBlock, progress, resultMessage }
 }))
+
+const batchNeedsSave = computed(() => {
+  const current = config.value
+  return current && (current.enabled !== savedEnabled.value ||
+    current.groups.length !== savedGroups.value.length ||
+    current.groups.some(group => !savedGroups.value.some(saved =>
+      saved.group_id === group.group_id && saved.model === group.model)))
+})
+const canTriggerAll = computed(() => config.value?.enabled && !batchNeedsSave.value &&
+  !batchStarting.value && !saving.value && rows.value.some(row => row.selection && !row.triggerBlock))
 
 function triggerBlockReason(
   row: (typeof groupRows.value)[number],
@@ -412,6 +466,7 @@ async function load() {
     if (!isActivePage(page)) return
     config.value = { ...data, vision_concurrency: data.vision_concurrency ?? 1 }
     savedGroups.value = data.groups.map(group => ({ ...group }))
+    savedEnabled.value = data.enabled
     populateReviewerDraft()
     // Keep a usable pausing control even if the group directory is unavailable.
     void loadGroups()
@@ -455,7 +510,9 @@ async function loadGroups() {
   try {
     const data = await channelDetectionAPI.groups(page.signal)
     if (!isActivePage(page)) return
-    groups.value = data
+    groups.value = [...data].sort((a, b) =>
+      groupProviderRank(a) - groupProviderRank(b) || a.rate_multiplier - b.rate_multiplier,
+    )
     for (const row of groupRows.value) {
       if (row.selection && row.selectable) void loadModels(row.id)
     }
@@ -512,16 +569,37 @@ async function loadResults(replace = false) {
   }
 }
 
-async function trigger(id: number) {
+async function trigger(id?: number) {
   const page = activePage()
-  const row = rows.value.find(group => group.id === id)
-  if (!page || !row?.selection || row.triggerBlock) return
-  startingGroups.add(id)
+  const batch = id === undefined
+  if (!page || batchStarting.value || (batch && !canTriggerAll.value)) return
+  const targets = rows.value.filter(row => (batch || row.id === id) && row.selection && !row.triggerBlock)
+  if (!targets.length) return
+  batchStarting.value = batch
+  batchSummary.value = null
+  const skipped = savedGroups.value.length - targets.length
+  for (const row of targets) startingGroups.add(row.id)
+  const outcomes = await Promise.all(targets.map(row => startGroup(row.id, page)))
+  if (!isActivePage(page)) return
+  for (const row of targets) {
+    awaitingResults.add(row.id)
+    startingGroups.delete(row.id)
+  }
+  if (batch) {
+    const started = outcomes.filter(Boolean).length
+    batchSummary.value = { started, skipped, failed: targets.length - started }
+    batchStarting.value = false
+  }
+  void loadResults(true)
+}
+
+async function startGroup(id: number, page: AbortController) {
   delete triggerErrors[id]
   try {
     await channelDetectionAPI.trigger(id, page.signal)
+    return true
   } catch (error) {
-    if (!isActivePage(page)) return
+    if (!isActivePage(page)) return false
     const reason = (error as { reason?: string } | null)?.reason
     if (reason === 'CHANNEL_DETECTION_BUSY') {
       busyGroups.add(id)
@@ -529,12 +607,7 @@ async function trigger(id: number) {
     } else {
       triggerErrors[id] = 'channelDetection.triggerError'
     }
-  } finally {
-    if (isActivePage(page)) {
-      awaitingResults.add(id)
-      startingGroups.delete(id)
-      void loadResults(true)
-    }
+    return false
   }
 }
 
@@ -551,7 +624,7 @@ function setGroup(id: number, enabled: boolean) {
     return
   }
   const row = rows.value.find(group => group.id === id)
-  if (!row?.selectable || row.selection || config.value.groups.length >= 16) return
+  if (!row?.selectable || row.selection || config.value.groups.length >= maxGroups) return
   config.value.groups.push({ group_id: id, model: '' })
   void loadModels(id)
 }
@@ -658,7 +731,7 @@ async function refreshSavedReviewer(settings: DetectionConfig, page: AbortContro
 
 async function save() {
   const page = activePage()
-  if (!page || !config.value || saving.value) return
+  if (!page || !config.value || saving.value || batchStarting.value) return
   const current = config.value
   saved.value = false
   saveError.value = ''
@@ -686,6 +759,8 @@ async function save() {
     await channelDetectionAPI.save(settings, page.signal)
     if (!isActivePage(page)) return
     savedGroups.value = settings.groups
+    savedEnabled.value = settings.enabled
+    batchSummary.value = null
     results.value.clear()
     void loadResults(true)
     reviewerKey.value = ''
@@ -757,6 +832,9 @@ function clearPage() {
   saveError.value = ''
   saving.value = false
   savedGroups.value = []
+  savedEnabled.value = false
+  batchStarting.value = false
+  batchSummary.value = null
   groups.value = []
   directoryLoading.value = false
   directoryError.value = false

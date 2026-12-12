@@ -60,12 +60,15 @@ type ChannelDetectionConfig struct {
 }
 
 type ChannelDetectionGroup struct {
-	ID             int64  `json:"id"`
-	Name           string `json:"name"`
-	Active         bool   `json:"active"`
-	HasModels      bool   `json:"has_models"`
-	ModeRestricted bool   `json:"mode_restricted"`
-	ClaudeCodeOnly bool   `json:"claude_code_only"`
+	Platform        string  `json:"platform"`
+	DisplayCategory string  `json:"display_category,omitempty"`
+	RateMultiplier  float64 `json:"rate_multiplier"`
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	Active          bool    `json:"active"`
+	HasModels       bool    `json:"has_models"`
+	ModeRestricted  bool    `json:"mode_restricted"`
+	ClaudeCodeOnly  bool    `json:"claude_code_only"`
 }
 
 type ChannelDetectionSample struct {
@@ -491,6 +494,7 @@ func (s *ChannelDetection) GroupOptions(ctx context.Context) ([]ChannelDetection
 				}
 			}
 			options = append(options, ChannelDetectionGroup{
+				Platform: group.Platform, DisplayCategory: group.DisplayCategory, RateMultiplier: group.RateMultiplier,
 				ID: group.ID, Name: group.Name, Active: group.IsActive(),
 				HasModels:      !group.ClaudeCodeOnly && slices.ContainsFunc(group.ModelAllowlist.Models, concreteDetectionModel),
 				ClaudeCodeOnly: group.ClaudeCodeOnly,

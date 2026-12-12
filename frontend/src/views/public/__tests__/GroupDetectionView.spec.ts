@@ -67,9 +67,9 @@ it('uses only public data even for administrators and never shows management act
     loading: 'lazy',
   })
   expect(card.get('img').classes()).toContain('object-contain')
-  expect(card.get('figcaption').text()).toContain('channelDetection.pelican')
-  expect(card.get('figcaption').text()).toContain('channelDetection.previousSample')
-  expect(card.get('figure time').attributes('datetime')).toBe(previewAt)
+  expect(card.find('figcaption').exists()).toBe(false)
+  expect(card.findAll('time')).toHaveLength(1)
+  expect(card.get('footer').text()).toBe(card.get('footer time').text())
   expect(card.get('footer time').attributes('datetime')).toBe(checkedAt)
   expect(mocks.results).toHaveBeenCalledOnce()
   expect(mocks.adminResults).not.toHaveBeenCalled()
@@ -98,9 +98,9 @@ it('shows the unavailable sample and never invents a quality conclusion', async 
 
 it('renders one review badge and one time when the image and review have the same instant', async () => {
   const cases = [
-    { review: { status: 'complete', final: 'normal', source: 'vision' }, conclusion: 'normal', tone: 'success', source: 'vision' },
-    { review: { status: 'complete', final: 'suspected', source: 'vision' }, conclusion: 'suspected', tone: 'warning', source: 'vision' },
-    { review: { status: 'complete', final: 'obvious', source: 'structure' }, conclusion: 'obvious', tone: 'danger', source: 'structure' },
+    { review: { status: 'complete', final: 'normal', source: 'vision' }, conclusion: 'normal', tone: 'success' },
+    { review: { status: 'complete', final: 'suspected', source: 'vision' }, conclusion: 'suspected', tone: 'warning' },
+    { review: { status: 'complete', final: 'obvious', source: 'structure' }, conclusion: 'obvious', tone: 'danger' },
     { review: { status: 'running' }, conclusion: 'running', tone: 'primary' },
     { review: { status: 'pending' }, conclusion: 'pending', tone: 'primary' },
     { review: { status: 'review_failed' }, conclusion: 'review_failed', tone: 'warning' },
@@ -121,10 +121,9 @@ it('renders one review badge and one time when the image and review have the sam
     expect(card.findAll('.badge')).toHaveLength(1)
     expect(card.get('.badge').classes()).toContain('badge-' + result.tone)
     expect(card.get('.badge').text()).toContain('channelDetection.reviewResult.' + result.conclusion)
-    if (result.source) expect(card.get('footer').text()).toContain('channelDetection.reviewSource.' + result.source)
+    expect(card.get('footer').text()).toBe(card.get('footer time').text())
     expect(card.findAll('time')).toHaveLength(1)
     expect(card.get('footer time').attributes('datetime')).toBe(checkedAt)
-    expect(card.get('figcaption').classes()).toContain('sr-only')
   }
 })
 

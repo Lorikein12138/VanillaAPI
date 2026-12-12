@@ -13,6 +13,9 @@ export interface DetectionSelection {
 }
 
 export interface DetectionGroupOption {
+  platform: string
+  display_category?: string
+  rate_multiplier: number
   id: number
   name: string
   active: boolean

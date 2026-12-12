@@ -43,6 +43,13 @@ export function getGroupProvider(group: {
   return getKeyGroupProvider(group.platform as GroupPlatform)
 }
 
+export function groupProviderRank(group: { platform?: string; display_category?: string | null }) {
+  return KEY_GROUP_PROVIDERS.indexOf(getGroupProvider({
+    platform: group.platform ?? '',
+    display_category: group.display_category,
+  }))
+}
+
 // Collections use representative provider marks rather than an invented brand logo.
 export const KEY_GROUP_PROVIDER_ICONS: Record<KeyGroupProvider, GroupPlatform[]> = {
   anthropic: ['anthropic'],

@@ -33,21 +33,12 @@
               loading="lazy"
               decoding="async"
             />
-            <figcaption class="mt-1 flex flex-wrap justify-between gap-x-2 text-xs text-gray-500 dark:text-dark-400" :class="{ 'sr-only': !group.historical }">
-              <span class="sr-only">{{ t('channelDetection.pelican') }}</span>
-              <template v-if="group.historical">
-                <span>{{ t('channelDetection.previousSample') }}</span>
-                <time :datetime="group.sample.checked_at" class="tabular-nums">{{ formatTime(group.sample.checked_at) }}</time>
-              </template>
-            </figcaption>
           </figure>
           <p v-else class="grid aspect-[4/3] w-full self-start place-items-center rounded-lg border border-gray-200 bg-gray-50 p-2 text-center text-sm text-gray-600 dark:border-dark-600 dark:bg-dark-900/40 dark:text-dark-300">
             {{ t('channelDetection.noSample') }}
           </p>
-          <footer v-if="group.checkedAt" class="mt-auto flex w-full flex-wrap justify-between gap-x-2 self-end text-xs text-gray-600 dark:text-dark-300">
-            <span v-if="group.latest_review?.status === 'complete'">{{ t('channelDetection.reviewSource.' + group.latest_review.source) }}</span>
-            <span v-else-if="group.sample?.svg">{{ t('channelDetection.pelican') }}</span>
-            <time :datetime="group.checkedAt" class="ml-auto tabular-nums">{{ formatTime(group.checkedAt) }}</time>
+          <footer v-if="group.checkedAt" class="mt-auto text-right text-xs text-gray-600 dark:text-dark-300">
+            <time :datetime="group.checkedAt" class="tabular-nums">{{ formatTime(group.checkedAt) }}</time>
           </footer>
         </article>
       </div>
@@ -56,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { getGroupProvider, KEY_GROUP_PROVIDERS } from '@/utils/keyGroupProviders'
+import { groupProviderRank } from '@/utils/keyGroupProviders'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -72,8 +63,6 @@ const results = ref<PublicDetectionGroup[]>([])
 const groups = computed(() => results.value.map(group => ({
   ...group,
   checkedAt: group.latest_review?.checked_at || (group.sample?.svg ? group.sample.checked_at : undefined),
-  historical: Boolean(group.sample?.svg && group.latest_review?.checked_at &&
-    new Date(group.sample.checked_at).getTime() !== new Date(group.latest_review.checked_at).getTime()),
 })))
 const loading = ref(true)
 const errorKey = ref('')
@@ -106,10 +95,7 @@ async function load() {
     const data = await channelDetectionAPI.results(controller.signal)
     if (controller.signal.aborted || !pageIsCurrent()) return
     // The API already orders by base multiplier. Stable sorting preserves ties.
-    const rank = (group: PublicDetectionGroup) => KEY_GROUP_PROVIDERS.indexOf(
-      getGroupProvider({ platform: group.platform ?? '', display_category: group.display_category }),
-    )
-    results.value = [...data].sort((a, b) => rank(a) - rank(b))
+    results.value = [...data].sort((a, b) => groupProviderRank(a) - groupProviderRank(b))
     errorKey.value = ''
     detectionStore.setPublicEnabled(true)
   } catch (error) {
