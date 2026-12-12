@@ -185,17 +185,27 @@
         <ul v-if="rows.length" class="divide-y divide-gray-200 border-t border-gray-200 dark:divide-dark-700 dark:border-dark-700">
           <li v-for="group in rows" :key="group.id" class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
             <div class="col-start-1 row-start-1 min-w-0" :class="{ 'xl:col-span-2': !group.selection }">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 :id="'detection-group-' + group.id" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ group.name }}</h3>
-                <span v-if="group.multiplier" class="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs tabular-nums text-gray-600 dark:bg-dark-700 dark:text-dark-300">
+              <div class="flex items-center gap-2">
+                <h3 :id="'detection-group-' + group.id" :title="group.name" class="min-w-0 truncate text-sm font-medium text-gray-950 dark:text-dark-50">{{ group.name }}</h3>
+                <span v-if="group.multiplier" class="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-xs tabular-nums text-gray-600 dark:bg-dark-700 dark:text-dark-300">
                   {{ group.multiplier }}
                 </span>
                 <span
                   v-if="group.selection && group.progress"
                   :id="'detection-progress-' + group.id"
                   role="status"
-                  class="badge badge-primary"
+                  class="badge badge-primary shrink-0 whitespace-nowrap"
                 >{{ t(group.progress) }}</span>
+                <span
+                  v-else-if="group.result"
+                  :id="'detection-result-' + group.id"
+                  :title="group.result.detail"
+                  role="status"
+                  class="badge badge-warning shrink-0 whitespace-nowrap"
+                >
+                  {{ group.result.label }}
+                  <span v-if="group.result.detail" class="sr-only">{{ group.result.detail }}</span>
+                </span>
               </div>
               <p v-if="group.message" :id="'detection-group-status-' + group.id" class="input-hint">{{ t(group.message) }}</p>
             </div>
@@ -227,7 +237,7 @@
                   type="button"
                   class="btn btn-secondary shrink-0 gap-1.5"
                   :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
-                  :aria-describedby="group.progress ? 'detection-progress-' + group.id + ' detection-trigger-status-' + group.id : 'detection-trigger-status-' + group.id"
+                  :aria-describedby="group.triggerDescription"
                   :disabled="batchStarting || Boolean(group.triggerBlock)"
                   @click="trigger(group.id)"
                 >
@@ -244,7 +254,6 @@
                 <p v-else-if="group.selectable && models[group.id]?.length === 0">{{ t('channelDetection.noModels') }}</p>
                 <p v-if="group.triggerBlock && !group.progress">{{ t(group.triggerBlock) }}</p>
                 <p v-if="triggerErrors[group.id]" class="text-red-600 dark:text-red-400">{{ t(triggerErrors[group.id]) }}</p>
-                <p v-if="group.resultMessage">{{ group.resultMessage }}</p>
               </div>
             </template>
           </li>
@@ -384,8 +393,13 @@ const rows = computed(() => groupRows.value.map(row => {
   const result = results.value.get(row.id)
   const triggerBlock = triggerBlockReason(row, result)
   const progress = progressLabels.has(triggerBlock) ? triggerBlock : ''
-  const resultMessage = !progress && result && result.model === row.selection?.model && !resultsError.value ? describeResult(result) : ''
-  return { ...row, triggerBlock, progress, resultMessage }
+  const outcome = !progress && result && result.model === row.selection?.model && !resultsError.value
+    ? describeResult(result)
+    : undefined
+  const descriptions = ['detection-trigger-status-' + row.id]
+  if (progress) descriptions.unshift('detection-progress-' + row.id)
+  if (outcome) descriptions.unshift('detection-result-' + row.id)
+  return { ...row, triggerBlock, progress, result: outcome, triggerDescription: descriptions.join(' ') }
 }))
 
 const batchNeedsSave = computed(() => {
@@ -420,16 +434,22 @@ function triggerBlockReason(
 function describeResult(result: AdminDetectionGroup) {
   const review = result.latest_review
   if (review?.status === 'review_failed') {
-    return t(result.vision_failure ? 'channelDetection.visionFailure.' + result.vision_failure : 'channelDetection.reviewResult.review_failed')
+    return {
+      label: t('channelDetection.reviewResult.review_failed'),
+      detail: result.vision_failure ? t('channelDetection.visionFailure.' + result.vision_failure) : undefined,
+    }
   }
   if (result.latest?.pelican_status !== 'untested' && result.trigger_state !== 'no_send') {
-    return review?.status === 'detection_failed' ? t('channelDetection.reviewResult.detection_failed') : ''
+    if (review?.status === 'detection_failed') {
+      return { label: t('channelDetection.reviewResult.detection_failed') }
+    }
+    return
   }
   const status = t('channelDetection.noSend')
   const checkedAt = result.latest?.checked_at
-  if (!checkedAt) return status
+  if (!checkedAt) return { label: status }
   const time = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(checkedAt))
-  return t('channelDetection.latestResult', { status, time })
+  return { label: status, detail: t('channelDetection.latestResult', { status, time }) }
 }
 
 function modelOptions(selection: DetectionSelection) {

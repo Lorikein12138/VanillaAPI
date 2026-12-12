@@ -460,7 +460,22 @@ it('keeps a review locked and polls until the reviewer finishes', async () => {
   expect(runButton(wrapper, 7).element.disabled).toBe(false)
 })
 
-it('polls running, busy and pending reviews while visible and shows private failures in their own row', async () => {
+it('shows detection failure next to the group name without a second status line', async () => {
+  setupDetectionRows()
+  mocks.adminResults.mockResolvedValue([
+    { ...idle(7), latest_review: { status: 'detection_failed' } },
+    idle(8),
+  ])
+  const wrapper = await openView()
+  const result = wrapper.get('#detection-result-7')
+  expect(result.text()).toContain('channelDetection.reviewResult.detection_failed')
+  expect(result.element.parentElement).toBe(wrapper.get('#detection-group-7').element.parentElement)
+  expect(runStatus(wrapper, 7).text()).toBe('')
+  expect(runButton(wrapper, 7).attributes('aria-describedby')).toContain('detection-result-7')
+  expect(runButton(wrapper, 7).element.disabled).toBe(false)
+})
+
+it('polls running, busy and pending reviews and keeps finished results beside the group name', async () => {
   setupDetectionRows()
   vi.useFakeTimers()
   const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -492,9 +507,10 @@ it('polls running, busy and pending reviews while visible and shows private fail
   document.dispatchEvent(new Event('visibilitychange'))
   await flushPromises()
   expect(mocks.adminResults).toHaveBeenCalledTimes(3)
-  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.visionFailure.timeout')
-  expect(runStatus(wrapper, 8).text()).not.toContain('channelDetection.visionFailure.timeout')
-  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.noSend')
+  expect(wrapper.get('#detection-result-7').attributes('title')).toContain('channelDetection.visionFailure.timeout')
+  expect(wrapper.get('#detection-result-8').text()).toContain('channelDetection.noSend')
+  expect(runStatus(wrapper, 7).text()).toBe('')
+  expect(runStatus(wrapper, 8).text()).toBe('')
   expect(runButton(wrapper, 8).element.disabled).toBe(false)
   await vi.advanceTimersByTimeAsync(59_999)
   expect(mocks.adminResults).toHaveBeenCalledTimes(3)
