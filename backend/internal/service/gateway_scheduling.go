@@ -32,7 +32,15 @@ func (s *GatewayService) SelectAccountForModel(ctx context.Context, groupID *int
 }
 
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
-func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (selected *Account, selectionErr error) {
+func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	selected, _, err := s.SelectAccountForModelWithContext(ctx, groupID, sessionHash, requestedModel, excludedIDs)
+	return selected, err
+}
+
+// SelectAccountForModelWithContext carries the effective adaptive group to
+// forwarding without exposing selection-only gates or changing billing.
+func (s *GatewayService) SelectAccountForModelWithContext(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (selected *Account, forwardCtx context.Context, selectionErr error) {
+	forwardCtx = ctx
 	defer func() { selectionErr = refusalSelectionFailure(ctx, selectionErr, excludedIDs) }()
 	// 优先检查 context 中的强制平台（/antigravity 路由）
 	var platform string
@@ -43,13 +51,14 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		origGroupID := derefGroupID(groupID)
 		group, resolvedGroupID, err := s.resolveGatewayGroup(ctx, groupID)
 		if err != nil {
-			return nil, err
+			return nil, forwardCtx, err
 		}
 		if group == nil {
-			return nil, ErrGroupNotFound
+			return nil, forwardCtx, ErrGroupNotFound
 		}
 		if derefGroupID(resolvedGroupID) != origGroupID {
-			ctx = WithoutCompositeRouteContext(ctx)
+			forwardCtx = WithGatewayAdaptiveProbeGroup(ctx, resolvedGroupID)
+			ctx = WithoutCompositeRouteContext(forwardCtx)
 		}
 		groupID = resolvedGroupID
 		ctx = s.withGroupContext(ctx, group)
@@ -57,10 +66,10 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		if group.Platform == PlatformComposite {
 			decision, ok, err := s.resolveCompositeRouteDecision(ctx, group, requestedModel, CompositeRouteEndpointAny)
 			if err != nil {
-				return nil, err
+				return nil, forwardCtx, err
 			}
 			if !ok {
-				return nil, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
+				return nil, forwardCtx, fmt.Errorf("%w supporting model: %s (composite target platform unknown)", ErrNoAvailableAccounts, requestedModel)
 			}
 			if isCompositePoolDecision(decision) {
 				// 多平台候选池：generic 网关成为统一池执行器，按候选平台跨平台选号。
@@ -94,26 +103,22 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 		slog.Warn("channel pricing restriction blocked request",
 			"group_id", derefGroupID(groupID),
 			"model", requestedModel)
-		return nil, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
+		return nil, forwardCtx, fmt.Errorf("%w supporting model: %s (channel pricing restriction)", ErrNoAvailableAccounts, requestedModel)
 	}
 
 	// anthropic/gemini 分组支持混合调度（包含启用了 mixed_scheduling 的 antigravity 账户）
 	// 注意：强制平台模式不走混合调度
 	if (platform == PlatformAnthropic || platform == PlatformGemini) && !hasForcePlatform {
-		account, err := s.selectAccountWithMixedScheduling(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
-		if err != nil {
-			return nil, err
-		}
-		return s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, account)
+		selected, selectionErr = s.selectAccountWithMixedScheduling(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
+	} else {
+		// 强制平台模式也必须遵守分组限制，不再回退到全平台查询。
+		selected, selectionErr = s.selectAccountForModelWithPlatform(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
 	}
-
-	// antigravity 分组、强制平台模式或无分组使用单平台选择
-	// 注意：强制平台模式也必须遵守分组限制，不再回退到全平台查询
-	account, err := s.selectAccountForModelWithPlatform(ctx, groupID, sessionHash, requestedModel, excludedIDs, platform)
-	if err != nil {
-		return nil, err
+	if selectionErr != nil {
+		return nil, forwardCtx, selectionErr
 	}
-	return s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, account)
+	selected, selectionErr = s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, selected)
+	return selected, forwardCtx, selectionErr
 }
 
 // SelectAccountWithLoadAwareness selects account with load-awareness and wait plan.
@@ -149,7 +154,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		return nil, err
 	}
 	if derefGroupID(groupID) != origGroupID {
-		ctx = WithoutCompositeRouteContext(ctx)
+		ctx = WithGatewayAdaptiveProbeGroup(WithoutCompositeRouteContext(ctx), groupID)
 	}
 	ctx = s.withGroupContext(ctx, group)
 	ctx = withRefusalCandidates(ctx, groupID)
@@ -162,6 +167,11 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 	if derefGroupID(groupID) != origGroupID {
 		if upstreamModel, ok := ResolvedUpstreamModelFromContext(ctx); ok && upstreamModel != "" {
 			requestedModel = upstreamModel
+		}
+		if _, enabled := gatewayAdaptiveRoute(ctx); enabled && !GenericCompositePoolActive(ctx) {
+			if mapping, _ := s.ResolveChannelMappingAndRestrict(ctx, groupID, requestedModel); mapping.Mapped {
+				ctx = WithAdaptiveChannelModel(ctx, mapping.MappedModel)
+			}
 		}
 	}
 

@@ -4986,7 +4986,7 @@
                 <Toggle v-model="form.allow_ungrouped_key_scheduling" />
               </div>
 
-              <div class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700">
+              <div class="grid grid-cols-[1fr_auto] items-start gap-x-4 gap-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-900">
                 <div>
                   <label
                     id="gateway-adaptive-scheduling-label"
@@ -5003,6 +5003,21 @@
                   aria-labelledby="gateway-adaptive-scheduling-label"
                   aria-describedby="gateway-adaptive-scheduling-hint"
                 />
+                <div class="col-span-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  <span v-if="adminSettingsStore.gatewayAdaptiveSchedulingEnabled == null || form.gateway_adaptive_scheduling_enabled === adminSettingsStore.gatewayAdaptiveSchedulingEnabled">
+                    {{ t("admin.accountScores.saveHint") }}
+                  </span>
+                  <span v-else role="status">
+                    {{ t(form.gateway_adaptive_scheduling_enabled ? "admin.accountScores.pendingOn" : "admin.accountScores.pendingOff") }}
+                  </span>
+                  <a
+                    v-if="adminSettingsStore.gatewayAdaptiveSchedulingEnabled === true && form.gateway_adaptive_scheduling_enabled"
+                    href="/admin/account-scores"
+                    target="_blank"
+                    rel="noopener"
+                    class="font-medium text-primary-600 hover:underline dark:text-primary-400"
+                  >{{ t("admin.accountScores.openScores") }}</a>
+                </div>
               </div>
 
               <div class="border-t border-gray-100 pt-4 dark:border-dark-700">

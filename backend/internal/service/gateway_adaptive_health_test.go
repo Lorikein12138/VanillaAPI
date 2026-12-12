@@ -359,6 +359,13 @@ func TestGatewayAdaptiveOpenAISoftStickyMovesOnce(t *testing.T) {
 			require.Equal(t, c.ID, choose(context.Background()))
 			hard := SetGatewayAdaptiveInput(ctx, []byte(`{"model":"gpt-5.1","stream":true,"conversation":"conv_test","input":"next"}`))
 			require.Equal(t, c.ID, choose(hard))
+			alternativeKey := adaptiveContextKey(ctx, route, &b, model)
+			telemetry.observe(alternativeKey, now.Add(-adaptiveWindow), time.Second, true)
+			require.True(t, telemetry.score(alternativeKey, time.Now()).health.Verify)
+			require.Equal(t, c.ID, choose(ctx), "stale alternative needs verification before a sticky move")
+			for range 3 {
+				telemetry.observeAttempt(alternativeKey, now, time.Second, true, true)
+			}
 			require.Equal(t, b.ID, choose(ctx))
 			for i := range 3 {
 				telemetry.observeAttempt(key, now.Add(5*time.Minute+time.Duration(i)*time.Second), 8*time.Second, true, true)

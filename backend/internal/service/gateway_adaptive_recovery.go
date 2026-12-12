@@ -345,7 +345,7 @@ func adaptiveStickyTrialContext(ctx context.Context, owner *Account, model func(
 		telemetry.mu.Lock()
 		defer telemetry.mu.Unlock()
 		a, b := telemetry.score(ownerKey, now), telemetry.score(candidateKey, now)
-		if b.health.Fault != adaptiveHealthy || a.health.Passed > 0 {
+		if !b.health.allowsAlternative() || a.health.Passed > 0 {
 			return false
 		}
 		return a.health.Fault == adaptiveUpstreamDegraded ||

@@ -145,7 +145,8 @@ func TestGatewayAdaptiveStreamHealthHistoryCapacity(t *testing.T) {
 	require.EqualValues(t, 1, health.counters[streamQueueFull].Load())
 	require.EqualValues(t, 1, health.counters[streamCapacity].Load())
 	require.NoError(t, health.history.flush(historyCtx, health, now))
-	require.Len(t, health.history.queue, adaptiveHistoryQueue-adaptiveHistoryBatch)
+	require.Empty(t, health.history.queue)
+	require.EqualValues(t, adaptiveHistoryQueue, health.counters[streamFlushed].Load())
 
 	for i := range 11 {
 		health.observe(key, now.Add(time.Duration(i)*time.Microsecond), 30*time.Second)

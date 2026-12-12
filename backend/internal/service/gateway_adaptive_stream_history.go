@@ -132,6 +132,12 @@ func (h *adaptiveStreamHistory) fill(health *adaptiveStreamHealth) {
 }
 
 func (h *adaptiveStreamHistory) flush(ctx context.Context, health *adaptiveStreamHealth, now time.Time) error {
+	return flushAdaptiveBacklog(len(h.queue), len(h.pending) > 0, func() error {
+		return h.flushBatch(ctx, health, now)
+	})
+}
+
+func (h *adaptiveStreamHistory) flushBatch(ctx context.Context, health *adaptiveStreamHealth, now time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
