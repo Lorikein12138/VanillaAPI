@@ -671,6 +671,8 @@ func TestGatewayMessagesStickyWritebackAcrossFallbackGroups(t *testing.T) {
 						Body: io.NopCloser(strings.NewReader(`{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"Prompt is too long"}}`))}
 				},
 				yID: func() *http.Response {
+					// A zero-duration upstream success is intentionally not sampled.
+					time.Sleep(time.Millisecond)
 					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
 						Body: &stickyWritebackBody{Reader: strings.NewReader(`{"id":"msg_1","type":"message","model":"claude-sonnet-4.5","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`),
 							finish: func() { second.accountID, second.finished = tt.concurrentBinding, true }}}
@@ -693,11 +695,25 @@ func TestGatewayMessagesStickyWritebackAcrossFallbackGroups(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"claude-sonnet-4.5","max_tokens":16,"messages":[{"role":"user","content":"fallback request"}]}`))
 			c.Request.Header.Set("Content-Type", "application/json")
 			key := &service.APIKey{ID: 9402, UserID: 9403, GroupID: new(originID), Group: origin, User: &service.User{ID: 9403, Balance: 100}}
+			settings := service.NewSettingService(&smartSchedulingStallSettingsRepo{values: map[string]string{
+				service.SettingKeyGatewayAdaptiveSchedulingEnabled: "true",
+			}}, cfg)
+			ctx := service.WithGatewayAdaptiveIngress(c.Request.Context(), settings, "POST /v1/messages", "")
+			c.Request = c.Request.WithContext(service.WithGatewayAdaptiveProbeGroup(ctx, key.GroupID))
 			c.Set(string(middleware.ContextKeyAPIKey), key)
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 9403})
+			started := time.Now()
 			h.Messages(c)
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			require.Equal(t, []int64{xID, yID}, upstream.seen)
+			// Query both groups without changing the scheduler's disjoint membership.
+			member := *y
+			member.GroupIDs = []int64{originID, fallbackID}
+			samples := settings.AdaptiveAccountScores(fallbackID, []service.Account{member}).Items[0].V1
+			require.Len(t, samples, 1)
+			require.NotNil(t, samples[0].LatestSampleAt)
+			require.False(t, samples[0].LatestSampleAt.Before(started))
+			require.Empty(t, settings.AdaptiveAccountScores(originID, []service.Account{member}).Items[0].V1)
 			require.Equal(t, xID, first.accountID, "origin group acquired its own binding")
 			require.Equal(t, tt.want, second.accountID)
 			require.Len(t, second.calls, tt.writes)

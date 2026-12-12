@@ -394,6 +394,34 @@ func (h *adaptiveHistory) run(ctx context.Context, t *adaptiveTelemetry, ticks <
 }
 
 func (h *adaptiveHistory) flush(ctx context.Context, t *adaptiveTelemetry, allowHealth bool) error {
+	if h.scoreOnly {
+		return h.flushBatch(ctx, t, allowHealth)
+	}
+	backlog := len(h.queue)
+	if allowHealth {
+		backlog = max(backlog, len(h.reconciled))
+	}
+	return flushAdaptiveBacklog(backlog, len(h.pending) > 0, func() error {
+		return h.flushBatch(ctx, t, allowHealth)
+	})
+}
+
+// Snapshot the work budget once. Live traffic cannot extend this tick and an
+// unacknowledged batch gets a separate retry before we consume new entries.
+func flushAdaptiveBacklog(backlog int, retry bool, write func() error) error {
+	batches := (backlog + adaptiveHistoryBatch - 1) / adaptiveHistoryBatch
+	if retry {
+		batches++
+	}
+	for range batches {
+		if err := write(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *adaptiveHistory) flushBatch(ctx context.Context, t *adaptiveTelemetry, allowHealth bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

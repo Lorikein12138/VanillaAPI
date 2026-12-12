@@ -104,6 +104,7 @@ func TestGatewayAdaptiveStreamHealthSelection(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			for _, scenario := range []string{
 				"healthy-alternative", "single-spike", "no-slot", "failed-recheck", "missing-samples", "cooldown",
+				"backoff", "backoff-probe", "backoff-other", "retest", "recovered", "verify", "latency-degraded",
 				"probe-no-slot", "probe-recheck-failure", "profit-terminal-veto",
 				"only-higher-rate-is-healthy", "two-recovery-votes", "three-recovery-votes",
 				"sticky-owner", "legacy-owner", "primary-read-error", "legacy-read-error", "no-hash",
@@ -189,12 +190,39 @@ func TestGatewayAdaptiveStreamHealthSelection(t *testing.T) {
 					seed(cKey, slow...)
 					seed(aKey, time.Second, time.Second, time.Second)
 					switch scenario {
-					case "missing-samples", "compat-probe", "compat-duplicate-tool-stream-probe", "cooldown", "only-higher-rate-is-healthy", "probe-no-slot", "probe-recheck-failure":
+					case "backoff-probe", "missing-samples", "compat-probe", "compat-duplicate-tool-stream-probe", "cooldown", "only-higher-rate-is-healthy", "probe-no-slot", "probe-recheck-failure":
 					default:
 						seed(bKey, 12*time.Second, 13*time.Second, 14*time.Second)
 					}
 
 					want := c.ID
+					switch scenario {
+					case "backoff", "backoff-probe", "backoff-other", "retest", "recovered", "verify", "latency-degraded":
+						route, _ := gatewayAdaptiveRoute(ctx)
+						model := adaptiveOpenAIModel(ctx, streamHealthPublicModel, false)(&b)
+						route.tier = adaptiveCandidateTier(ctx, route, &b, model)
+						key := adaptiveContextKey(ctx, route, &b, model)
+						at := now.Add(-time.Minute)
+						switch scenario {
+						case "retest", "recovered":
+							at = now.Add(-10 * time.Minute)
+							want = b.ID
+						case "verify":
+							at = now.Add(-adaptiveWindow - time.Minute)
+							ctx = withoutAdaptiveExploration(ctx)
+						case "backoff-other":
+							repo.accounts[0].RateMultiplier = b.RateMultiplier
+							want = a.ID
+						}
+						for range 3 {
+							telemetry.observe(key, at, 35*time.Second, scenario == "latency-degraded")
+						}
+						if scenario == "recovered" {
+							for range 3 {
+								telemetry.observeAttempt(key, now.Add(-time.Minute), time.Second, true, true)
+							}
+						}
+					}
 					hash, previous := "new-hash", ""
 					var exclusions map[int64]struct{}
 					switch scenario {
@@ -252,6 +280,12 @@ func TestGatewayAdaptiveStreamHealthSelection(t *testing.T) {
 					require.Equal(t, want, result.Account.ID, "binding miss=%d, binding unknown=%d, no alternative=%d, demoted=%d",
 						telemetry.streamHealth.counters[streamBindingMiss].Load(), telemetry.streamHealth.counters[streamBindingUnknown].Load(),
 						telemetry.streamHealth.counters[streamNoAlternate].Load(), telemetry.streamHealth.counters[streamDemoted].Load())
+					if scenario == "retest" {
+						lease := ctx.Value(adaptiveIngressKey{}).(*adaptiveIngress).recovery.Load()
+						require.NotNil(t, lease)
+						require.Zero(t, lease.streamKey)
+						require.Equal(t, b.ID, lease.key.accountID)
+					}
 					if want == b.ID {
 						require.Equal(t, []int64{b.ID}, concurrency.attempts)
 					} else if strings.HasPrefix(scenario, "compat-") {

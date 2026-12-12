@@ -10,6 +10,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGatewayAdaptiveHistoryDrainRetriesFailedBatch(t *testing.T) {
+	var batches [][]AdaptiveHistoryRecord
+	h := &adaptiveHistory{queue: make(chan adaptiveHistoryEntry, adaptiveHistoryQueue)}
+	h.store = adaptiveHistoryTestStore{merge: func(_ context.Context, _ time.Time, batch []AdaptiveHistoryRecord) error {
+		batches = append(batches, append([]AdaptiveHistoryRecord(nil), batch...))
+		if len(batches) == 2 {
+			return errors.New("lost acknowledgement")
+		}
+		return nil
+	}}
+	for i := range 2*adaptiveHistoryBatch + 1 {
+		h.queue <- adaptiveHistoryEntry{sample: adaptiveSample{at: time.Unix(int64(i), 0)}}
+	}
+	require.Error(t, h.flush(context.Background(), nil, false))
+	require.Len(t, h.queue, 1)
+	require.NoError(t, h.flush(context.Background(), nil, false))
+	require.Len(t, batches, 4)
+	require.Equal(t, batches[1], batches[2])
+	require.Len(t, batches[3], 1)
+	require.Empty(t, h.queue)
+}
+
 type adaptiveHistoryTestStore struct {
 	read  func(context.Context, time.Time, time.Time) ([]AdaptiveHistoryRecord, error)
 	merge func(context.Context, time.Time, []AdaptiveHistoryRecord) error

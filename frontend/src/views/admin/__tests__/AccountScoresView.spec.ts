@@ -98,19 +98,6 @@ function setup(pinia = createPinia()) {
       stubs: {
         teleport: true,
         AppLayout: { template: '<main><slot /></main>' },
-        DataTable: {
-          props: ['data', 'columns'],
-          template: `
-            <div>
-              <slot v-if="data.length === 0" name="empty" />
-              <div v-for="row in data" :key="row.id" :data-test="'row-' + row.id">
-                <div v-for="column in columns" :key="column.key" :data-test="column.key">
-                  <slot :name="'cell-' + column.key" :row="row" />
-                </div>
-              </div>
-            </div>
-          `,
-        },
         Pagination: {
           props: ['page', 'pageSize', 'total'],
           emits: ['update:page'],
@@ -167,7 +154,7 @@ describe('Account Scores', () => {
     expect(api.groups).not.toHaveBeenCalled()
     confirmation.resolve({ gateway_adaptive_scheduling_enabled: false })
     await flushPromises()
-    expect(wrapper.text()).toContain('Adaptive scheduling is off.')
+    expect(wrapper.text()).toContain('Smart Scheduling is off.')
     expect(api.groups).not.toHaveBeenCalled()
     expect(api.scores).not.toHaveBeenCalled()
   })
@@ -205,7 +192,7 @@ describe('Account Scores', () => {
       'Domestic low', 'Domestic override', 'Composite group', 'Legacy group',
     ])
     const headingNames = () => wrapper.findAll('li > h2').map((heading) => heading.text())
-    expect(headingNames()).toEqual(['Anthropic', 'OpenAI', 'Chinese AI', 'Other'])
+    expect(headingNames()).toEqual(['Anthropic 3', 'OpenAI 2', 'Chinese AI 2', 'Other 2'])
     expect(wrapper.text()).toContain('0×')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(api.scores).not.toHaveBeenCalled()
@@ -217,7 +204,7 @@ describe('Account Scores', () => {
     expect(groupNames(wrapper)).toHaveLength(9)
     await search.setValue('domestic override')
     expect(groupNames(wrapper)).toEqual(['Domestic override'])
-    expect(headingNames()).toEqual(['Chinese AI'])
+    expect(headingNames()).toEqual(['Chinese AI 1'])
     expect(groupOptions(wrapper)[0].element.closest('li')?.textContent).toContain('OpenAI')
     await search.setValue('match by description')
     expect(groupNames(wrapper)).toEqual(['Unsampled group'])
@@ -328,7 +315,47 @@ describe('Account Scores', () => {
   })
 
 
-  it('shows only the overall score, sample count and scheduling status beside the account', async () => {
+  it('recovers the last accessible page when members disappear', async () => {
+    const smaller = { ...page(1, [], 2), total: 1, max_queryable_total: 1 }
+    api.scores.mockResolvedValueOnce(page(1, [member(1, 'First')]))
+      .mockResolvedValueOnce(page(1, [member(21, 'Removed')], 2))
+      .mockResolvedValueOnce(smaller)
+      .mockResolvedValueOnce({ ...smaller, page: 1, items: [member(1, 'Remaining')], overall_scope: 'unavailable' })
+    const { wrapper } = setup()
+    await flushPromises()
+    await selectGroup(wrapper, 'Group A')
+    await flushPromises()
+    await wrapper.get('[data-test="member-next"]').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Refresh').trigger('click')
+    await flushPromises()
+    expect(api.scores.mock.calls.map(call => call[1])).toEqual([1, 2, 2, 1])
+    expect(wrapper.text()).toContain('Remaining')
+    expect(wrapper.text()).not.toContain('Samples 0')
+  })
+
+  it('resets an empty group without refetching or keeping stale evidence', async () => {
+    api.scores.mockResolvedValueOnce(page(1, [member(1, 'First')]))
+      .mockResolvedValueOnce(page(1, [member(21, 'Removed')], 2))
+      .mockResolvedValueOnce({ ...page(1, [], 2), total: 0, max_queryable_total: 0 })
+    const { wrapper } = setup()
+    await flushPromises()
+    await selectGroup(wrapper, 'Group A')
+    await flushPromises()
+    await wrapper.get('[data-test="member-next"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    await button(wrapper, 'Refresh').trigger('click')
+    await flushPromises()
+    expect(api.scores).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('This group has no accounts.')
+    await button(wrapper, 'Refresh').trigger('click')
+    await flushPromises()
+    expect(api.scores).toHaveBeenLastCalledWith(1, 1, 20, expect.any(AbortSignal))
+    expect(wrapper.get('button[aria-expanded]').attributes('aria-expanded')).toBe('false')
+  })
+
+  it('shows the evidence behind account scores on demand without another request', async () => {
     const scored: AdaptiveScoreMember = {
       ...member(1, 'Account with evidence'),
       overall_score: 72,
@@ -350,7 +377,6 @@ describe('Account Scores', () => {
     await flushPromises()
     const cells = (id: number) => wrapper.get(`[data-test="row-${id}"]`)
     const overall = (id: number) => cells(id).get('[data-test="overall"]').text()
-    expect(cells(1).findAll('[data-test]').map((cell) => cell.attributes('data-test'))).toEqual(['name', 'overall', 'status'])
     expect(cells(1).get('[data-test="name"]').text()).toContain('Account with evidence')
     expect(cells(1).get('[data-test="status"]').text()).toBe('Schedulable')
     expect(cells(3).get('[data-test="status"]').text()).toBe('Unavailable')
@@ -361,12 +387,35 @@ describe('Account Scores', () => {
     expect(wrapper.find('#account-scores-dimension').exists()).toBe(false)
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(wrapper.text()).not.toMatch(/Show samples|recent-sol|chat-model/)
+    await cells(1).get('button[aria-expanded]').trigger('click')
+    expect(wrapper.text()).toContain('recent-sol')
+    expect(wrapper.text()).toContain('75%')
+    expect(wrapper.text()).toContain('Stream history is loading')
+    expect(api.scores).toHaveBeenCalledTimes(1)
 
-    api.scores.mockResolvedValueOnce(page(1, [{ ...scored, overall_score: 81 }]))
+    api.scores.mockResolvedValueOnce({ ...page(1, [{ ...scored, overall_score: 81, v2_truncated: true }]), v2_ready: true })
     await button(wrapper, 'Refresh').trigger('click')
     await flushPromises()
     expect(api.scores).toHaveBeenLastCalledWith(1, 1, 20, expect.any(AbortSignal))
     expect(overall(1)).toMatch(/^81\s*Succeeded 10 · Failed 2 · Earliest .+\s*Samples 12$/)
+    expect(wrapper.text()).toContain('31000 ms')
+    expect(wrapper.text()).toContain('Only some request types are shown')
+  })
+
+  it('distinguishes general bands from stream percentages and missing first output scores', async () => {
+    const account = member(1, 'Mixed requests')
+    account.v1 = [
+      { ...bucket, score_kind: 'general', reliability: 4, latency: 0 },
+      { ...bucket, score_kind: 'text_stream', reliability: 0, latency: null },
+    ]
+    api.scores.mockResolvedValueOnce(page(1, [account]))
+    const { wrapper } = setup()
+    await flushPromises()
+    await selectGroup(wrapper, 'Group A')
+    await flushPromises()
+    await wrapper.get('button[aria-expanded]').trigger('click')
+    expect(wrapper.text()).toContain('Success band 4/5 · Latency band 0')
+    expect(wrapper.text()).toContain('Success 0% · First output score —')
   })
 
   it('keeps the member list when the entire group has no samples', async () => {
@@ -453,7 +502,7 @@ describe('Account Scores', () => {
     expect(api.scores).toHaveBeenCalledTimes(3)
     expect(store.gatewayAdaptiveSchedulingEnabled).toBe(false)
     expect(wrapper.text()).not.toContain('Retained account')
-    expect(wrapper.text()).toContain('Adaptive scheduling is off.')
+    expect(wrapper.text()).toContain('Smart Scheduling is off.')
     await vi.advanceTimersByTimeAsync(60_000)
     expect(api.scores).toHaveBeenCalledTimes(3)
   })
@@ -475,7 +524,7 @@ describe('Account Scores', () => {
     older.resolve({ gateway_adaptive_scheduling_enabled: true })
     await olderConfirmation
     expect(store.gatewayAdaptiveSchedulingEnabled).toBe(false)
-    expect(first.text()).toContain('Adaptive scheduling is off.')
+    expect(first.text()).toContain('Smart Scheduling is off.')
     first.unmount()
 
     const second = setup(pinia).wrapper
@@ -500,7 +549,7 @@ describe('Account Scores', () => {
     store.setGatewayAdaptiveSchedulingEnabled(false)
     await flushPromises()
     expect(groupSignal.aborted).toBe(true)
-    expect(wrapper.text()).toContain('Adaptive scheduling is off.')
+    expect(wrapper.text()).toContain('Smart Scheduling is off.')
     await button(wrapper, 'Refresh').trigger('click')
     await flushPromises()
     expect(api.groups).toHaveBeenCalledTimes(3)

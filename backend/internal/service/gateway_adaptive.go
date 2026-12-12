@@ -97,9 +97,15 @@ func WithGatewayAdaptiveUpstreamSession(ctx context.Context, headers http.Header
 	return ctx
 }
 
-// WithGatewayAdaptiveProbeGroup supplies the authenticated scheduling group.
+// WithGatewayAdaptiveProbeGroup scopes probes and observations to the dispatch group.
 func WithGatewayAdaptiveProbeGroup(ctx context.Context, groupID *int64) context.Context {
 	if _, enabled := gatewayAdaptiveRoute(ctx); enabled && groupID != nil {
+		if previous, ok := ctx.Value(adaptiveProbeGroupKey{}).(int64); ok && previous == *groupID {
+			return ctx
+		}
+		if ctx.Value(adaptiveChannelModelKey{}) != nil {
+			ctx = context.WithValue(ctx, adaptiveChannelModelKey{}, "")
+		}
 		return context.WithValue(ctx, adaptiveProbeGroupKey{}, *groupID)
 	}
 	return ctx
@@ -679,7 +685,7 @@ type adaptiveProbeOptions[T any] struct {
 	immediate    bool
 	streamChoice *adaptiveStreamChoice
 	streamModel  string
-	streamRank   func([]T, map[int64]adaptiveSampleKey) bool
+	streamRank   func([]T, map[int64]adaptiveSampleKey, map[int64]adaptiveScore) bool
 }
 
 // rankAdaptivePool expects a baseline order and an equivalence relation for
@@ -731,7 +737,7 @@ func rankAdaptivePoolWithProbe[T any](ctx context.Context, pool []T, account fun
 		}
 	}
 	if probe.streamChoice != nil && ctx.Value(adaptiveStreamPermissionKey{}) != nil {
-		probe.streamRank = func(ordered []T, oldKeys map[int64]adaptiveSampleKey) bool {
+		probe.streamRank = func(ordered []T, oldKeys map[int64]adaptiveSampleKey, scores map[int64]adaptiveScore) bool {
 			var reserve func(adaptiveStreamKey) bool
 			if reserveStream != nil {
 				reserve = func(key adaptiveStreamKey) bool {
@@ -739,7 +745,13 @@ func rankAdaptivePoolWithProbe[T any](ctx context.Context, pool []T, account fun
 					return ok && reserveStream(oldKey, key)
 				}
 			}
-			*probe.streamChoice = chooseAdaptiveStreamAccount(ctx, ordered, account, peers, probe.canProbe, probe.streamModel, now, reserve)
+			// V2 evidence must not bypass V1 backoff. Only the dedicated
+			// retest path below can promote an unhealthy peer for recovery.
+			healthyPeer := func(primary, candidate *Account) bool {
+				score, ok := scores[candidate.ID]
+				return ok && score.health.allowsAlternative() && peers(primary, candidate)
+			}
+			*probe.streamChoice = chooseAdaptiveStreamAccount(ctx, ordered, account, healthyPeer, probe.canProbe, probe.streamModel, now, reserve)
 			return probe.streamChoice.accountID != 0
 		}
 	}
@@ -834,7 +846,7 @@ func rankAdaptiveWithTelemetry[T any](telemetry *adaptiveTelemetry, route adapti
 			}
 		}
 	}
-	if probe.streamRank != nil && probe.streamRank(pool, keys) {
+	if probe.streamRank != nil && probe.streamRank(pool, keys, scores) {
 		return true, 0
 	}
 	baseline := account(pool[0])
@@ -928,7 +940,7 @@ func adaptiveAccount(account *Account) *Account { return account }
 
 func adaptiveMappedModel(ctx context.Context, model string) func(*Account) string {
 	route, _ := gatewayAdaptiveRoute(ctx)
-	if mapped, ok := ctx.Value(adaptiveChannelModelKey{}).(string); ok {
+	if mapped, _ := ctx.Value(adaptiveChannelModelKey{}).(string); mapped != "" {
 		model = mapped
 	}
 	return func(account *Account) string {

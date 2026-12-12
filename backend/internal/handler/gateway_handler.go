@@ -1281,6 +1281,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						}
 						// 兜底重试按"直接请求兜底分组"处理：清除强制平台与原分组的 composite 路由/池上下文，允许按兜底分组调度
 						ctx := service.WithoutCompositeRouteContext(context.WithValue(c.Request.Context(), ctxkey.ForcePlatform, ""))
+						ctx = service.WithGatewayAdaptiveProbeGroup(ctx, fallbackAPIKey.GroupID)
 						c.Request = c.Request.WithContext(ctx)
 						currentAPIKey = fallbackAPIKey
 						if sessionKey != "" {
@@ -2518,8 +2519,9 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	isPoolRequest := service.GenericCompositePoolActive(c.Request.Context())
 	var excludedAccountIDs map[int64]struct{}
 	var account *service.Account
+	var forwardCtx context.Context
 	for {
-		account, err = h.gatewayService.SelectAccountForModelWithExclusions(c.Request.Context(), apiKey.GroupID, sessionHash, parsedReq.Model, excludedAccountIDs)
+		account, forwardCtx, err = h.gatewayService.SelectAccountForModelWithContext(c.Request.Context(), apiKey.GroupID, sessionHash, parsedReq.Model, excludedAccountIDs)
 		if err != nil {
 			if limited := refusalSelectionError(c, err); limited != nil {
 				h.errorResponse(c, http.StatusForbidden, "permission_error", limited.Error())
@@ -2557,7 +2559,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 	setOpsSelectedAccount(c, account.ID, account.Platform)
 
 	// 转发请求（不记录使用量）
-	if err := h.gatewayService.ForwardCountTokens(c.Request.Context(), c, account, parsedReq); err != nil {
+	if err := h.gatewayService.ForwardCountTokens(forwardCtx, c, account, parsedReq); err != nil {
 		reqLog.Error("gateway.count_tokens_forward_failed", zap.Int64("account_id", account.ID), zap.Error(err))
 		// 错误响应已在 ForwardCountTokens 中处理
 		// 上游未服务该会话，立即释放选号时注册的会话槽（客户端可能已断开，用独立 ctx）

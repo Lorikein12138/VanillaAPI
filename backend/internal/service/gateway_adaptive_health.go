@@ -223,8 +223,12 @@ func (s adaptiveScore) canRetest(now time.Time) bool {
 	return s.probe
 }
 
+func (h adaptiveHealth) allowsAlternative() bool {
+	return h.Fault == adaptiveHealthy && !h.Verify
+}
+
 func adaptiveHealthPrefers(current, candidate *Account, a, b adaptiveScore, sameModel bool) bool {
-	if b.health.Fault != adaptiveHealthy || b.health.Verify {
+	if !b.health.allowsAlternative() {
 		return false
 	}
 	switch a.health.Fault {

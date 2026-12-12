@@ -8,16 +8,21 @@
       </template>
     </div>
     <div v-else class="min-w-0 space-y-4">
-      <div class="w-full sm:max-w-xs">
-        <label ref="groupSearchLabel" for="account-scores-group-search" class="sr-only">{{ t('admin.groups.searchGroups') }}</label>
-        <SearchInput
-          v-model="groupSearch"
-          :placeholder="t('admin.groups.searchGroups')"
-          :disabled="groupsLoading && !missingGroup"
-          input-id="account-scores-group-search"
-        />
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="w-full sm:max-w-xs">
+          <label ref="groupSearchLabel" for="account-scores-group-search" class="sr-only">{{ t('admin.groups.searchGroups') }}</label>
+          <SearchInput
+            v-model="groupSearch"
+            :placeholder="t('admin.groups.searchGroups')"
+            :disabled="groupsLoading && !missingGroup"
+            input-id="account-scores-group-search"
+          />
+        </div>
+        <span v-if="!groupsLoading && !groupsError" class="text-sm tabular-nums text-gray-500 dark:text-gray-400">
+          {{ t('admin.accountScores.matches', { count: filteredGroups.length }) }}
+        </span>
       </div>
-      <div class="card">
+      <div class="card overflow-hidden">
         <div v-if="missingGroup || groupsError" class="space-y-2 px-4 py-3 text-sm text-red-600 dark:text-red-400">
           <p v-if="missingGroup" role="status">{{ label('missingGroup') }}</p>
           <p v-if="groupsError" role="status">{{ label('groupLoadFailed') }}</p>
@@ -41,6 +46,7 @@
                 class="border-b border-gray-200 bg-gray-50 px-4 py-2 text-xs font-medium text-gray-600 dark:border-dark-700 dark:bg-dark-900 dark:text-gray-300"
               >
                 {{ t(`keys.providers.${groupProvider(group)}`) }}
+                <span class="ml-2 tabular-nums text-gray-500 dark:text-gray-400">{{ providerCounts.get(groupProvider(group)) }}</span>
               </h2>
               <div class="score-group-row grid">
                 <div class="col-span-2 min-w-0 sm:col-span-3 md:col-span-1">
@@ -107,46 +113,61 @@
             </button>
           </div>
         </div>
-        <div v-if="snapshot?.items.length" class="flex items-center text-xs text-gray-500 dark:text-gray-400 md:hidden">
-          <span>{{ label('overallScore') }}</span>
-          <HelpTooltip :content="label('overallHint')" trigger="click" width-class="w-48" />
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ label('summary') }}</p>
+        <p v-if="snapshot && !snapshot.items.length" class="p-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ label('noMembers') }}</p>
+        <div v-if="snapshot?.items.length" class="divide-y divide-gray-200 dark:divide-dark-700">
+          <div class="member-grid bg-gray-50 text-xs text-gray-600 dark:bg-dark-900 dark:text-gray-300">
+            <span class="hidden md:block">{{ label('member') }}</span>
+            <span class="col-span-2 flex items-center gap-1 md:col-span-1">
+              {{ label('overallScore') }}
+              <HelpTooltip :content="label('overallHint')" trigger="click" width-class="w-64" />
+            </span>
+            <span class="hidden md:block">{{ label('schedulability') }}</span>
+          </div>
+          <div v-for="row in snapshot.items" :key="row.id" :data-test="'row-' + row.id">
+            <div class="member-grid text-sm">
+              <button
+                type="button"
+                data-test="name"
+                class="col-span-2 flex min-h-11 min-w-0 items-center gap-2 rounded-lg text-left hover:text-primary-600 focus-visible:text-primary-600 focus-visible:underline focus-visible:underline-offset-4 focus-visible:outline-none dark:focus-visible:text-primary-400 md:col-span-1"
+                :aria-label="t('admin.accountScores.expand', { name: row.name })"
+                :aria-expanded="expandedId === row.id"
+                :aria-controls="expandedId === row.id ? 'evidence-' + row.id : undefined"
+                @click="expandedId = expandedId === row.id ? null : row.id"
+              >
+                <Icon name="chevronDown" size="sm" class="shrink-0 transition-transform" :class="{ '-rotate-90': expandedId !== row.id }" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">
+                  <span class="block font-medium">{{ row.name }}</span>
+                  <span class="text-xs text-gray-500 dark:text-gray-400">#{{ row.id }} · {{ row.platform }} · {{ row.type }}</span>
+                </span>
+              </button>
+              <div data-test="overall" class="flex min-w-0 items-center gap-3 tabular-nums">
+                <span v-if="snapshot.overall_scope === 'unavailable'" class="text-xs text-gray-500 dark:text-gray-400">{{ label('unavailable') }}</span>
+                <template v-else>
+                  <strong class="w-10 shrink-0 text-center text-xl">{{ row.overall_score ?? '—' }}</strong>
+                  <div class="text-xs leading-5 text-gray-500 dark:text-gray-400">
+                    <span v-if="row.overall_since && row.overall_failures != null" class="block">
+                      {{ t('admin.accountScores.outcomes', { success: row.overall_sample_count - row.overall_failures, failed: row.overall_failures, since: dateFormatter.format(new Date(row.overall_since)) }) }}
+                    </span>
+                    {{ t(row.overall_score === null && row.overall_sample_count > 0
+                      ? 'admin.accountScores.overallInsufficient'
+                      : 'admin.accountScores.overallSamples', { count: row.overall_sample_count }) }}
+                  </div>
+                </template>
+              </div>
+              <span data-test="status" :class="['badge justify-self-end text-xs md:justify-self-start', row.schedulable_now ? 'badge-success' : 'badge-warning']">
+                {{ schedulingStatus(row) }}
+              </span>
+            </div>
+            <AccountScoreEvidence
+              v-if="expandedId === row.id"
+              :id="'evidence-' + row.id"
+              :member="row"
+              :ready="snapshot.v2_ready"
+              :formatter="dateFormatter"
+            />
+          </div>
         </div>
-        <DataTable
-          v-if="snapshot || scoresLoading"
-          class="md:card"
-          :columns="columns"
-          :data="snapshot?.items ?? []"
-          :loading="scoresLoading && !snapshot"
-          :expandable-actions="false"
-        >
-          <template #empty>
-            <p class="p-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ label('noMembers') }}</p>
-          </template>
-          <template #cell-name="{ row }">
-            <div class="min-w-0 whitespace-normal font-medium text-gray-900 [overflow-wrap:anywhere] dark:text-white">{{ row.name }}</div>
-            <span class="text-xs text-gray-500 dark:text-gray-400">#{{ row.id }} / {{ row.platform }} / {{ row.type }}</span>
-          </template>
-          <template #header-overall>
-            <span>{{ label('overallScore') }}</span>
-            <HelpTooltip :content="label('overallHint')" width-class="w-80" />
-          </template>
-          <template #cell-overall="{ row }">
-            <span class="text-lg font-semibold tabular-nums text-gray-950 dark:text-white">{{ row.overall_score ?? '—' }}</span>
-            <span v-if="row.overall_since && row.overall_failures != null" class="block text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accountScores.outcomes', { success: row.overall_sample_count - row.overall_failures, failed: row.overall_failures, since: dateFormatter.format(new Date(row.overall_since)) }) }}
-            </span>
-            <span class="block text-xs text-gray-500 dark:text-gray-400">
-              {{ t(row.overall_score === null && row.overall_sample_count > 0
-                ? 'admin.accountScores.overallInsufficient'
-                : 'admin.accountScores.overallSamples', { count: row.overall_sample_count }) }}
-            </span>
-          </template>
-          <template #cell-status="{ row }">
-            <span :class="['badge text-xs', row.schedulable_now ? 'badge-success' : 'badge-warning']">
-              {{ schedulingStatus(row) }}
-            </span>
-          </template>
-        </DataTable>
         <p v-if="snapshot && snapshot.total > memberTotal" class="mb-2 text-sm text-gray-500 dark:text-gray-400">
           {{ t('admin.accountScores.memberPageLimit', { accessible: memberTotal, total: snapshot.total }) }}
         </p>
@@ -170,12 +191,11 @@ import { adminAPI } from '@/api'
 import type { AdaptiveAccountScoresPage, AdaptiveScoreMember, AdaptiveScoreOption } from '@/api/admin/groups'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import DataTable from '@/components/common/DataTable.vue'
+import AccountScoreEvidence from './AccountScoreEvidence.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
-import type { Column } from '@/components/common/types'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
@@ -203,6 +223,14 @@ const filteredGroups = computed(() => {
         name.toLowerCase().includes(query) || description.toLowerCase().includes(query))
     : groupOptions.value
 })
+const providerCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const group of filteredGroups.value) {
+    const key = groupProvider(group)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
+})
 const groupsLoading = ref(false)
 const groupsError = ref(false)
 const missingGroup = ref(false)
@@ -216,11 +244,7 @@ const scoresLoading = ref(false)
 const scoresError = ref(false)
 let scoresRequest: AbortController | null = null
 
-const columns = computed<Column[]>(() => [
-  { key: 'name', label: label('member') },
-  { key: 'overall', label: label('overallScore'), class: 'text-right' },
-  { key: 'status', label: label('schedulability') },
-])
+const expandedId = ref<number | null>(null)
 
 const autoRefresh = useAutoRefresh({
   storageKey: 'admin-account-scores-refresh',
@@ -332,6 +356,7 @@ async function restoreFocusAfterClose() {
 }
 
 function clearScores() {
+  expandedId.value = null
   scoresRequest?.abort()
   scoresRequest = null
   scoresLoading.value = false
@@ -353,14 +378,26 @@ async function loadScores() {
   const request = new AbortController()
   scoresRequest = request
   scoresLoading.value = true
-  const page = memberPage.value
+  let page = memberPage.value
   const isCurrent = () => scoresRequest === request && enabled.value && selectedGroup.value?.id === groupId
     && memberPage.value === page
   try {
-    const result = await adminAPI.groups.getAdaptiveAccountScores(groupId, page, memberPageSize, request.signal)
-    if (!isCurrent()) return
-    snapshot.value = result
-    memberTotal.value = result.max_queryable_total
+    while (true) {
+      const result = await adminAPI.groups.getAdaptiveAccountScores(groupId, page, memberPageSize, request.signal)
+      if (!isCurrent()) return
+      memberTotal.value = result.max_queryable_total
+      const last = Math.max(1, Math.ceil(memberTotal.value / memberPageSize))
+      if (page > last) {
+        page = last
+        memberPage.value = last
+        snapshot.value = null
+        expandedId.value = null
+        if (memberTotal.value > 0) continue
+      }
+      if (!result.items.some(member => member.id === expandedId.value)) expandedId.value = null
+      snapshot.value = result
+      break
+    }
     scoresError.value = false
     restartCountdown(15)
   } catch (error) {
@@ -436,6 +473,17 @@ function schedulingStatus(row: AdaptiveScoreMember) {
 </script>
 
 <style scoped>
+.member-grid {
+  @apply grid items-center gap-x-3 gap-y-1 px-2 py-3 md:px-4;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+@media (min-width: 768px) {
+  .member-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(8rem, auto);
+  }
+}
+
 .score-group-row {
   @apply grid-cols-2 items-center gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-3;
 }
