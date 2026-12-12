@@ -281,7 +281,10 @@ func TestGatewayAdaptiveStreamHealthSelection(t *testing.T) {
 						telemetry.streamHealth.counters[streamBindingMiss].Load(), telemetry.streamHealth.counters[streamBindingUnknown].Load(),
 						telemetry.streamHealth.counters[streamNoAlternate].Load(), telemetry.streamHealth.counters[streamDemoted].Load())
 					if scenario == "retest" {
-						lease := ctx.Value(adaptiveIngressKey{}).(*adaptiveIngress).recovery.Load()
+						ingress, ok := ctx.Value(adaptiveIngressKey{}).(*adaptiveIngress)
+						require.True(t, ok)
+						require.NotNil(t, ingress)
+						lease := ingress.recovery.Load()
 						require.NotNil(t, lease)
 						require.Zero(t, lease.streamKey)
 						require.Equal(t, b.ID, lease.key.accountID)
