@@ -93,46 +93,36 @@ export interface PublicDetectionGroup {
   latest_review?: DetectionReview
 }
 
-export interface DetectionConfirmationScope {
-  account_name: string
-  groups: { id: number; name: string }[]
-  scope_version: string
-  suspend_minutes: number
-}
-
 export interface AdminDetectionGroup extends PublicDetectionGroup {
   group_id: number
   trigger_state: 'idle' | 'running' | 'busy' | 'no_send'
-  sample_id?: string
   latest?: { checked_at?: string; pelican_status: DetectionSample['pelican_status'] }
-  confirmation?: DetectionConfirmationScope
   vision_failure?: DetectionVisionFailure
-}
-
-export interface DetectionConfirmation {
-  until: string
-  sync_pending: boolean
 }
 
 const adminPath = '/admin/channel-detection'
 const publicPath = '/channel-detection'
 
 export const channelDetectionAPI = {
-  async config() {
-    return (await apiClient.get<DetectionConfig>(adminPath, session())).data
+  async config(signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.get<DetectionConfig>(adminPath, { signal: bound })).data)
   },
-  async save(config: DetectionConfigInput) {
-    await apiClient.put(adminPath, config, session())
+  async save(config: DetectionConfigInput, signal?: AbortSignal) {
+    await withSessionSignal(session().signal, signal, bound =>
+      apiClient.put(adminPath, config, { signal: bound }))
   },
   async testVision(input: DetectionVisionTestInput, signal: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>
       (await apiClient.post<DetectionVisionTestResult>(adminPath + '/vision/test', input, { signal: bound })).data)
   },
-  async groups() {
-    return (await apiClient.get<DetectionGroupOption[]>(adminPath + '/groups', session())).data
+  async groups(signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.get<DetectionGroupOption[]>(adminPath + '/groups', { signal: bound })).data)
   },
-  async models(groupID: number) {
-    return (await apiClient.get<string[]>(`${adminPath}/groups/${groupID}/models`, session())).data
+  async models(groupID: number, signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.get<string[]>(`${adminPath}/groups/${groupID}/models`, { signal: bound })).data)
   },
   async publicEnabled() {
     return (await apiClient.get<{ enabled: boolean }>(publicPath + '/status', session())).data.enabled
@@ -145,14 +135,8 @@ export const channelDetectionAPI = {
     return withSessionSignal(session().signal, signal, async bound =>
       (await apiClient.get<AdminDetectionGroup[]>(adminPath + '/results', { signal: bound })).data)
   },
-  async trigger(groupID: number) {
-    return (await apiClient.post<{ sample_id: string }>(`${adminPath}/groups/${groupID}/trigger`, undefined, session())).data
-  },
-  async confirm(groupID: number, sampleID: string, scopeVersion: string) {
-    return (await apiClient.post<DetectionConfirmation>(
-      `${adminPath}/groups/${groupID}/samples/${sampleID}/confirm`,
-      { scope_version: scopeVersion },
-      session(),
-    )).data
+  async trigger(groupID: number, signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.post<{ sample_id: string }>(`${adminPath}/groups/${groupID}/trigger`, undefined, { signal: bound })).data)
   },
 }

@@ -56,8 +56,8 @@ it.each(['switch', 'storage', 'rotate', 'marked rotation'])('binds detection POS
   if (mode === 'marked rotation') setAuthToken('first')
   const generation = storedLoginGeneration()
   const { sent, release } = delayed401()
-  const pending = Promise.allSettled([channelDetectionAPI.trigger(3), channelDetectionAPI.confirm(3, 'sample', 'scope')])
-  await vi.waitFor(() => expect(sent).toHaveLength(2))
+  const pending = Promise.allSettled([channelDetectionAPI.trigger(3, new AbortController().signal)])
+  await vi.waitFor(() => expect(sent).toHaveLength(1))
   if (rotating) {
     vi.spyOn(axios, 'post').mockResolvedValueOnce({ data: { code: 0, data: {
       access_token: 'second', refresh_token: 'rotated', expires_in: 3600, token_type: 'Bearer',
@@ -71,11 +71,11 @@ it.each(['switch', 'storage', 'rotate', 'marked rotation'])('binds detection POS
   if (rotating) {
     expect(storedLoginGeneration()).toBe(generation)
     expect(results.every(result => result.status === 'fulfilled')).toBe(true)
-    expect(sent).toHaveLength(4)
-    expect(sent.slice(2).map(config => config.headers.Authorization)).toEqual(['Bearer second', 'Bearer second'])
+    expect(sent).toHaveLength(2)
+    expect(sent[1].headers.Authorization).toBe('Bearer second')
   } else {
     expect(results.every(result => result.status === 'rejected' && axios.isCancel(result.reason))).toBe(true)
-    expect(sent).toHaveLength(2)
+    expect(sent).toHaveLength(1)
   }
 })
 
@@ -112,9 +112,8 @@ it.each(['legacy', 'marked'])('rejects late menu and detection requests after an
   const pending = Promise.allSettled([
     getSettings(source.sessionSignal()),
     channelDetectionAPI.trigger(3),
-    channelDetectionAPI.confirm(3, 'sample', 'scope'),
   ])
-  await vi.waitFor(() => expect(sent).toHaveLength(3))
+  await vi.waitFor(() => expect(sent).toHaveLength(2))
   // Separate Pinia state, same browser storage and real login/logout API.
   const peer = useAuthStore(createPinia())
   await peer.logout()
@@ -126,8 +125,8 @@ it.each(['legacy', 'marked'])('rejects late menu and detection requests after an
   release()
   const outcomes = await pending
   expect(outcomes.every(result => result.status === 'rejected' && axios.isCancel(result.reason))).toBe(true)
-  expect(sent).toHaveLength(3)
+  expect(sent).toHaveLength(2)
   await getSettings(source.sessionSignal())
-  expect(sent[3].headers.Authorization).toBe('Bearer second')
+  expect(sent[2].headers.Authorization).toBe('Bearer second')
   await peer.logout()
 })
