@@ -10,6 +10,7 @@ import (
 	"image/draw"
 	"image/png"
 	"strings"
+	"time"
 )
 
 const detectionVisionChallengePrompt = "Read the eight colored squares in the image from left to right. Each is red, blue, green, or yellow. Reply with the eight lowercase color names separated by commas, with no other words."
@@ -66,12 +67,25 @@ func (s *ChannelDetection) TestVision(ctx context.Context, input ChannelDetectio
 		result.Failure = detectionVisionRaster
 		return result, nil
 	}
+	if s.vision.customBudget == nil {
+		return ChannelDetectionVisionTestResult{Failure: detectionVisionAccount}, nil
+	}
+	wait, stop := context.WithTimeout(ctx, 5*time.Second)
+	release, err := s.vision.customBudget.Acquire(wait, detectionVisionLease, *config.VisionConcurrency, time.Now())
+	stop()
+	if err != nil || release == nil {
+		return ChannelDetectionVisionTestResult{Failure: detectionVisionBusy}, nil
+	}
+	defer release()
 	answer, failure := s.vision.runCustom(ctx, target, groups, pngBytes, detectionVisionChallengePrompt, func(ctx context.Context) bool {
 		currentFeature, current, _, err := s.state(ctx, false)
 		return err == nil && currentFeature == feature && current.Revision == config.Revision
 	})
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		failure = detectionVisionTimeout
+	}
+	if failure == detectionVisionTransient {
+		failure = detectionVisionRequest
 	}
 	if failure != "" {
 		result.Failure = failure

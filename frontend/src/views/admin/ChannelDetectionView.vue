@@ -119,6 +119,11 @@
               {{ t(reviewerKeyHint) }}
             </p>
           </div>
+          <div>
+            <label for="detection-vision-concurrency" class="input-label">{{ t('channelDetection.visionConcurrency') }}</label>
+            <input id="detection-vision-concurrency" v-model.number="config.vision_concurrency" class="input" type="number" min="1" max="4" step="1" required :disabled="saving" aria-describedby="detection-vision-concurrency-hint" />
+            <p id="detection-vision-concurrency-hint" class="mt-1 text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.visionConcurrencyHint') }}</p>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <button
@@ -348,6 +353,7 @@ function triggerBlockReason(
   const savedModel = savedGroups.value.find(group => group.group_id === row.id)?.model
   if (!savedModel || row.selection?.model !== savedModel) return 'channelDetection.triggerRequiresSave'
   if (result?.latest_review?.status === 'pending') return 'channelDetection.reviewResult.pending'
+  if (result?.latest_review?.status === 'reviewing') return 'channelDetection.reviewResult.reviewing'
   if (result?.trigger_state === 'running' || result?.latest_review?.status === 'running') return 'channelDetection.running'
   if (result?.trigger_state === 'busy' || busyGroups.has(row.id)) return 'channelDetection.busy'
   if (saving.value || (resultsLoading.value && (!result || awaitingResults.has(row.id)))) return 'common.loading'
@@ -404,7 +410,7 @@ async function load() {
   try {
     const data = await channelDetectionAPI.config(page.signal)
     if (!isActivePage(page)) return
-    config.value = data
+    config.value = { ...data, vision_concurrency: data.vision_concurrency ?? 1 }
     savedGroups.value = data.groups.map(group => ({ ...group }))
     populateReviewerDraft()
     // Keep a usable pausing control even if the group directory is unavailable.
@@ -467,7 +473,8 @@ function scheduleResults() {
   if (document.hidden || !pageRequest) return
   const active = busyGroups.size > 0 || awaitingResults.size > 0 || [...results.value.values()].some(result =>
     result.trigger_state === 'running' || result.trigger_state === 'busy' ||
-    result.latest_review?.status === 'running' || result.latest_review?.status === 'pending',
+    result.latest_review?.status === 'running' || result.latest_review?.status === 'pending' ||
+    result.latest_review?.status === 'reviewing',
   )
   resultsTimer = window.setTimeout(() => void loadResults(), active ? 4_000 : 60_000)
 }

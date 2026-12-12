@@ -19,25 +19,25 @@ func TestChannelDetectionVisionRedisGlobalBudget(t *testing.T) {
 	firstWorker, secondWorker := NewChannelDetectionVisionBudget(client), NewChannelDetectionVisionBudget(client)
 	const lease = 20 * time.Second
 	var releases []func()
-	for range detectionVisionConcurrent {
-		release, err := firstWorker.Acquire(t.Context(), lease)
+	for range 4 {
+		release, err := firstWorker.Acquire(t.Context(), lease, 4, time.Time{})
 		require.NoError(t, err)
 		releases = append(releases, release)
 	}
-	_, err := secondWorker.Acquire(t.Context(), lease)
+	_, err := secondWorker.Acquire(t.Context(), lease, 4, time.Time{})
 	require.ErrorIs(t, err, service.ErrDetectionVisionBusy)
 	for _, release := range releases {
 		release()
 	}
-	for range detectionVisionPerMinute - detectionVisionConcurrent {
-		release, err := secondWorker.Acquire(t.Context(), lease)
+	for range detectionVisionPerMinute - 4 {
+		release, err := secondWorker.Acquire(t.Context(), lease, 4, time.Time{})
 		require.NoError(t, err)
 		release()
 	}
-	_, err = firstWorker.Acquire(t.Context(), lease)
+	_, err = firstWorker.Acquire(t.Context(), lease, 4, time.Time{})
 	require.ErrorIs(t, err, service.ErrDetectionVisionBusy)
 	server.SetTime(now.Add(time.Minute + time.Millisecond))
-	release, err := firstWorker.Acquire(t.Context(), lease)
+	release, err := firstWorker.Acquire(t.Context(), lease, 4, time.Time{})
 	require.NoError(t, err)
 	release()
 }

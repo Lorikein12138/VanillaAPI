@@ -34,6 +34,7 @@ enableAutoUnmount(afterEach)
 const config = {
   enabled: true,
   interval_minutes: 60,
+  vision_concurrency: 2,
   suspend_minutes: 45,
   auto_confirm_missing_svg: false,
   daily_anchor_time: '',
@@ -75,6 +76,22 @@ async function selectProtocol(wrapper: Awaited<ReturnType<typeof openView>>, lab
   expect(option).toBeDefined()
   await option!.trigger('click')
 }
+
+it('defaults legacy concurrency to one and saves an integer from one through four with the form', async () => {
+  mocks.config.mockResolvedValueOnce({ ...config, vision_concurrency: undefined })
+  const wrapper = await openView()
+  const field = wrapper.get<HTMLInputElement>('#detection-vision-concurrency')
+  expect(field.element.value).toBe('1')
+  for (const invalid of ['', '0', '2.5', '5']) {
+    await field.setValue(invalid)
+    expect(field.element.checkValidity()).toBe(false)
+  }
+  await field.setValue('4')
+  expect(field.element.checkValidity()).toBe(true)
+  expect(mocks.save).not.toHaveBeenCalled()
+  await wrapper.get('form').trigger('submit')
+  expect(mocks.save.mock.lastCall?.[0]).toEqual({ ...config, vision_concurrency: 4 })
+})
 
 it('tests the current Gemini draft and submits a write-only key', async () => {
   const shortURL = 'https://vision.example.com/'
@@ -345,6 +362,20 @@ it('issues two idle groups independently and prevents duplicate starts during ov
   expect(runButton(wrapper, 7).element.disabled).toBe(true)
   expect(runStatus(wrapper, 7).text()).toContain('channelDetection.running')
   expect(runButton(wrapper, 8).element.disabled).toBe(false)
+})
+
+it('keeps a review locked and polls until the reviewer finishes', async () => {
+  setupDetectionRows()
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  mocks.adminResults.mockResolvedValueOnce([
+    { ...idle(7), latest_review: { status: 'reviewing', checked_at: '2026-11-27T02:00:00Z' } },
+  ]).mockResolvedValue([idle(7)])
+  const wrapper = await openView()
+  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.reviewResult.reviewing')
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  await vi.advanceTimersByTimeAsync(4_000)
+  expect(runButton(wrapper, 7).element.disabled).toBe(false)
 })
 
 it('polls running, busy and pending reviews while visible and shows private failures in their own row', async () => {

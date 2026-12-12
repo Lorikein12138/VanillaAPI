@@ -156,7 +156,9 @@ func detectionVisionEndpoint(cfg *config.Config, selection ChannelDetectionVisio
 	if selection.Protocol == "" {
 		selection.Protocol = detectionVisionOpenAI
 	}
-	target.protocol, target.model, target.concurrency = selection.Protocol, selection.Model, 1
+	// Redis gates actual concurrency. The pool must accommodate every
+	// permitted setting without queuing again inside the request deadline.
+	target.protocol, target.model, target.concurrency = selection.Protocol, selection.Model, ChannelDetectionMaxVisionConcurrency
 	if len(selection.BaseURL) > 2048 || strings.ContainsAny(selection.BaseURL, "?#\\") {
 		return selection, target, errDetectionVisionURL
 	}
@@ -248,27 +250,16 @@ func detectionVisionEndpoint(cfg *config.Config, selection ChannelDetectionVisio
 
 // ChannelDetectionVisionBudget reserves capacity shared by self-tests and scheduled reviews.
 type ChannelDetectionVisionBudget interface {
-	Acquire(ctx context.Context, leaseDuration time.Duration) (release func(), err error)
+	Acquire(ctx context.Context, leaseDuration time.Duration, concurrency int, queuedAt time.Time) (release func(), err error)
 }
 
 // ErrDetectionVisionBusy indicates that the shared send or concurrency budget is exhausted.
 var ErrDetectionVisionBusy = errors.New("visual review budget exhausted")
 
 func (r channelDetectionVisionReviewer) runCustom(ctx context.Context, target detectionVisionTarget, groups []ChannelDetectionSelection, image []byte, prompt string, current func(context.Context) bool) (string, channelDetectionVisionFailure) {
-	if r.customBudget == nil || r.upstream == nil {
+	if r.upstream == nil {
 		return "", detectionVisionAccount
 	}
-	release, err := r.customBudget.Acquire(ctx, detectionVisionTimeoutLimit+5*time.Second)
-	if err != nil || release == nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", detectionVisionTimeout
-		}
-		if errors.Is(err, ErrDetectionVisionBusy) {
-			return "", detectionVisionBusy
-		}
-		return "", detectionVisionAccount
-	}
-	defer release()
 	if err := r.checkIsolation(ctx, target, nil, groups); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", detectionVisionTimeout
@@ -285,6 +276,8 @@ func (r channelDetectionVisionReviewer) runCustom(ctx context.Context, target de
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return "", detectionVisionTimeout
+	case errors.Is(err, errDetectionVisionTransient):
+		return "", detectionVisionTransient
 	case errors.Is(err, errDetectionVisionResponse):
 		return "", detectionVisionResponse
 	case err != nil:

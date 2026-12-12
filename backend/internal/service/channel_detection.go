@@ -24,6 +24,7 @@ const (
 	SettingKeyChannelDetectionConfig      = "channel_detection_config"
 	SettingKeyChannelDetectionLatest      = "channel_detection_latest"
 	channelDetectionMaxGroups             = 16
+	ChannelDetectionMaxVisionConcurrency  = 4
 	channelDetectionMinInterval           = 15
 	channelDetectionMaxInterval           = 1440
 	channelDetectionRoundTimeout          = 130 * time.Second
@@ -54,6 +55,7 @@ type ChannelDetectionConfig struct {
 	DailyAnchorTime       *string                       `json:"daily_anchor_time"`
 	Groups                []ChannelDetectionSelection   `json:"groups"`
 	VisionReviewer        *ChannelDetectionVisionConfig `json:"vision_reviewer"`
+	VisionConcurrency     *int                          `json:"vision_concurrency"`
 	VisionAPIKey          string                        `json:"-"`
 }
 
@@ -73,7 +75,7 @@ type ChannelDetectionSample struct {
 	Review              *ChannelDetectionReview       `json:"review,omitempty"`
 	VisionFailure       channelDetectionVisionFailure `json:"vision_failure,omitempty"`
 	completedMissingSVG bool
-	visionRevision      string
+	VisionJob           *detectionVisionJob `json:"vision_job,omitempty"`
 }
 
 type ChannelDetectionPublicGroup struct {
@@ -207,6 +209,7 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 		AutoConfirmMissingSVG: new(false),
 		DailyAnchorTime:       new(""),
 		VisionReviewer:        new(ChannelDetectionVisionConfig),
+		VisionConcurrency:     new(1),
 	})
 	if !config.validPolicy() || (config.Enabled && (config.IntervalMinutes < channelDetectionMinInterval || config.IntervalMinutes > channelDetectionMaxInterval)) {
 		return config, errDetectionConfig
@@ -215,6 +218,9 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 }
 
 func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) {
+	if c.VisionConcurrency == nil {
+		c.VisionConcurrency = previous.VisionConcurrency
+	}
 	if c.SuspendMinutes == nil {
 		c.SuspendMinutes = previous.SuspendMinutes
 	}
@@ -230,6 +236,9 @@ func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) 
 }
 
 func (c ChannelDetectionConfig) validPolicy() bool {
+	if c.VisionConcurrency == nil || *c.VisionConcurrency < 1 || *c.VisionConcurrency > ChannelDetectionMaxVisionConcurrency {
+		return false
+	}
 	if *c.SuspendMinutes < 1 || *c.SuspendMinutes > ChannelDetectionMaxSuspendMinutes {
 		return false
 	}
@@ -360,7 +369,7 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 	input.VisionAPIKey = ""
 	input.VisionReviewer = &viewer
 	visionChanged := *current.VisionReviewer != viewer || current.VisionKeyCiphertext != keyCiphertext
-	if !scheduleChanged && !policyChanged && !visionChanged && !groupsChanged {
+	if !scheduleChanged && !policyChanged && !visionChanged && !groupsChanged && *current.VisionConcurrency == *input.VisionConcurrency {
 		return nil
 	}
 	next := channelDetectionConfigRecord{
@@ -401,6 +410,9 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 			latest = snapshot
 		}
 		guard := latest.guard(current)
+		if visionChanged || groupsChanged || !next.Enabled {
+			latest.interruptVisionJobs()
+		}
 		if scheduleChanged {
 			latest.cancelRuns()
 		}
@@ -437,6 +449,7 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 }
 
 func (s *channelDetectionSnapshot) cancelRuns() {
+	s.interruptVisionJobs()
 	for id, run := range s.RunningByGroup {
 		switch {
 		case run.PreviousAttemptedAt != nil:
@@ -681,7 +694,15 @@ func (s *ChannelDetection) tick(ctx context.Context) {
 		if checkCtx.Err() != nil {
 			return
 		}
-		if active.Groups[selection.GroupID] != "" || !detectionGroupDue(config, latest, selection.GroupID, active.Now, active.FeatureSince) {
+		if active.Groups[selection.GroupID] != "" {
+			continue
+		}
+		if sample := latest.Samples[selection.GroupID]; sample != nil && sample.VisionJob != nil {
+			s.runs.Add(1)
+			go func() { defer s.runs.Done(); s.processVisionJob(ctx, selection, sample.VisionJob.ID) }()
+			continue
+		}
+		if !detectionGroupDue(config, latest, selection.GroupID, active.Now, active.FeatureSince) {
 			continue
 		}
 		_, _ = s.admit(checkCtx, selection, latest.guard(config), "automatic")
@@ -737,6 +758,9 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 		return "", err
 	}
 	started, err := s.updateRunSnapshot(ctx, run, expected, false, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
+		if sample := latest.Samples[id]; sample != nil && sample.VisionJob != nil {
+			return false
+		}
 		now := active.Now.UTC()
 		if !slices.Contains(config.Groups, selection) ||
 			(source == "automatic" && !detectionGroupDue(config, *latest, id, now, active.FeatureSince)) {
@@ -796,8 +820,11 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 	handedOff = true
 	go func() {
 		defer s.runs.Done()
-		s.run(worker, gateway, run, expected, selection)
+		queued := s.run(worker, gateway, run, expected, selection)
 		if err := s.release(worker, id, owner); err == nil && worker.Err() == nil {
+			if queued {
+				s.processVisionJob(worker, selection, run.SampleID)
+			}
 			select {
 			case wake <- struct{}{}:
 			default:
@@ -814,7 +841,7 @@ func (s *ChannelDetection) release(ctx context.Context, groupID int64, owner str
 	return s.coordinator.Release(releaseCtx, groupID, owner)
 }
 
-func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run channelDetectionRun, expected ChannelDetectionSnapshotGuard, selection ChannelDetectionSelection) {
+func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run channelDetectionRun, expected ChannelDetectionSnapshotGuard, selection ChannelDetectionSelection) (queued bool) {
 	id, owner := run.GroupID, run.Owner
 	roundCtx, cancel := context.WithTimeout(ctx, channelDetectionRoundTimeout)
 	defer cancel()
@@ -855,9 +882,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		return false, nil
 	}}
 	sample := s.runSample(roundCtx, gateway, selection, current, budget)
-	if sample.Pelican == "generated" {
-		s.reviewSample(roundCtx, run, expected, sample, current)
-	}
+	obvious := sample.Pelican == "generated" && classifyDetectionStructure(sample.SVG) == detectionQualityObvious
 
 	// A question timeout can be published. Shutdown and superseded rounds
 	// cannot write, even if an upstream ignores cancellation.
@@ -874,7 +899,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		proof.SuspensionRevision = run.SuspensionRevision
 	}
 	noSend := !entered && sample.Pelican != "generated"
-	_, err := s.updateRunSnapshot(writeCtx, run, expected, true, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
+	published, err := s.updateRunSnapshot(writeCtx, run, expected, true, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
 		if !latest.matchesRun(run) {
 			return false
 		}
@@ -893,9 +918,8 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		}
 		if sample.Pelican != "generated" {
 			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewDetectionFailed}
-		} else if sample.Review.Source == detectionReviewVision && sample.visionRevision != config.VisionRevision {
-			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewFailed}
-			latest.Samples[id].VisionFailure = detectionVisionInterrupted
+		} else {
+			queued = latest.Samples[id].prepareReview(config, run.SampleID, obvious)
 		}
 		if latest.Proofs == nil {
 			latest.Proofs = make(map[int64]ChannelDetectionProof)
@@ -906,6 +930,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("channel_detection.publish_failed", "group_id", id, "error", err)
 	}
+	return published && queued
 }
 
 func (latest channelDetectionSnapshot) guard(config channelDetectionConfigRecord) ChannelDetectionSnapshotGuard {
