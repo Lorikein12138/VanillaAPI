@@ -4,7 +4,7 @@
     <p v-if="loading" role="status" class="text-sm text-gray-500 dark:text-dark-400">{{ t('common.loading') }}</p>
     <div v-else-if="!config" class="card space-y-3 p-5">
       <p role="alert">{{ t(loadError) }}</p>
-      <button type="button" class="btn btn-secondary" @click="load">{{ t('channelDetection.retry') }}</button>
+      <button v-if="loadError !== 'channelDetection.sessionChanged'" type="button" class="btn btn-secondary" @click="load">{{ t('channelDetection.retry') }}</button>
     </div>
     <form v-else class="max-w-5xl space-y-5" @submit.prevent="save">
       <section class="card space-y-4 p-5" aria-labelledby="detection-schedule">
@@ -152,6 +152,10 @@
           <button type="button" class="btn btn-secondary" @click="loadGroups">{{ t('channelDetection.retry') }}</button>
         </div>
         <p v-else-if="!rows.length" class="px-4 pb-4 text-sm text-gray-600 dark:text-dark-300 sm:px-5">{{ t('channelDetection.emptyDirectory') }}</p>
+        <div v-if="resultsError" class="flex flex-wrap items-center gap-2 px-4 pb-4 sm:px-5">
+          <p role="alert" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.resultsLoadError') }}</p>
+          <button type="button" class="btn btn-secondary" @click="loadResults()">{{ t('channelDetection.retry') }}</button>
+        </div>
         <ul v-if="rows.length" class="divide-y divide-gray-200 border-t border-gray-200 dark:divide-dark-700 dark:border-dark-700">
           <li v-for="group in rows" :key="group.id" class="space-y-3 px-4 py-4 sm:px-5">
             <div class="flex items-start justify-between gap-3">
@@ -170,24 +174,45 @@
                 @update:model-value="setGroup(group.id, $event)"
               />
             </div>
-            <div v-if="group.selection" class="max-w-md">
-              <label :for="'detection-model-' + group.id" class="input-label">{{ t('channelDetection.model') }}</label>
-              <Select
-                :id="'detection-model-' + group.id"
-                :aria-label="t('channelDetection.modelForGroup', { group: group.name })"
-                :model-value="group.selection.model || null"
-                :options="modelOptions(group.selection)"
-                :placeholder="t('channelDetection.selectModel')"
-                :disabled="saving || !group.selectable || modelLoading.has(group.id) || !models[group.id]?.length"
-                searchable
-                @update:model-value="setModel(group.selection, $event)"
-              />
-              <p v-if="modelLoading.has(group.id)" role="status" class="mt-2 text-sm text-gray-500 dark:text-dark-400">{{ t('common.loading') }}</p>
-              <div v-else-if="modelErrors.has(group.id) && group.selectable" class="mt-2 flex flex-wrap items-center gap-2">
+            <div v-if="group.selection" class="space-y-2">
+              <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-end sm:gap-3">
+                <div class="w-full min-w-0 max-w-md">
+                  <label :for="'detection-model-' + group.id" class="input-label">{{ t('channelDetection.model') }}</label>
+                  <Select
+                    :id="'detection-model-' + group.id"
+                    :aria-label="t('channelDetection.modelForGroup', { group: group.name })"
+                    :model-value="group.selection.model || null"
+                    :options="modelOptions(group.selection)"
+                    :placeholder="t('channelDetection.selectModel')"
+                    :disabled="saving || !group.selectable || modelLoading.has(group.id) || !models[group.id]?.length"
+                    searchable
+                    @update:model-value="setModel(group.selection, $event)"
+                  />
+                </div>
+                <button
+                  :id="'detection-trigger-' + group.id"
+                  type="button"
+                  class="btn btn-secondary btn-sm min-h-10 shrink-0 gap-1.5 sm:min-h-0"
+                  :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
+                  :aria-describedby="'detection-trigger-status-' + group.id"
+                  :disabled="Boolean(group.triggerBlock)"
+                  @click="trigger(group.id)"
+                >
+                  <Icon name="play" size="sm" aria-hidden="true" />
+                  {{ t('channelDetection.trigger') }}
+                </button>
+              </div>
+              <p v-if="modelLoading.has(group.id)" role="status" class="text-sm text-gray-500 dark:text-dark-400">{{ t('common.loading') }}</p>
+              <div v-else-if="modelErrors.has(group.id) && group.selectable" class="flex flex-wrap items-center gap-2">
                 <p role="alert" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.modelLoadError') }}</p>
                 <button type="button" class="btn btn-secondary" @click="loadModels(group.id)">{{ t('channelDetection.retry') }}</button>
               </div>
-              <p v-else-if="group.selectable && models[group.id]?.length === 0" class="mt-2 text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.noModels') }}</p>
+              <p v-else-if="group.selectable && models[group.id]?.length === 0" class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.noModels') }}</p>
+              <div :id="'detection-trigger-status-' + group.id" role="status" class="space-y-1 text-sm text-gray-600 empty:hidden dark:text-dark-300">
+                <p v-if="group.triggerBlock">{{ t(group.triggerBlock) }}</p>
+                <p v-if="triggerErrors[group.id]" class="text-red-600 dark:text-red-400">{{ t(triggerErrors[group.id]) }}</p>
+                <p v-if="group.resultMessage">{{ group.resultMessage }}</p>
+              </div>
             </div>
           </li>
         </ul>
@@ -208,8 +233,10 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
+import Icon from '@/components/icons/Icon.vue'
 import {
   channelDetectionAPI,
+  type AdminDetectionGroup,
   type DetectionConfig,
   type DetectionConfigInput,
   type DetectionGroupOption,
@@ -218,10 +245,13 @@ import {
   type DetectionVisionReviewerInput,
   type DetectionVisionTestFailure,
 } from '@/api/channelDetection'
+import { bindSessionSignal, staleSessionSignal } from '@/api/sessionSignal'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
+import { useAuthStore } from '@/stores/auth'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const detectionStore = useChannelDetectionStore()
+const authStore = useAuthStore()
 const config = ref<DetectionConfig>()
 const defaultProtocol: DetectionVisionProtocol = 'openai'
 const reviewer = reactive<Omit<DetectionVisionReviewerInput, 'api_key'>>({ base_url: '', protocol: defaultProtocol, model: '' })
@@ -265,7 +295,18 @@ const directoryLoading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
 const saveError = ref('')
-const rows = computed(() => {
+const savedGroups = ref<DetectionSelection[]>([])
+const results = ref(new Map<number, AdminDetectionGroup>())
+const resultsLoading = ref(false)
+const resultsError = ref(false)
+const startingGroups = reactive(new Set<number>())
+const awaitingResults = reactive(new Set<number>())
+const triggerErrors = reactive<Record<number, string>>({})
+const busyGroups = reactive(new Set<number>())
+let resultsRequest: AbortController | undefined
+let resultsTimer: number | undefined
+let pageRequest: AbortController | undefined
+const groupRows = computed(() => {
   const selected = new Map(config.value?.groups.map(group => [group.group_id, group]))
   const known = new Set(groups.value.map(group => group.id))
   const result = groups.value.map(group => ({
@@ -291,6 +332,46 @@ const rows = computed(() => {
   return result
 })
 
+const rows = computed(() => groupRows.value.map(row => {
+  const result = results.value.get(row.id)
+  const triggerBlock = triggerBlockReason(row, result)
+  const resultMessage = result && result.model === row.selection?.model && !resultsError.value ? describeResult(result) : ''
+  return { ...row, triggerBlock, resultMessage }
+}))
+
+function triggerBlockReason(
+  row: (typeof groupRows.value)[number],
+  result: AdminDetectionGroup | undefined,
+) {
+  if (startingGroups.has(row.id)) return 'channelDetection.triggering'
+  if (!row.selectable) return 'channelDetection.triggerUnavailable'
+  const savedModel = savedGroups.value.find(group => group.group_id === row.id)?.model
+  if (!savedModel || row.selection?.model !== savedModel) return 'channelDetection.triggerRequiresSave'
+  if (result?.latest_review?.status === 'pending') return 'channelDetection.reviewResult.pending'
+  if (result?.trigger_state === 'running' || result?.latest_review?.status === 'running') return 'channelDetection.running'
+  if (result?.trigger_state === 'busy' || busyGroups.has(row.id)) return 'channelDetection.busy'
+  if (saving.value || (resultsLoading.value && (!result || awaitingResults.has(row.id)))) return 'common.loading'
+  if (resultsError.value || result?.model !== savedModel || (models[row.id] && !models[row.id].includes(savedModel))) {
+    return 'channelDetection.triggerUnavailable'
+  }
+  return ''
+}
+
+function describeResult(result: AdminDetectionGroup) {
+  const review = result.latest_review
+  if (review?.status === 'review_failed') {
+    return t(result.vision_failure ? 'channelDetection.visionFailure.' + result.vision_failure : 'channelDetection.reviewResult.review_failed')
+  }
+  if (result.latest?.pelican_status !== 'untested' && result.trigger_state !== 'no_send') {
+    return review?.status === 'detection_failed' ? t('channelDetection.reviewResult.detection_failed') : ''
+  }
+  const status = t('channelDetection.noSend')
+  const checkedAt = result.latest?.checked_at
+  if (!checkedAt) return status
+  const time = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(checkedAt))
+  return t('channelDetection.latestResult', { status, time })
+}
+
 function modelOptions(selection: DetectionSelection) {
   const available = models[selection.group_id] ?? []
   const options = available.map(model => ({ value: model, label: model, disabled: false }))
@@ -302,30 +383,38 @@ function modelOptions(selection: DetectionSelection) {
 }
 
 async function loadModels(id: number) {
-  if (modelLoading.has(id)) return
+  const page = activePage()
+  if (!page || modelLoading.has(id)) return
   modelLoading.add(id)
   modelErrors.delete(id)
   try {
-    models[id] = await channelDetectionAPI.models(id)
+    const data = await channelDetectionAPI.models(id, page.signal)
+    if (isActivePage(page)) models[id] = data
   } catch {
-    modelErrors.add(id)
+    if (isActivePage(page)) modelErrors.add(id)
   } finally {
-    modelLoading.delete(id)
+    if (isActivePage(page)) modelLoading.delete(id)
   }
 }
 
 async function load() {
+  const page = activePage()
+  if (!page) return
   loading.value = true
   try {
-    config.value = await channelDetectionAPI.config()
+    const data = await channelDetectionAPI.config(page.signal)
+    if (!isActivePage(page)) return
+    config.value = data
+    savedGroups.value = data.groups.map(group => ({ ...group }))
     populateReviewerDraft()
     // Keep a usable pausing control even if the group directory is unavailable.
     void loadGroups()
   } catch (error) {
-    const { status } = error as { status?: number }
+    if (!isActivePage(page)) return
+    const status = (error as { status?: number } | null)?.status
     loadError.value = status === 404 ? 'channelDetection.featureOff' : 'channelDetection.loadError'
   } finally {
-    loading.value = false
+    if (isActivePage(page)) loading.value = false
   }
 }
 
@@ -353,19 +442,98 @@ async function clearReviewer() {
 }
 
 async function loadGroups() {
+  const page = activePage()
+  if (!page || directoryLoading.value) return
   directoryLoading.value = true
   directoryError.value = false
   try {
-    groups.value = await channelDetectionAPI.groups()
-    for (const row of rows.value) {
+    const data = await channelDetectionAPI.groups(page.signal)
+    if (!isActivePage(page)) return
+    groups.value = data
+    for (const row of groupRows.value) {
       if (row.selection && row.selectable) void loadModels(row.id)
     }
   } catch {
+    if (!isActivePage(page)) return
     groups.value = []
     directoryError.value = true
   } finally {
-    directoryLoading.value = false
+    if (isActivePage(page)) directoryLoading.value = false
   }
+}
+
+function scheduleResults() {
+  window.clearTimeout(resultsTimer)
+  if (document.hidden || !pageRequest) return
+  const active = busyGroups.size > 0 || awaitingResults.size > 0 || [...results.value.values()].some(result =>
+    result.trigger_state === 'running' || result.trigger_state === 'busy' ||
+    result.latest_review?.status === 'running' || result.latest_review?.status === 'pending',
+  )
+  resultsTimer = window.setTimeout(() => void loadResults(), active ? 4_000 : 60_000)
+}
+
+async function loadResults(replace = false) {
+  const page = activePage()
+  if (!page || (resultsRequest && !replace)) return
+  resultsRequest?.abort()
+  window.clearTimeout(resultsTimer)
+  const request = new AbortController()
+  resultsRequest = request
+  resultsLoading.value = true
+  try {
+    const data = await channelDetectionAPI.adminResults(request.signal)
+    if (request.signal.aborted || !isActivePage(page)) return
+    results.value = new Map(data.map(result => [result.group_id, result]))
+    busyGroups.clear()
+    awaitingResults.clear()
+    resultsError.value = false
+  } catch (error) {
+    if (request.signal.aborted || !isActivePage(page)) return
+    const status = (error as { status?: number } | null)?.status
+    resultsError.value = status !== 404
+    if (status === 404) {
+      results.value.clear()
+      busyGroups.clear()
+      awaitingResults.clear()
+    }
+  } finally {
+    if (resultsRequest === request) {
+      resultsRequest = undefined
+      resultsLoading.value = false
+      scheduleResults()
+    }
+  }
+}
+
+async function trigger(id: number) {
+  const page = activePage()
+  const row = rows.value.find(group => group.id === id)
+  if (!page || !row?.selection || row.triggerBlock) return
+  startingGroups.add(id)
+  delete triggerErrors[id]
+  try {
+    await channelDetectionAPI.trigger(id, page.signal)
+  } catch (error) {
+    if (!isActivePage(page)) return
+    const reason = (error as { reason?: string } | null)?.reason
+    if (reason === 'CHANNEL_DETECTION_BUSY') {
+      busyGroups.add(id)
+      triggerErrors[id] = 'channelDetection.busyRetry'
+    } else {
+      triggerErrors[id] = 'channelDetection.triggerError'
+    }
+  } finally {
+    if (isActivePage(page)) {
+      awaitingResults.add(id)
+      startingGroups.delete(id)
+      void loadResults(true)
+    }
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) window.clearTimeout(resultsTimer)
+  else void loadResults()
 }
 
 function setGroup(id: number, enabled: boolean) {
@@ -440,7 +608,8 @@ function buildReviewerInput(): DetectionVisionReviewerInput | undefined {
 }
 
 async function testReviewer() {
-  if (!config.value || saving.value || testingReviewer.value) return
+  const page = activePage()
+  if (!page || !config.value || saving.value || testingReviewer.value) return
   resetReviewerFeedback()
   const input = buildReviewerInput()
   if (!input) return
@@ -450,7 +619,7 @@ async function testReviewer() {
   testingReviewer.value = true
   try {
     const { passed, failure } = await channelDetectionAPI.testVision({ vision_reviewer: input, groups }, request.signal)
-    if (request.signal.aborted) return
+    if (request.signal.aborted || !isActivePage(page)) return
     reviewerTestPassed.value = passed
     if (!passed) {
       reviewerError.value = failure && reviewerTestFailures.has(failure)
@@ -458,7 +627,7 @@ async function testReviewer() {
         : 'channelDetection.reviewerTestError'
     }
   } catch (error) {
-    if (request.signal.aborted) return
+    if (request.signal.aborted || !isActivePage(page)) return
     const reason = (error as { reason?: string } | null)?.reason
     reviewerError.value = reviewerErrors.get(reason ?? '') ?? 'channelDetection.reviewerTestError'
   } finally {
@@ -469,9 +638,10 @@ async function testReviewer() {
   }
 }
 
-async function refreshSavedReviewer(settings: DetectionConfig) {
+async function refreshSavedReviewer(settings: DetectionConfig, page: AbortController) {
   try {
-    const { vision_reviewer } = await channelDetectionAPI.config()
+    const { vision_reviewer } = await channelDetectionAPI.config(page.signal)
+    if (!isActivePage(page)) return
     settings.vision_reviewer = vision_reviewer
     populateReviewerDraft()
   } catch {
@@ -480,7 +650,8 @@ async function refreshSavedReviewer(settings: DetectionConfig) {
 }
 
 async function save() {
-  if (!config.value || saving.value) return
+  const page = activePage()
+  if (!page || !config.value || saving.value) return
   const current = config.value
   saved.value = false
   saveError.value = ''
@@ -490,7 +661,7 @@ async function save() {
     return
   }
   const { vision_reviewer: previous, ...otherSettings } = config.value
-  const settings: DetectionConfigInput = otherSettings
+  const settings: DetectionConfigInput = { ...otherSettings, groups: otherSettings.groups.map(group => ({ ...group })) }
   let reviewerInput: DetectionVisionReviewerInput | undefined
   const reviewerChanged = hasReviewerDraft.value
     && (reviewerCleared.value || reviewerKey.value || reviewer.base_url !== previous?.base_url
@@ -505,7 +676,11 @@ async function save() {
   saving.value = true
   let reviewerErrorField: string | undefined
   try {
-    await channelDetectionAPI.save(settings)
+    await channelDetectionAPI.save(settings, page.signal)
+    if (!isActivePage(page)) return
+    savedGroups.value = settings.groups
+    results.value.clear()
+    void loadResults(true)
     reviewerKey.value = ''
     if (reviewerInput) {
       current.vision_reviewer = { ...reviewer, has_api_key: true }
@@ -516,8 +691,9 @@ async function save() {
     saved.value = true
     if (!current.enabled) detectionStore.setPublicEnabled(false)
     void detectionStore.refresh(true)
-    if (settings.vision_reviewer) await refreshSavedReviewer(current)
+    if (settings.vision_reviewer) await refreshSavedReviewer(current, page)
   } catch (error) {
+    if (!isActivePage(page)) return
     const reason = (error as { reason?: string } | null)?.reason
     const reviewerIssue = reviewerErrors.get(reason ?? '')
     if (reviewerIssue) {
@@ -527,14 +703,87 @@ async function save() {
       saveError.value = saveErrors.get(reason ?? '') ?? 'channelDetection.saveError'
     }
   } finally {
-    saving.value = false
+    if (isActivePage(page)) saving.value = false
   }
   if (reviewerErrorField) {
     await nextTick()
-    focusReviewerField(reviewerErrorField)
+    if (isActivePage(page)) focusReviewerField(reviewerErrorField)
   }
 }
 
-onMounted(load)
-onBeforeUnmount(resetReviewerFeedback)
+function stopPage() {
+  pageRequest?.abort()
+  pageRequest = undefined
+  resultsRequest?.abort()
+  resultsRequest = undefined
+  window.clearTimeout(resultsTimer)
+  resetReviewerFeedback()
+}
+
+function startPage() {
+  pageRequest = new AbortController()
+  bindSessionSignal(pageRequest.signal)
+  void load()
+  void loadResults()
+}
+
+function activePage() {
+  if (pageRequest && staleSessionSignal(pageRequest.signal)) {
+    clearPage()
+    loadError.value = 'channelDetection.sessionChanged'
+  }
+  return pageRequest
+}
+
+function isActivePage(page: AbortController) {
+  return page === pageRequest && activePage() === page
+}
+
+function clearPage() {
+  stopPage()
+  config.value = undefined
+  loading.value = false
+  reviewerCleared.value = false
+  reviewerKey.value = ''
+  populateReviewerDraft()
+  saved.value = false
+  saveError.value = ''
+  saving.value = false
+  savedGroups.value = []
+  groups.value = []
+  directoryLoading.value = false
+  directoryError.value = false
+  for (const key of Object.keys(models)) delete models[Number(key)]
+  modelLoading.clear()
+  modelErrors.clear()
+  results.value.clear()
+  resultsLoading.value = false
+  resultsError.value = false
+  startingGroups.clear()
+  busyGroups.clear()
+  awaitingResults.clear()
+  for (const key of Object.keys(triggerErrors)) delete triggerErrors[Number(key)]
+}
+
+function handleStorageChange() {
+  activePage()
+}
+
+onMounted(() => {
+  startPage()
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('storage', handleStorageChange)
+})
+
+onBeforeUnmount(() => {
+  stopPage()
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('storage', handleStorageChange)
+})
+
+watch(() => authStore.sessionIdentity, () => {
+  clearPage()
+  if (authStore.isAuthenticated && authStore.isAdmin) startPage()
+  else loadError.value = 'channelDetection.sessionChanged'
+})
 </script>

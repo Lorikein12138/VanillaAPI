@@ -1,13 +1,18 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import { advanceStoredLogin } from '@/api/sessionSignal'
 import ChannelDetectionView from '../ChannelDetectionView.vue'
 
 const mocks = vi.hoisted(() => ({
+  adminResults: vi.fn(),
   config: vi.fn(),
   groups: vi.fn(),
   models: vi.fn(),
   save: vi.fn(),
   testVision: vi.fn(),
+  trigger: vi.fn(),
 }))
 
 vi.mock('@/api/channelDetection', () => ({ channelDetectionAPI: mocks }))
@@ -16,7 +21,11 @@ vi.mock('@/stores/channelDetection', () => ({
 }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
-  useI18n: () => ({ t: (key: string, values?: { protocol?: string }) => values?.protocol ? key + ' ' + values.protocol : key }),
+  useI18n: () => ({
+    t: (key: string, values?: { protocol?: string; group?: string; time?: string; status?: string }) =>
+      [key, values?.protocol, values?.group, values?.time, values?.status].filter(Boolean).join(' '),
+    locale: { value: 'en' },
+  }),
 }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
@@ -38,8 +47,20 @@ const gemini = {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
+  setActivePinia(createPinia())
+  const auth = useAuthStore()
+  auth.user = { id: 1, role: 'admin' } as NonNullable<typeof auth.user>
+  auth.token = 'first'
+  mocks.adminResults.mockResolvedValue([])
   mocks.config.mockImplementation(async () => structuredClone(config))
   mocks.groups.mockResolvedValue([])
+})
+
+afterEach(() => {
+  localStorage.clear()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 async function openView() {
@@ -82,7 +103,7 @@ it('tests the current Gemini draft and submits a write-only key', async () => {
 
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(mocks.save).toHaveBeenLastCalledWith({ ...config, vision_reviewer: { ...gemini, base_url: shortURL, api_key: 'test-key' } })
+  expect(mocks.save.mock.lastCall?.[0]).toEqual({ ...config, vision_reviewer: { ...gemini, base_url: shortURL, api_key: 'test-key' } })
   expect(key.element.type).toBe('password')
   expect(key.element.value).toBe('')
   expect(mocks.config).toHaveBeenCalledTimes(2)
@@ -93,7 +114,7 @@ it('tests the current Gemini draft and submits a write-only key', async () => {
   expect(wrapper.text()).toContain('channelDetection.reviewerKeyStored')
 
   await wrapper.get('form').trigger('submit')
-  expect(mocks.save).toHaveBeenLastCalledWith(config)
+  expect(mocks.save.mock.lastCall?.[0]).toEqual(config)
 })
 
 it('retains the stored key for a model edit at the saved URL and protocol', async () => {
@@ -103,7 +124,7 @@ it('retains the stored key for a model edit at the saved URL and protocol', asyn
   const wrapper = await openView()
   await wrapper.get('#detection-review-model').setValue('another-model')
   await wrapper.get('form').trigger('submit')
-  expect(mocks.save).toHaveBeenCalledWith({ ...config, vision_reviewer: { ...gemini, model: 'another-model' } })
+  expect(mocks.save.mock.lastCall?.[0]).toEqual({ ...config, vision_reviewer: { ...gemini, model: 'another-model' } })
 })
 
 it('retains a successful save without the secret when the configuration refresh fails', async () => {
@@ -125,7 +146,7 @@ it('retains a successful save without the secret when the configuration refresh 
   expect(wrapper.text()).toContain('channelDetection.reviewerKeyStored')
   expect(wrapper.text()).not.toContain('refresh failed')
   await wrapper.get('form').trigger('submit')
-  expect(mocks.save).toHaveBeenLastCalledWith(config)
+  expect(mocks.save.mock.lastCall?.[0]).toEqual(config)
 })
 
 it('defers equivalent URL matching to the server without sending a draft or saved key', async () => {
@@ -144,7 +165,7 @@ it('defers equivalent URL matching to the server without sending a draft or save
   }, expect.any(AbortSignal))
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(mocks.save).toHaveBeenLastCalledWith({ ...config, vision_reviewer: { ...gemini, base_url: equivalentURL } })
+  expect(mocks.save.mock.lastCall?.[0]).toEqual({ ...config, vision_reviewer: { ...gemini, base_url: equivalentURL } })
   expect(url.element.value).toBe(gemini.base_url)
 })
 
@@ -164,7 +185,7 @@ it.each(['URL', 'protocol'])('clears the typed key and requires a fresh key for 
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   if (field === 'URL') {
-    expect(mocks.save).toHaveBeenCalledWith({
+    expect(mocks.save.mock.lastCall?.[0]).toEqual({
       ...config,
       vision_reviewer: { ...gemini, base_url: 'https://other.example.com/v1beta' },
     })
@@ -195,14 +216,14 @@ it('inherits the legacy reviewer unless explicitly cleared', async () => {
   expect(wrapper.get<HTMLInputElement>('#detection-review-model').element.value).toBe('')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(mocks.save).toHaveBeenLastCalledWith(config)
+  expect(mocks.save.mock.lastCall?.[0]).toEqual(config)
 
   await wrapper.findAll('button').find(button => button.text() === 'channelDetection.clearReviewer')!.trigger('click')
   await flushPromises()
   expect(document.activeElement).toBe(wrapper.get('#detection-review-url').element)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(mocks.save).toHaveBeenLastCalledWith({ ...config, vision_reviewer: {} })
+  expect(mocks.save.mock.lastCall?.[0]).toEqual({ ...config, vision_reviewer: {} })
   expect(wrapper.text()).not.toContain('channelDetection.reviewerLegacy')
 })
 
@@ -233,4 +254,254 @@ it('discards a result after the reviewer draft changes during the request', asyn
   finish({ passed: true })
   await flushPromises()
   expect(wrapper.text()).not.toContain('channelDetection.reviewerTestPassed')
+})
+
+const groups = [7, 8, 9].map(id => ({
+  id, name: 'Group ' + id, active: true, has_models: true, mode_restricted: false, claude_code_only: false,
+}))
+const idle = (id: number, model = 'detector') => ({
+  group_id: id, name: 'Group ' + id, model, trigger_state: 'idle',
+})
+
+function setupDetectionRows() {
+  mocks.config.mockImplementation(async () => ({
+    ...config, groups: [7, 8].map(group_id => ({ group_id, model: 'detector' })),
+  }))
+  mocks.groups.mockResolvedValue(groups)
+  mocks.models.mockResolvedValue(['detector', 'new-model'])
+  mocks.adminResults.mockResolvedValue([idle(7), idle(8)])
+}
+
+type Wrapper = Awaited<ReturnType<typeof openView>>
+const runButton = (wrapper: Wrapper, id: number) => wrapper.get<HTMLButtonElement>('#detection-trigger-' + id)
+const runStatus = (wrapper: Wrapper, id: number) => wrapper.get('#detection-trigger-status-' + id)
+const chooseModel = async (wrapper: Wrapper, id: number, name: string) => {
+  await wrapper.get('#detection-model-' + id).trigger('click')
+  const option = wrapper.findAll('[role="option"]').find(candidate => candidate.text() === name)
+  expect(option).toBeDefined()
+  await option!.trigger('click')
+}
+
+it('requires a saved group and model and keeps drafts through result refreshes', async () => {
+  setupDetectionRows()
+  const wrapper = await openView()
+  expect(runButton(wrapper, 7).element.disabled).toBe(false)
+  expect(runButton(wrapper, 7).attributes('aria-label')).toContain('Group 7')
+  expect(runButton(wrapper, 7).attributes('type')).toBe('button')
+
+  await chooseModel(wrapper, 7, 'new-model')
+  await wrapper.get('[aria-labelledby="detection-group-9"]').trigger('click')
+  await flushPromises()
+  await chooseModel(wrapper, 9, 'detector')
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runButton(wrapper, 9).element.disabled).toBe(true)
+  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.triggerRequiresSave')
+  expect(runStatus(wrapper, 9).text()).toContain('channelDetection.triggerRequiresSave')
+  await runButton(wrapper, 7).trigger('click')
+  expect(mocks.trigger).not.toHaveBeenCalled()
+
+  await runButton(wrapper, 8).trigger('click')
+  await flushPromises()
+  expect(mocks.trigger).toHaveBeenCalledWith(8, expect.any(AbortSignal))
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(wrapper.get('#detection-model-7').text()).toContain('new-model')
+  expect(wrapper.get('#detection-model-9').text()).toContain('detector')
+
+  mocks.adminResults.mockResolvedValue([idle(7, 'new-model'), idle(8), idle(9)])
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(mocks.save.mock.lastCall?.[0]).toMatchObject({
+    groups: [{ group_id: 7, model: 'new-model' }, { group_id: 8, model: 'detector' }, { group_id: 9, model: 'detector' }],
+  })
+  expect(runButton(wrapper, 7).element.disabled).toBe(false)
+  expect(runButton(wrapper, 9).element.disabled).toBe(false)
+})
+
+it('issues two idle groups independently and prevents duplicate starts during overlapping refreshes', async () => {
+  setupDetectionRows()
+  const triggers = new Map<number, () => void>()
+  mocks.trigger.mockImplementation((id: number) => new Promise<void>(resolve => triggers.set(id, resolve)))
+  const wrapper = await openView()
+  await runButton(wrapper, 7).trigger('click')
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runButton(wrapper, 8).element.disabled).toBe(false)
+  await runButton(wrapper, 7).trigger('click')
+  await runButton(wrapper, 8).trigger('click')
+  expect(mocks.trigger.mock.calls.map(([id]) => id)).toEqual([7, 8])
+
+  const refreshes: ((data: unknown[]) => void)[] = []
+  mocks.adminResults.mockImplementation(() => new Promise(resolve => refreshes.push(resolve)))
+  triggers.get(7)?.()
+  await flushPromises()
+  triggers.get(8)?.()
+  await flushPromises()
+  refreshes[0]([idle(7), idle(8)])
+  await flushPromises()
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runButton(wrapper, 8).element.disabled).toBe(true)
+
+  refreshes[1]([{ ...idle(7), trigger_state: 'running' }, idle(8)])
+  await flushPromises()
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.running')
+  expect(runButton(wrapper, 8).element.disabled).toBe(false)
+})
+
+it('polls running, busy and pending reviews while visible and shows private failures in their own row', async () => {
+  setupDetectionRows()
+  vi.useFakeTimers()
+  const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const checked_at = '2026-11-27T02:00:00Z'
+  mocks.adminResults.mockResolvedValueOnce([
+    { ...idle(7), trigger_state: 'running' },
+    { ...idle(8), trigger_state: 'busy' },
+  ]).mockResolvedValueOnce([
+    { ...idle(7), latest_review: { checked_at, status: 'pending' } },
+    idle(8),
+  ]).mockResolvedValue([
+    { ...idle(7), latest_review: { checked_at, status: 'review_failed' }, vision_failure: 'timeout' },
+    { ...idle(8), trigger_state: 'no_send', latest: { checked_at, pelican_status: 'untested' } },
+  ])
+  const wrapper = await openView()
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runButton(wrapper, 8).element.disabled).toBe(true)
+  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.busy')
+
+  await vi.advanceTimersByTimeAsync(4_000)
+  expect(runButton(wrapper, 8).element.disabled).toBe(false)
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.reviewResult.pending')
+  visibility.mockReturnValue(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.advanceTimersByTimeAsync(8_000)
+  expect(mocks.adminResults).toHaveBeenCalledTimes(2)
+  visibility.mockReturnValue(false)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(mocks.adminResults).toHaveBeenCalledTimes(3)
+  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.visionFailure.timeout')
+  expect(runStatus(wrapper, 8).text()).not.toContain('channelDetection.visionFailure.timeout')
+  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.noSend')
+  expect(runButton(wrapper, 8).element.disabled).toBe(false)
+  await vi.advanceTimersByTimeAsync(59_999)
+  expect(mocks.adminResults).toHaveBeenCalledTimes(3)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mocks.adminResults).toHaveBeenCalledTimes(4)
+})
+
+it('isolates trigger errors and leaves configuration editable after results fail', async () => {
+  setupDetectionRows()
+  const wrapper = await openView()
+  mocks.trigger.mockRejectedValueOnce({ reason: 'CHANNEL_DETECTION_BUSY', message: 'upstream secret' })
+  mocks.adminResults.mockResolvedValueOnce([{ ...idle(7), trigger_state: 'busy' }, idle(8)])
+  await runButton(wrapper, 7).trigger('click')
+  await flushPromises()
+  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.busyRetry')
+  expect(runStatus(wrapper, 8).text()).not.toContain('channelDetection.busyRetry')
+  expect(runButton(wrapper, 8).element.disabled).toBe(false)
+
+  mocks.trigger.mockRejectedValueOnce({ message: 'upstream secret' })
+  mocks.adminResults.mockRejectedValueOnce({ message: 'results secret' })
+  await runButton(wrapper, 8).trigger('click')
+  await flushPromises()
+  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.triggerError')
+  expect(wrapper.text()).not.toContain('secret')
+  expect(wrapper.text()).toContain('channelDetection.resultsLoadError')
+  expect(runButton(wrapper, 8).element.disabled).toBe(true)
+  expect(wrapper.get<HTMLInputElement>('#detection-interval').element.disabled).toBe(false)
+
+  const retry = wrapper.findAll('button').find(button => button.text() === 'channelDetection.retry')
+  await retry!.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('channelDetection.resultsLoadError')
+  expect(runButton(wrapper, 8).element.disabled).toBe(false)
+})
+
+it('disables an unavailable saved model and a group missing from administration results', async () => {
+  setupDetectionRows()
+  mocks.models.mockImplementation(async id => id === 7 ? ['new-model'] : ['detector'])
+  mocks.adminResults.mockResolvedValue([idle(7)])
+  const wrapper = await openView()
+  for (const id of [7, 8]) {
+    expect(runButton(wrapper, id).element.disabled).toBe(true)
+    expect(runStatus(wrapper, id).text()).toContain('channelDetection.triggerUnavailable')
+  }
+})
+
+it('aborts a pending trigger and clears private rows on identity change', async () => {
+  setupDetectionRows()
+  const wrapper = await openView()
+  let finish!: () => void
+  mocks.trigger.mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
+  await runButton(wrapper, 7).trigger('click')
+  const signal = mocks.trigger.mock.lastCall?.[1] as AbortSignal
+  const auth = useAuthStore()
+  auth.user = { id: 2, role: 'user' } as NonNullable<typeof auth.user>
+  await flushPromises()
+  expect(signal.aborted).toBe(true)
+  expect(wrapper.find('#detection-trigger-7').exists()).toBe(false)
+  finish()
+  await flushPromises()
+  expect(mocks.adminResults).toHaveBeenCalledOnce()
+})
+
+it.each(['trigger', 'save', 'self-test', 'refresh'])('blocks %s after a cross-tab login before storage events arrive', async action => {
+  setupDetectionRows()
+  const auth = useAuthStore()
+  localStorage.setItem('auth_user', JSON.stringify(auth.user))
+  localStorage.setItem('auth_token', 'first')
+  const wrapper = await openView()
+  await wrapper.get('#detection-review-url').setValue('https://review.example.test')
+  await wrapper.get('#detection-review-model').setValue('vision-model')
+  await wrapper.get('#detection-review-key').setValue('old-draft-key')
+  const identity = auth.sessionIdentity
+  advanceStoredLogin()
+  localStorage.setItem('auth_user', JSON.stringify({ id: 2, role: 'admin' }))
+  localStorage.setItem('auth_token', 'second')
+
+  if (action === 'trigger') await runButton(wrapper, 7).trigger('click')
+  if (action === 'save') await wrapper.get('form').trigger('submit')
+  if (action === 'self-test') await wrapper.get('#detection-review-test').trigger('click')
+  if (action === 'refresh') {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    hidden.mockRestore()
+  }
+  await flushPromises()
+
+  expect(auth.sessionIdentity).toBe(identity)
+  expect(wrapper.find('form').exists()).toBe(false)
+  expect(wrapper.get('[role="alert"]').text()).toBe('channelDetection.sessionChanged')
+  expect(mocks.trigger).not.toHaveBeenCalled()
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(mocks.testVision).not.toHaveBeenCalled()
+  expect(mocks.adminResults).toHaveBeenCalledOnce()
+})
+
+it('ignores stored token rotation and aborts results when another tab starts a new login', async () => {
+  setupDetectionRows()
+  const auth = useAuthStore()
+  localStorage.setItem('auth_user', JSON.stringify(auth.user))
+  localStorage.setItem('auth_token', 'first')
+  const wrapper = await openView()
+  let finish!: (results: unknown[]) => void
+  mocks.adminResults.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  await runButton(wrapper, 7).trigger('click')
+  await flushPromises()
+  const signal = mocks.adminResults.mock.lastCall?.[0] as AbortSignal
+
+  localStorage.setItem('auth_token', 'rotated')
+  window.dispatchEvent(new StorageEvent('storage', { key: 'auth_token' }))
+  await flushPromises()
+  expect(signal.aborted).toBe(false)
+  expect(wrapper.find('form').exists()).toBe(true)
+
+  advanceStoredLogin()
+  window.dispatchEvent(new StorageEvent('storage', { key: 'auth_login_generation' }))
+  finish([{ ...idle(7), name: 'Result from old login' }])
+  await flushPromises()
+  expect(signal.aborted).toBe(true)
+  expect(wrapper.find('form').exists()).toBe(false)
+  expect(wrapper.get('[role="alert"]').text()).toBe('channelDetection.sessionChanged')
+  expect(mocks.adminResults).toHaveBeenCalledTimes(2)
 })
