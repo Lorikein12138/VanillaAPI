@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/google/uuid"
@@ -46,12 +47,13 @@ type ChannelDetectionSelection struct {
 }
 
 type ChannelDetectionConfig struct {
-	Enabled               bool                        `json:"enabled"`
-	IntervalMinutes       int                         `json:"interval_minutes"`
-	SuspendMinutes        *int                        `json:"suspend_minutes"`
-	AutoConfirmMissingSVG *bool                       `json:"auto_confirm_missing_svg"`
-	DailyAnchorTime       *string                     `json:"daily_anchor_time"`
-	Groups                []ChannelDetectionSelection `json:"groups"`
+	Enabled               bool                          `json:"enabled"`
+	IntervalMinutes       int                           `json:"interval_minutes"`
+	SuspendMinutes        *int                          `json:"suspend_minutes"`
+	AutoConfirmMissingSVG *bool                         `json:"auto_confirm_missing_svg"`
+	DailyAnchorTime       *string                       `json:"daily_anchor_time"`
+	Groups                []ChannelDetectionSelection   `json:"groups"`
+	VisionReviewer        *ChannelDetectionVisionConfig `json:"vision_reviewer"`
 }
 
 type ChannelDetectionGroup struct {
@@ -64,10 +66,13 @@ type ChannelDetectionGroup struct {
 }
 
 type ChannelDetectionSample struct {
-	CheckedAt           time.Time `json:"checked_at"`
-	Pelican             string    `json:"pelican_status"`
-	SVG                 string    `json:"svg,omitempty"`
+	CheckedAt           time.Time                     `json:"checked_at"`
+	Pelican             string                        `json:"pelican_status"`
+	SVG                 string                        `json:"svg,omitempty"`
+	Review              *ChannelDetectionReview       `json:"review,omitempty"`
+	VisionFailure       channelDetectionVisionFailure `json:"vision_failure,omitempty"`
 	completedMissingSVG bool
+	visionRevision      string
 }
 
 type ChannelDetectionPublicGroup struct {
@@ -76,12 +81,14 @@ type ChannelDetectionPublicGroup struct {
 	Name            string                  `json:"name"`
 	Model           string                  `json:"model,omitempty"`
 	Sample          *ChannelDetectionSample `json:"sample,omitempty"`
+	LatestReview    *ChannelDetectionReview `json:"latest_review,omitempty"`
 }
 
 type channelDetectionConfigRecord struct {
 	ChannelDetectionConfig
 	Revision           string `json:"revision"`
 	SuspensionRevision string `json:"suspension_revision,omitempty"`
+	VisionRevision     string `json:"vision_revision,omitempty"`
 	stored             string
 }
 
@@ -160,6 +167,7 @@ type ChannelDetection struct {
 	groups      channelDetectionGroups
 	directory   channelDetectionGroupDirectory
 	coordinator ChannelDetectionCoordinator
+	vision      channelDetectionVisionReviewer
 	lifecycle   sync.Mutex
 	worker      context.Context
 	gateway     http.Handler
@@ -171,6 +179,12 @@ type ChannelDetection struct {
 
 func NewChannelDetection(settings SettingRepository, groups AdminService, directory GroupRepository, coordinator ChannelDetectionCoordinator) *ChannelDetection {
 	return &ChannelDetection{settings: settings, groups: groups, directory: directory, coordinator: coordinator}
+}
+
+func ProvideChannelDetection(settings SettingRepository, groups AdminService, directory GroupRepository, coordinator ChannelDetectionCoordinator, accounts AccountRepository, upstream HTTPUpstream, slots *ConcurrencyService, rateLimits *RateLimitService, cfg *config.Config) *ChannelDetection {
+	detection := NewChannelDetection(settings, groups, directory, coordinator)
+	detection.vision = channelDetectionVisionReviewer{accounts: accounts, upstream: upstream, slots: slots, rateLimits: rateLimits, cfg: cfg}
+	return detection
 }
 
 func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, error) {
@@ -187,6 +201,7 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 		SuspendMinutes:        new(ChannelDetectionDefaultSuspendMinutes),
 		AutoConfirmMissingSVG: new(false),
 		DailyAnchorTime:       new(""),
+		VisionReviewer:        new(ChannelDetectionVisionConfig),
 	})
 	if !config.validPolicy() || (config.Enabled && (config.IntervalMinutes < channelDetectionMinInterval || config.IntervalMinutes > channelDetectionMaxInterval)) {
 		return config, errDetectionConfig
@@ -203,6 +218,9 @@ func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) 
 	}
 	if c.DailyAnchorTime == nil {
 		c.DailyAnchorTime = previous.DailyAnchorTime
+	}
+	if c.VisionReviewer == nil {
+		c.VisionReviewer = previous.VisionReviewer
 	}
 }
 
@@ -297,6 +315,12 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 		return errDetectionDisabled
 	}
 	input.applyDefaults(current.ChannelDetectionConfig)
+	input.VisionReviewer = &ChannelDetectionVisionConfig{
+		AccountID: input.VisionReviewer.AccountID, Model: strings.TrimSpace(input.VisionReviewer.Model),
+	}
+	if !input.VisionReviewer.valid() {
+		return errDetectionVisionConfig
+	}
 	if input.IntervalMinutes < channelDetectionMinInterval || input.IntervalMinutes > channelDetectionMaxInterval ||
 		!input.validPolicy() ||
 		len(input.Groups) > channelDetectionMaxGroups || (input.Enabled && len(input.Groups) == 0) {
@@ -322,16 +346,27 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 	scheduleChanged := current.Enabled != input.Enabled || current.IntervalMinutes != input.IntervalMinutes ||
 		*current.DailyAnchorTime != *input.DailyAnchorTime
 	policyChanged := *current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG
-	if !scheduleChanged && !policyChanged && slices.Equal(current.Groups, input.Groups) {
+	groupsChanged := !slices.Equal(current.Groups, input.Groups)
+	visionChanged := *current.VisionReviewer != *input.VisionReviewer
+	if input.VisionReviewer.AccountID != 0 && (visionChanged || groupsChanged) {
+		if _, err := s.vision.target(ctx, *input.VisionReviewer, input.Groups); err != nil {
+			return err
+		}
+	}
+	if !scheduleChanged && !policyChanged && !visionChanged && !groupsChanged {
 		return nil
 	}
 	next := channelDetectionConfigRecord{
 		ChannelDetectionConfig: input,
 		Revision:               uuid.NewString(),
 		SuspensionRevision:     current.SuspensionRevision,
+		VisionRevision:         current.VisionRevision,
 	}
 	if policyChanged {
 		next.SuspensionRevision = uuid.NewString()
+	}
+	if visionChanged || groupsChanged {
+		next.VisionRevision = uuid.NewString()
 	}
 	data, err := json.Marshal(next)
 	if err != nil {
@@ -487,11 +522,20 @@ type channelDetectionResultGroup struct {
 	id             int64
 	result         ChannelDetectionPublicGroup
 	rateMultiplier float64
+	visionFailure  channelDetectionVisionFailure
 }
 
 func (s *ChannelDetection) resultGroups(ctx context.Context, feature string, config channelDetectionConfigRecord, latest channelDetectionSnapshot) ([]channelDetectionResultGroup, error) {
 	if feature == "" || !config.Enabled {
 		return nil, errDetectionDisabled
+	}
+	var active ChannelDetectionActiveLeases
+	if len(latest.RunningByGroup) != 0 && s.coordinator != nil {
+		var err error
+		active, err = s.coordinator.ActiveLeases(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	ranked := make([]channelDetectionResultGroup, 0, len(config.Groups))
 	for _, selection := range config.Groups {
@@ -505,12 +549,14 @@ func (s *ChannelDetection) resultGroups(ctx context.Context, feature string, con
 		result := ChannelDetectionPublicGroup{Platform: group.Platform, DisplayCategory: group.DisplayCategory, Name: group.Name, Model: selection.Model}
 		if image := latest.Images[selection.GroupID]; image.Model == selection.Model {
 			if svg := sanitizeDetectionSVG(image.SVG); svg != "" {
-				sample := image.ChannelDetectionSample
-				sample.SVG = svg
-				result.Sample = &sample
+				result.Sample = &ChannelDetectionSample{CheckedAt: image.CheckedAt, Pelican: image.Pelican, SVG: svg}
 			}
 		}
-		ranked = append(ranked, channelDetectionResultGroup{id: group.ID, result: result, rateMultiplier: group.RateMultiplier})
+		review, failure := latest.groupReview(selection.GroupID, result.Sample, active)
+		result.LatestReview = review
+		ranked = append(ranked, channelDetectionResultGroup{
+			id: group.ID, result: result, rateMultiplier: group.RateMultiplier, visionFailure: failure,
+		})
 	}
 	// Group resolution can outlive a switch/config update on another instance.
 	matches, err := s.current(ctx, feature, config.Revision)
@@ -801,6 +847,9 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		return false, nil
 	}}
 	sample := s.runSample(roundCtx, gateway, selection, current, budget)
+	if sample.Pelican == "generated" {
+		s.reviewSample(roundCtx, run, expected, sample, current)
+	}
 
 	// A question timeout can be published. Shutdown and superseded rounds
 	// cannot write, even if an upstream ignores cancellation.
@@ -817,7 +866,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		proof.SuspensionRevision = run.SuspensionRevision
 	}
 	noSend := !entered && sample.Pelican != "generated"
-	_, err := s.updateRunSnapshot(writeCtx, run, expected, true, func(_ channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
+	_, err := s.updateRunSnapshot(writeCtx, run, expected, true, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
 		if !latest.matchesRun(run) {
 			return false
 		}
@@ -831,7 +880,15 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 			latest.NoSend[id] = true
 		}
 		latest.rememberImage(selection, sample)
-		latest.Samples[id] = &ChannelDetectionSample{CheckedAt: sample.CheckedAt, Pelican: sample.Pelican}
+		latest.Samples[id] = &ChannelDetectionSample{
+			CheckedAt: sample.CheckedAt, Pelican: sample.Pelican, Review: sample.Review, VisionFailure: sample.VisionFailure,
+		}
+		if sample.Pelican != "generated" {
+			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewDetectionFailed}
+		} else if sample.Review.Source == detectionReviewVision && sample.visionRevision != config.VisionRevision {
+			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewFailed}
+			latest.Samples[id].VisionFailure = detectionVisionInterrupted
+		}
 		if latest.Proofs == nil {
 			latest.Proofs = make(map[int64]ChannelDetectionProof)
 		}

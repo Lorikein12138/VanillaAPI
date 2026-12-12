@@ -53,6 +53,53 @@
         </div>
       </section>
 
+      <section class="card space-y-4 p-5" aria-labelledby="detection-review">
+        <div class="space-y-1">
+          <h2 id="detection-review" tabindex="-1" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.visionReviewer') }}</h2>
+          <p id="detection-review-hint" class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.visionReviewerHint') }}</p>
+        </div>
+        <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
+          <div>
+            <label for="detection-review-account" class="input-label">{{ t('channelDetection.reviewerAccount') }}</label>
+            <Select
+              id="detection-review-account"
+              :aria-label="t('channelDetection.reviewerAccount')"
+              aria-describedby="detection-review-hint"
+              :model-value="reviewer.account_id || null"
+              :options="reviewerOptions"
+              :placeholder="t('channelDetection.selectReviewer')"
+              :disabled="saving || reviewerAccountsLoading || reviewerAccountsError"
+              searchable
+              @update:model-value="setReviewerAccount"
+            />
+          </div>
+          <div>
+            <label for="detection-review-model" class="input-label">{{ t('channelDetection.reviewerModel') }}</label>
+            <input
+              id="detection-review-model"
+              v-model.trim="reviewer.model"
+              class="input"
+              type="text"
+              maxlength="256"
+              :disabled="saving || !reviewer.account_id"
+              :required="Boolean(reviewer.account_id)"
+            />
+          </div>
+        </div>
+        <p v-if="reviewerAccountsLoading" role="status" class="text-sm text-gray-500 dark:text-dark-400">{{ t('common.loading') }}</p>
+        <div v-else-if="reviewerAccountsError" class="flex flex-wrap items-center gap-2">
+          <p role="alert" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.reviewerAccountLoadError') }}</p>
+          <button type="button" class="btn btn-secondary" @click="loadReviewerAccounts">{{ t('channelDetection.retry') }}</button>
+        </div>
+        <button
+          v-if="reviewer.account_id"
+          type="button"
+          class="btn btn-secondary"
+          :disabled="saving"
+          @click="clearReviewer"
+        >{{ t('channelDetection.clearReviewer') }}</button>
+      </section>
+
       <section class="card" aria-labelledby="detection-groups">
         <header class="space-y-1 px-4 py-4 sm:px-5">
           <h2 id="detection-groups" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.groups') }}</h2>
@@ -116,17 +163,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
-import { channelDetectionAPI, type DetectionConfig, type DetectionGroupOption, type DetectionSelection } from '@/api/channelDetection'
+import { list as listAccounts } from '@/api/admin/accounts'
+import { channelDetectionAPI, type DetectionConfig, type DetectionGroupOption, type DetectionSelection, type DetectionVisionReviewer } from '@/api/channelDetection'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
+import type { AccountListItem } from '@/types'
 
 const { t } = useI18n()
 const detectionStore = useChannelDetectionStore()
 const config = ref<DetectionConfig>()
+const reviewer = reactive<DetectionVisionReviewer>({ account_id: 0, model: '' })
+const reviewerAccounts = ref<Pick<AccountListItem, 'id' | 'name' | 'group_ids'>[]>([])
+const reviewerAccountsLoading = ref(false)
+const reviewerAccountsError = ref(false)
 const groups = ref<DetectionGroupOption[]>([])
 const models = reactive<Record<number, string[]>>({})
 const modelLoading = reactive(new Set<number>())
@@ -138,6 +191,23 @@ const directoryLoading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
 const saveError = ref('')
+const reviewerOptions = computed(() => {
+  const groupIDs = new Set(config.value?.groups.map(group => group.group_id))
+  const options: { value: number; label: string; disabled?: boolean }[] = reviewerAccounts.value
+    .filter(account => !account.group_ids?.some(id => groupIDs.has(id)))
+    .map(account => ({ value: account.id, label: account.name }))
+  if (reviewer.account_id && !options.some(option => option.value === reviewer.account_id)) {
+    const account = reviewerAccounts.value.find(account => account.id === reviewer.account_id)
+    const label = account?.name ?? t('channelDetection.reviewerAccountID', { id: reviewer.account_id })
+    const directoryAvailable = !reviewerAccountsLoading.value && !reviewerAccountsError.value
+    options.unshift({
+      value: reviewer.account_id,
+      label: directoryAvailable ? t('channelDetection.reviewerAccountUnavailable', { account: label }) : label,
+      disabled: true,
+    })
+  }
+  return options
+})
 const rows = computed(() => {
   const selected = new Map(config.value?.groups.map(group => [group.group_id, group]))
   const known = new Set(groups.value.map(group => group.id))
@@ -191,13 +261,60 @@ async function load() {
   loading.value = true
   try {
     config.value = await channelDetectionAPI.config()
+    reviewer.account_id = config.value.vision_reviewer?.account_id ?? 0
+    reviewer.model = config.value.vision_reviewer?.model ?? ''
     // Keep a usable pausing control even if the group directory is unavailable.
     void loadGroups()
+    void loadReviewerAccounts()
   } catch (error) {
     const { status } = error as { status?: number }
     loadError.value = status === 404 ? 'channelDetection.featureOff' : 'channelDetection.loadError'
   } finally {
     loading.value = false
+  }
+}
+
+async function loadReviewerAccounts() {
+  if (reviewerAccountsLoading.value) return
+  reviewerAccountsLoading.value = true
+  reviewerAccountsError.value = false
+  try {
+    const options: typeof reviewerAccounts.value = []
+    const filters = { platform: 'openai', type: 'apikey', status: 'active', lite: '1' }
+    for (let page = 1; ; page++) {
+      const result = await listAccounts(page, 100, filters)
+      for (const account of result.items) {
+        const hasQuota = [account.quota_limit, account.quota_daily_limit, account.quota_weekly_limit]
+          .some(limit => (limit ?? 0) > 0)
+        if (account.schedulable && !hasQuota) {
+          options.push({ id: account.id, name: account.name, group_ids: account.group_ids })
+        }
+      }
+      if (page >= result.pages) break
+    }
+    reviewerAccounts.value = options
+  } catch {
+    reviewerAccountsError.value = true
+  } finally {
+    reviewerAccountsLoading.value = false
+  }
+}
+
+function setReviewerAccount(accountID: unknown) {
+  if (typeof accountID === 'number' && reviewerOptions.value.some(option => option.value === accountID && !option.disabled)) {
+    reviewer.account_id = accountID
+  }
+}
+
+async function clearReviewer() {
+  reviewer.account_id = 0
+  reviewer.model = ''
+  await nextTick()
+  const control = document.getElementById('detection-review-account')
+  if (control instanceof HTMLButtonElement && !control.disabled) {
+    control.focus()
+  } else {
+    document.getElementById('detection-review')?.focus()
   }
 }
 
@@ -240,6 +357,7 @@ const saveErrors: Record<string, string> = {
   CHANNEL_DETECTION_DISABLED: 'channelDetection.featureOff',
   CHANNEL_DETECTION_INVALID_CONFIG: 'channelDetection.invalidConfig',
   CHANNEL_DETECTION_INVALID_MODEL: 'channelDetection.invalidModel',
+  CHANNEL_DETECTION_INVALID_VISION_REVIEWER: 'channelDetection.invalidReviewer',
 }
 
 async function save() {
@@ -250,9 +368,25 @@ async function save() {
     saveError.value = 'channelDetection.invalidModel'
     return
   }
+  const visionReviewer = { account_id: reviewer.account_id, model: reviewer.model.trim() }
+  if (visionReviewer.account_id && !visionReviewer.model) {
+    saveError.value = 'channelDetection.invalidReviewer'
+    return
+  }
+  const previousReviewer = config.value.vision_reviewer
+  const reviewerChanged = visionReviewer.account_id !== (previousReviewer?.account_id ?? 0)
+    || visionReviewer.model !== (previousReviewer?.model ?? '')
+  const settings = { ...config.value }
+  if (reviewerChanged) {
+    settings.vision_reviewer = visionReviewer
+  } else {
+    // Let the server retain the saved reviewer when only other settings change.
+    delete settings.vision_reviewer
+  }
   saving.value = true
   try {
-    await channelDetectionAPI.save(config.value)
+    await channelDetectionAPI.save(settings)
+    if (reviewerChanged) config.value = settings
     saved.value = true
     if (!config.value.enabled) detectionStore.setPublicEnabled(false)
     void detectionStore.refresh(true)

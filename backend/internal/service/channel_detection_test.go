@@ -183,7 +183,7 @@ func newDetectionFixture(t *testing.T) *detectionFixture {
 		1: {ID: 1, Name: "First", Status: StatusActive, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"gpt-6.2-sol"}}},
 		2: {ID: 2, Name: "Second", Status: StatusActive, ModelAllowlist: GroupModelAllowlist{Models: []string{"claude-sonnet-5", "*"}}},
 	}
-	cfg := ChannelDetectionConfig{Enabled: true, IntervalMinutes: 60, SuspendMinutes: new(1440), AutoConfirmMissingSVG: new(false), DailyAnchorTime: new(""), Groups: []ChannelDetectionSelection{
+	cfg := ChannelDetectionConfig{Enabled: true, IntervalMinutes: 60, SuspendMinutes: new(1440), AutoConfirmMissingSVG: new(false), DailyAnchorTime: new(""), VisionReviewer: new(ChannelDetectionVisionConfig), Groups: []ChannelDetectionSelection{
 		{GroupID: 1, Model: "gpt-6.2-sol"},
 		{GroupID: 2, Model: "claude-sonnet-5"},
 	}}
@@ -199,7 +199,7 @@ func TestChannelDetectionValidationAndPause(t *testing.T) {
 	config := s.cfg
 	current, err := s.Config(ctx)
 	require.NoError(t, err)
-	require.Equal(t, ChannelDetectionConfig{IntervalMinutes: 60, SuspendMinutes: new(1440), AutoConfirmMissingSVG: new(false), DailyAnchorTime: new(""), Groups: []ChannelDetectionSelection{}}, current)
+	require.Equal(t, ChannelDetectionConfig{IntervalMinutes: 60, SuspendMinutes: new(1440), AutoConfirmMissingSVG: new(false), DailyAnchorTime: new(""), Groups: []ChannelDetectionSelection{}, VisionReviewer: new(ChannelDetectionVisionConfig)}, current)
 	_, err = s.PublicGroups(ctx)
 	require.ErrorIs(t, err, errDetectionDisabled)
 

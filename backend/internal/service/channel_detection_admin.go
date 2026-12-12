@@ -22,6 +22,7 @@ type channelDetectionRun struct {
 	Owner               string     `json:"owner"`
 	Source              string     `json:"source"`
 	PreviousAttemptedAt *time.Time `json:"previous_attempted_at,omitempty"`
+	ReviewStartedAt     *time.Time `json:"review_started_at,omitempty"`
 	SuspensionRevision  string     `json:"suspension_revision,omitempty"`
 	GroupPlatform       string     `json:"group_platform,omitempty"`
 }
@@ -63,11 +64,12 @@ type ChannelDetectionScope struct {
 
 type ChannelDetectionAdminGroup struct {
 	ChannelDetectionPublicGroup
-	Latest       *ChannelDetectionLatestResult `json:"latest,omitempty"`
-	GroupID      int64                         `json:"group_id"`
-	TriggerState string                        `json:"trigger_state"`
-	SampleID     string                        `json:"sample_id,omitempty"`
-	Confirmation *ChannelDetectionScope        `json:"confirmation,omitempty"`
+	Latest        *ChannelDetectionLatestResult `json:"latest,omitempty"`
+	GroupID       int64                         `json:"group_id"`
+	TriggerState  string                        `json:"trigger_state"`
+	SampleID      string                        `json:"sample_id,omitempty"`
+	Confirmation  *ChannelDetectionScope        `json:"confirmation,omitempty"`
+	VisionFailure channelDetectionVisionFailure `json:"vision_failure,omitempty"`
 }
 
 type ChannelDetectionLatestResult struct {
@@ -110,7 +112,9 @@ func (s *ChannelDetection) AdminGroups(ctx context.Context) ([]ChannelDetectionA
 	actions, _ := s.coordinator.(channelDetectionActions)
 	results := make([]ChannelDetectionAdminGroup, 0, len(ranked))
 	for _, group := range ranked {
-		result := ChannelDetectionAdminGroup{ChannelDetectionPublicGroup: group.result, GroupID: group.id, TriggerState: "idle"}
+		result := ChannelDetectionAdminGroup{
+			ChannelDetectionPublicGroup: group.result, GroupID: group.id, TriggerState: "idle", VisionFailure: group.visionFailure,
+		}
 		switch {
 		case active.Groups[group.id] != "" || (active.LegacyOwner != "" && latest.RunningByGroup[group.id].Owner == active.LegacyOwner):
 			result.TriggerState = "running"
