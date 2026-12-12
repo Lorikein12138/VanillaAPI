@@ -280,6 +280,44 @@ const idle = (id: number, model = 'detector') => ({
   group_id: id, name: 'Group ' + id, model, trigger_state: 'idle',
 })
 
+it('orders the entire directory by display provider and numeric multiplier, keeping ties stable', async () => {
+  mocks.models.mockResolvedValue(['detector'])
+  mocks.groups.mockResolvedValue([
+    { ...groups[0], platform: 'openai', rate_multiplier: 10 },
+    { ...groups[1], platform: 'openai', display_category: 'domestic', rate_multiplier: 0.1 },
+    { ...groups[2], platform: 'anthropic', rate_multiplier: 20 },
+    { ...groups[0], id: 11, platform: 'openai', rate_multiplier: 2 },
+    { ...groups[0], id: 12, platform: 'openai', rate_multiplier: 2 },
+  ])
+  const wrapper = await openView()
+  expect(wrapper.findAll('[id^="detection-group-"]').map(el => el.attributes('id')))
+    .toEqual([9, 11, 12, 7, 8].map(id => 'detection-group-' + id))
+  expect(wrapper.findAll('li').find(row => row.find('#detection-group-8').exists())?.text()).toContain('0.1×')
+})
+
+it('keeps a deleted selection removable without displaying a multiplier', async () => {
+  const wrapper = await openView()
+  const row = wrapper.get('li')
+  expect(row.text()).toContain('channelDetection.groupDeleted')
+  expect(row.text()).not.toContain('×')
+  await row.get('[role="switch"]').trigger('click')
+  expect(wrapper.find('#detection-group-7').exists()).toBe(false)
+})
+
+it('updates the group count and retains switch focus when expanding a row', async () => {
+  setupDetectionRows()
+  const wrapper = await openView()
+  const header = wrapper.get('[aria-labelledby="detection-groups"] header')
+  expect(header.text()).toContain('2 / 16')
+  const toggle = wrapper.get<HTMLButtonElement>('[aria-labelledby="detection-group-9"]')
+  toggle.element.focus()
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(header.text()).toContain('3 / 16')
+  expect(document.activeElement).toBe(toggle.element)
+  expect(wrapper.find('#detection-model-9').exists()).toBe(true)
+})
+
 function setupDetectionRows() {
   mocks.config.mockImplementation(async () => ({
     ...config, groups: [7, 8].map(group_id => ({ group_id, model: 'detector' })),
@@ -292,6 +330,7 @@ function setupDetectionRows() {
 type Wrapper = Awaited<ReturnType<typeof openView>>
 const runButton = (wrapper: Wrapper, id: number) => wrapper.get<HTMLButtonElement>('#detection-trigger-' + id)
 const runStatus = (wrapper: Wrapper, id: number) => wrapper.get('#detection-trigger-status-' + id)
+const progress = (wrapper: Wrapper, id: number) => wrapper.get('#detection-progress-' + id)
 const chooseModel = async (wrapper: Wrapper, id: number, name: string) => {
   await wrapper.get('#detection-model-' + id).trigger('click')
   const option = wrapper.findAll('[role="option"]').find(candidate => candidate.text() === name)
@@ -334,6 +373,49 @@ it('requires a saved group and model and keeps drafts through result refreshes',
   expect(runButton(wrapper, 9).element.disabled).toBe(false)
 })
 
+const runAll = (wrapper: Wrapper) => wrapper.get<HTMLButtonElement>('#detection-trigger-all')
+
+it('starts each enabled group once, isolates failures and refreshes the batch once', async () => {
+  setupDetectionRows()
+  let finish!: () => void
+  mocks.trigger.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    .mockRejectedValueOnce({ reason: 'CHANNEL_DETECTION_BUSY' })
+  const wrapper = await openView()
+  await runAll(wrapper).trigger('click')
+  await runAll(wrapper).trigger('click')
+  await runButton(wrapper, 8).trigger('click')
+  expect(mocks.trigger.mock.calls.map(([id]) => id)).toEqual([7, 8])
+  expect(mocks.adminResults).toHaveBeenCalledOnce()
+  expect(mocks.save).not.toHaveBeenCalled()
+  finish()
+  await flushPromises()
+  expect(mocks.adminResults).toHaveBeenCalledTimes(2)
+  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.busyRetry')
+  expect(wrapper.get('#detection-batch-status').text()).toContain('channelDetection.batchSummary')
+})
+
+it.each(['running', 'pending', 'reviewing'])('skips %s groups in a manual batch', async status => {
+  setupDetectionRows()
+  mocks.adminResults.mockResolvedValue([{ ...idle(7), latest_review: { status } }, idle(8)])
+  const wrapper = await openView()
+  expect(progress(wrapper, 7).element.parentElement).toBe(wrapper.get('#detection-group-7').element.parentElement)
+  expect(runStatus(wrapper, 7).text()).toBe('')
+  expect(runButton(wrapper, 7).attributes('aria-describedby')).toContain('detection-progress-7')
+  await runAll(wrapper).trigger('click')
+  await flushPromises()
+  expect(mocks.trigger.mock.calls.map(([id]) => id)).toEqual([8])
+})
+
+it('blocks batches for unsaved models and disabled detection', async () => {
+  setupDetectionRows()
+  const wrapper = await openView()
+  await chooseModel(wrapper, 7, 'new-model')
+  expect(runAll(wrapper).element.disabled).toBe(true)
+  mocks.config.mockResolvedValue({ ...config, enabled: false, groups: [] })
+  expect(runAll(await openView()).element.disabled).toBe(true)
+  expect(mocks.trigger).not.toHaveBeenCalled()
+})
+
 it('issues two idle groups independently and prevents duplicate starts during overlapping refreshes', async () => {
   setupDetectionRows()
   const triggers = new Map<number, () => void>()
@@ -360,7 +442,7 @@ it('issues two idle groups independently and prevents duplicate starts during ov
   refreshes[1]([{ ...idle(7), trigger_state: 'running' }, idle(8)])
   await flushPromises()
   expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.running')
+  expect(progress(wrapper, 7).text()).toContain('channelDetection.running')
   expect(runButton(wrapper, 8).element.disabled).toBe(false)
 })
 
@@ -372,7 +454,7 @@ it('keeps a review locked and polls until the reviewer finishes', async () => {
     { ...idle(7), latest_review: { status: 'reviewing', checked_at: '2026-11-27T02:00:00Z' } },
   ]).mockResolvedValue([idle(7)])
   const wrapper = await openView()
-  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.reviewResult.reviewing')
+  expect(progress(wrapper, 7).text()).toContain('channelDetection.reviewResult.reviewing')
   expect(runButton(wrapper, 7).element.disabled).toBe(true)
   await vi.advanceTimersByTimeAsync(4_000)
   expect(runButton(wrapper, 7).element.disabled).toBe(false)
@@ -401,7 +483,7 @@ it('polls running, busy and pending reviews while visible and shows private fail
   await vi.advanceTimersByTimeAsync(4_000)
   expect(runButton(wrapper, 8).element.disabled).toBe(false)
   expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.reviewResult.pending')
+  expect(progress(wrapper, 7).text()).toContain('channelDetection.reviewResult.pending')
   visibility.mockReturnValue(true)
   document.dispatchEvent(new Event('visibilitychange'))
   await vi.advanceTimersByTimeAsync(8_000)
@@ -476,7 +558,7 @@ it('aborts a pending trigger and clears private rows on identity change', async 
   expect(mocks.adminResults).toHaveBeenCalledOnce()
 })
 
-it.each(['trigger', 'save', 'self-test', 'refresh'])('blocks %s after a cross-tab login before storage events arrive', async action => {
+it.each(['trigger', 'batch', 'save', 'self-test', 'refresh'])('blocks %s after a cross-tab login before storage events arrive', async action => {
   setupDetectionRows()
   const auth = useAuthStore()
   localStorage.setItem('auth_user', JSON.stringify(auth.user))
@@ -491,6 +573,7 @@ it.each(['trigger', 'save', 'self-test', 'refresh'])('blocks %s after a cross-ta
   localStorage.setItem('auth_token', 'second')
 
   if (action === 'trigger') await runButton(wrapper, 7).trigger('click')
+  if (action === 'batch') await runAll(wrapper).trigger('click')
   if (action === 'save') await wrapper.get('form').trigger('submit')
   if (action === 'self-test') await wrapper.get('#detection-review-test').trigger('click')
   if (action === 'refresh') {

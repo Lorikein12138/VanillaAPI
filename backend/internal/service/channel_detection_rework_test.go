@@ -271,6 +271,27 @@ func TestChannelDetectionPricingFailureStopsRound(t *testing.T) {
 	require.Equal(t, "error", sample.Pelican)
 }
 
+func TestChannelDetectionGroupOptionPricing(t *testing.T) {
+	s := newDetectionFixture(t)
+	group := s.groupRows[1]
+	group.Platform, group.DisplayCategory, group.RateMultiplier = "openai", "domestic", 0.35
+	options, err := s.GroupOptions(context.Background())
+	require.NoError(t, err)
+	data, err := json.Marshal(options)
+	require.NoError(t, err)
+	var rows []map[string]any
+	require.NoError(t, json.Unmarshal(data, &rows))
+	for _, row := range rows {
+		if row["id"] == float64(group.ID) {
+			require.Equal(t, "openai", row["platform"])
+			require.Equal(t, "domestic", row["display_category"])
+			require.Equal(t, 0.35, row["rate_multiplier"])
+			return
+		}
+	}
+	t.Fatal("missing group option")
+}
+
 func TestChannelDetectionClaudeCodeOnlyGroupEligibility(t *testing.T) {
 	ctx := context.Background()
 	s := newDetectionFixture(t)
