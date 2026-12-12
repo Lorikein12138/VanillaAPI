@@ -83,6 +83,7 @@ const reviewTone = {
   obvious: 'badge-danger',
   running: 'badge-primary',
   pending: 'badge-primary',
+  reviewing: 'badge-primary',
   review_failed: 'badge-warning',
   detection_failed: 'badge-warning',
   unreviewed: 'badge-gray',
@@ -98,6 +99,7 @@ let refreshTimer: number | undefined
 
 async function load() {
   if (request || !pageIsCurrent()) return
+  window.clearTimeout(refreshTimer)
   const controller = new AbortController()
   request = controller
   try {
@@ -120,6 +122,10 @@ async function load() {
     if (request === controller) {
       request = undefined
       loading.value = false
+      const active = results.value.some(({ latest_review: review }) =>
+        review?.status === 'running' || review?.status === 'pending' || review?.status === 'reviewing',
+      )
+      refreshTimer = window.setTimeout(loadIfVisible, active ? 4_000 : 60_000)
     }
   }
 }
@@ -141,7 +147,7 @@ function stopPage() {
   page = undefined
   request?.abort()
   request = undefined
-  window.clearInterval(refreshTimer)
+  window.clearTimeout(refreshTimer)
 }
 
 function pageIsCurrent() {
@@ -158,7 +164,6 @@ function startPage() {
   page = new AbortController()
   bindSessionSignal(page.signal)
   void load()
-  refreshTimer = window.setInterval(loadIfVisible, 60_000)
 }
 
 function handleStorageChange() {

@@ -220,15 +220,15 @@ func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *test
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				requests.Add(1)
 				groups, err := s.PublicGroups(req.Context())
-				if err != nil || len(groups) != 1 || groups[0].LatestReview == nil || groups[0].LatestReview.Status != "pending" {
-					t.Errorf("review was not publicly pending during the upstream call: %v, %v", groups, err)
+				if err != nil || len(groups) != 1 || groups[0].LatestReview == nil || groups[0].LatestReview.Status != "reviewing" {
+					t.Errorf("review was not publicly reviewing during the upstream call: %v, %v", groups, err)
 				}
 				_, _ = io.WriteString(w, tt.reply)
 			}))
 			defer server.Close()
 			account := &Account{ID: 99, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
 				Credentials: map[string]any{"base_url": "https://example.com", "api_key": "review-only-secret"}}
-			s.vision = channelDetectionVisionReviewer{accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			s.vision = channelDetectionVisionReviewer{customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }), accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				req.URL.Scheme = "http"
 				req.URL.Host = strings.TrimPrefix(server.URL, "http://")
 				return server.Client().Do(req)
@@ -470,7 +470,7 @@ func TestChannelDetectionQualityDoesNotPublishSupersededReview(t *testing.T) {
 	account := &Account{ID: 99, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
 		Credentials: map[string]any{"base_url": "https://example.com", "api_key": "review-only-secret"}}
 	entered, release := make(chan struct{}), make(chan struct{})
-	s.vision = channelDetectionVisionReviewer{accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	s.vision = channelDetectionVisionReviewer{customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }), accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		close(entered)
 		<-release
 		body := `{"choices":[{"finish_reason":"stop","message":{"content":"obvious"}}]}`

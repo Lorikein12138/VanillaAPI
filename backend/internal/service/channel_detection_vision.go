@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -24,9 +25,10 @@ const (
 )
 
 var (
-	errDetectionVisionConfig   = infraerrors.BadRequest("CHANNEL_DETECTION_INVALID_VISION_REVIEWER", "Enter a valid visual review URL, protocol, and model")
-	errDetectionVisionRequest  = errors.New("visual review request failed")
-	errDetectionVisionResponse = errors.New("invalid visual review response")
+	errDetectionVisionConfig    = infraerrors.BadRequest("CHANNEL_DETECTION_INVALID_VISION_REVIEWER", "Enter a valid visual review URL, protocol, and model")
+	errDetectionVisionTransient = errors.New("temporary visual review failure")
+	errDetectionVisionRequest   = errors.New("visual review request failed")
+	errDetectionVisionResponse  = errors.New("invalid visual review response")
 )
 
 type ChannelDetectionVisionConfig struct {
@@ -130,6 +132,11 @@ func (r channelDetectionVisionReviewer) request(ctx context.Context, target dete
 	}
 }
 
+func temporaryVisionError(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+}
+
 func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target detectionVisionTarget, pngBytes []byte, prompt string) (string, error) {
 	if len(pngBytes) == 0 || len(pngBytes) > detectionReviewImageMaxBytes {
 		return "", errDetectionVisionRequest
@@ -161,10 +168,16 @@ func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target 
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := r.upstream.Do(request, target.proxy, target.accountID, target.concurrency)
+	if temporaryVisionError(err) {
+		return "", errDetectionVisionTransient
+	}
 	if err != nil || response == nil || response.Body == nil {
 		return "", errDetectionVisionRequest
 	}
 	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode == 408 || response.StatusCode >= 500 {
+		return "", errDetectionVisionTransient
+	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusTooManyRequests {
 		return "", errDetectionVisionRequest
 	}
@@ -173,7 +186,10 @@ func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target 
 		if err == nil && len(body) <= detectionVisionResponseLimit {
 			r.recordRateLimit(ctx, target, response.Header, body)
 		}
-		return "", errDetectionVisionRequest
+		return "", errDetectionVisionTransient
+	}
+	if temporaryVisionError(err) {
+		return "", errDetectionVisionTransient
 	}
 	if err != nil || len(body) > detectionVisionResponseLimit {
 		return "", errDetectionVisionResponse
@@ -267,7 +283,11 @@ func (r channelDetectionVisionReviewer) recordRateLimit(ctx context.Context, tar
 }
 
 func (r channelDetectionVisionReviewer) review(ctx context.Context, selection ChannelDetectionVisionConfig, groups []ChannelDetectionSelection, svg string, current func(context.Context) bool) (channelDetectionQuality, channelDetectionVisionFailure) {
-	return r.reviewConfigured(ctx, selection, "", groups, svg, current)
+	result, failure := r.reviewConfigured(ctx, selection, "", groups, svg, current)
+	if failure == detectionVisionTransient {
+		failure = detectionVisionRequest
+	}
+	return result, failure
 }
 
 func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, selection ChannelDetectionVisionConfig, keyCiphertext string, groups []ChannelDetectionSelection, svg string, current func(context.Context) bool) (channelDetectionQuality, channelDetectionVisionFailure) {
@@ -350,6 +370,8 @@ func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, se
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return "", detectionVisionTimeout
+	case errors.Is(err, errDetectionVisionTransient):
+		return "", detectionVisionTransient
 	case errors.Is(err, errDetectionVisionResponse):
 		return "", detectionVisionResponse
 	case err != nil:

@@ -38,7 +38,7 @@ func (r detectionTestVisionAccounts) ListAllByGroup(ctx context.Context, id int6
 
 type detectionTestVisionBudget func(context.Context) (func(), error)
 
-func (b detectionTestVisionBudget) Acquire(ctx context.Context, _ time.Duration) (func(), error) {
+func (b detectionTestVisionBudget) Acquire(ctx context.Context, _ time.Duration, _ int, _ time.Time) (func(), error) {
 	return b(ctx)
 }
 

@@ -24,6 +24,7 @@ export interface DetectionGroupOption {
 export interface DetectionConfig {
   enabled: boolean
   interval_minutes: number
+  vision_concurrency: number
   suspend_minutes: number
   auto_confirm_missing_svg: boolean
   daily_anchor_time: string
@@ -72,7 +73,7 @@ export interface DetectionSample {
 
 export type DetectionReview = { checked_at: string } & (
   | { status: 'complete'; final: 'normal' | 'suspected' | 'obvious'; source: 'structure' | 'vision' }
-  | { status: 'running' | 'pending' | 'review_failed' | 'detection_failed' | 'unreviewed' }
+  | { status: 'running' | 'pending' | 'reviewing' | 'review_failed' | 'detection_failed' | 'unreviewed' }
 )
 
 type DetectionVisionFailure =

@@ -170,6 +170,29 @@ it('keeps cards on token rotation and discards a late result after an identity s
   expect(mocks.adminResults).not.toHaveBeenCalled()
 })
 
+it('tracks each active phase promptly and resumes minute polling after completion', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const phases = ['running', 'pending', 'reviewing']
+  for (const status of phases) {
+    mocks.results.mockResolvedValueOnce([{ name: 'One', latest_review: { status, checked_at: checkedAt } }])
+  }
+  mocks.results.mockResolvedValue([{ name: 'One' }])
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  for (const status of phases) {
+    const badge = wrapper.get('.badge')
+    expect(badge.text()).toContain('channelDetection.reviewResult.' + status)
+    expect(badge.classes()).toContain('badge-primary')
+    await vi.advanceTimersByTimeAsync(4_000)
+  }
+  expect(wrapper.get('.badge').text()).toContain('channelDetection.reviewResult.unreviewed')
+  await vi.advanceTimersByTimeAsync(59_999)
+  expect(mocks.results).toHaveBeenCalledTimes(4)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mocks.results).toHaveBeenCalledTimes(5)
+})
+
 it('refreshes at a minute while visible and when returning to the tab', async () => {
   vi.useFakeTimers()
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)

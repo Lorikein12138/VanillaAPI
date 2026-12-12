@@ -32,6 +32,7 @@ const (
 	detectionQualityObvious   channelDetectionQuality = "obvious"
 
 	detectionReviewRunning         channelDetectionReviewStatus = "running"
+	detectionReviewReviewing       channelDetectionReviewStatus = "reviewing"
 	detectionReviewPending         channelDetectionReviewStatus = "pending"
 	detectionReviewComplete        channelDetectionReviewStatus = "complete"
 	detectionReviewFailed          channelDetectionReviewStatus = "review_failed"
@@ -48,6 +49,7 @@ const (
 	detectionVisionResponse      channelDetectionVisionFailure = "invalid_response"
 	detectionVisionTimeout       channelDetectionVisionFailure = "timeout"
 	detectionVisionInterrupted   channelDetectionVisionFailure = "interrupted"
+	detectionVisionTransient     channelDetectionVisionFailure = "transient"
 	detectionVisionBusy          channelDetectionVisionFailure = "busy"
 
 	detectionReviewImageSize     = 480
@@ -257,50 +259,6 @@ func detectionViewportLine(x1, y1, x2, y2, width, height float64) ([4]int, bool)
 		x0, y0, xn, yn = xn, yn, x0, y0
 	}
 	return [4]int{x0, y0, xn, yn}, true
-}
-
-func (s *ChannelDetection) reviewSample(ctx context.Context, run channelDetectionRun, expected ChannelDetectionSnapshotGuard, sample *ChannelDetectionSample, current func(context.Context) bool) {
-	review := &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewFailed}
-	sample.Review = review
-	if classifyDetectionStructure(sample.SVG) == detectionQualityObvious {
-		review.Status, review.Final, review.Source = detectionReviewComplete, detectionQualityObvious, detectionReviewStructure
-		return
-	}
-	var reviewer ChannelDetectionVisionConfig
-	var keyCiphertext string
-	var groups []ChannelDetectionSelection
-	sample.VisionFailure = detectionVisionInterrupted
-	started, err := s.updateRunSnapshot(ctx, run, expected, false, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
-		marker := latest.RunningByGroup[run.GroupID]
-		if !latest.matchesRun(run) || marker.ReviewStartedAt != nil {
-			return false
-		}
-		reviewer, groups, sample.visionRevision = *config.VisionReviewer, config.Groups, config.VisionRevision
-		keyCiphertext = config.VisionKeyCiphertext
-		if !reviewer.configured() {
-			sample.VisionFailure = detectionVisionNotConfigured
-			return false
-		}
-		// Claim the one visual attempt before egress. Snapshot retries never
-		// repeat the request, and only this run may complete the sample.
-		marker.ReviewStartedAt = &sample.CheckedAt
-		latest.RunningByGroup[run.GroupID] = marker
-		return true
-	})
-	if err != nil || !started {
-		return
-	}
-	result, failure := s.vision.reviewConfigured(ctx, reviewer, keyCiphertext, groups, sample.SVG, func(ctx context.Context) bool {
-		if !current(ctx) {
-			return false
-		}
-		_, config, _, err := s.state(ctx, false)
-		return err == nil && config.VisionRevision == sample.visionRevision
-	})
-	sample.VisionFailure = failure
-	if failure == "" {
-		review.Status, review.Final, review.Source = detectionReviewComplete, result, detectionReviewVision
-	}
 }
 
 func (latest channelDetectionSnapshot) groupReview(id int64, preview *ChannelDetectionSample, active ChannelDetectionActiveLeases) (*ChannelDetectionReview, channelDetectionVisionFailure) {
