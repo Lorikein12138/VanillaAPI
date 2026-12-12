@@ -215,6 +215,7 @@ func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *test
 			s := newDetectionFixture(t)
 			s.cfg.Groups = s.cfg.Groups[:1]
 			s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{AccountID: 99, Model: "review-model"}
+			seedDetectionLegacyVision(t, s)
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				requests.Add(1)
@@ -465,6 +466,7 @@ func TestChannelDetectionQualityDoesNotPublishSupersededReview(t *testing.T) {
 	s := newDetectionFixture(t)
 	s.cfg.Groups = s.cfg.Groups[:1]
 	s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{AccountID: 99, Model: "review-model"}
+	seedDetectionLegacyVision(t, s)
 	account := &Account{ID: 99, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
 		Credentials: map[string]any{"base_url": "https://example.com", "api_key": "review-only-secret"}}
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -515,9 +517,8 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 	snapshot.ScheduleSince[1] = time.Now().Add(-48 * time.Hour)
 	require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(mustDetectionJSON(t, snapshot))))
 
-	account := &Account{ID: 99, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
-		Credentials: map[string]any{"base_url": "https://example.com", "api_key": "review-only-secret"}}
-	s.vision = channelDetectionVisionReviewer{accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot,
+	s.vision = channelDetectionVisionReviewer{accounts: detectionTestVisionAccounts{}, encryptor: detectionTestVisionEncryptor{},
+		customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }),
 		upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			var request struct{ Model string }
 			if err := json.NewDecoder(req.Body).Decode(&request); err != nil || request.Model != "new-review-model" {
@@ -551,7 +552,8 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 	require.NoError(t, err)
 	slot := latest.LastSlot[1]
 	require.False(t, slot.IsZero())
-	s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{AccountID: 99, Model: "new-review-model"}
+	s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{BaseURL: "https://8.8.8.8", Model: "new-review-model"}
+	s.cfg.VisionAPIKey = "review-only-secret"
 	require.NoError(t, s.Save(ctx, s.cfg))
 	close(release)
 	released = true
@@ -564,4 +566,10 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 	require.NotNil(t, latest.Samples[1].Review)
 	require.Equal(t, detectionQualityNormal, latest.Samples[1].Review.Final)
 	require.Equal(t, detectionReviewVision, latest.Samples[1].Review.Source)
+}
+
+func seedDetectionLegacyVision(t *testing.T, s *detectionFixture) {
+	t.Helper()
+	stored := ChannelDetectionConfig{IntervalMinutes: 60, VisionReviewer: s.cfg.VisionReviewer}
+	require.NoError(t, s.storage.Set(t.Context(), SettingKeyChannelDetectionConfig, string(mustDetectionJSON(t, stored))))
 }

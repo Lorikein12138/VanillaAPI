@@ -79,6 +79,7 @@ func TestChannelDetectionActionsRequireAdminSession(t *testing.T) {
 	}{
 		{http.MethodGet, "/results", http.StatusNotFound},
 		{http.MethodPost, "/groups/1/trigger", http.StatusConflict},
+		{http.MethodPost, "/vision/test", http.StatusBadRequest},
 		{http.MethodPost, "/groups/1/samples/2cfb25be-f231-412a-a1d6-7aa1df2b2be1/confirm", http.StatusBadRequest},
 	} {
 		for _, principal := range []struct {
@@ -164,6 +165,9 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	require.NotContains(t, body, "concurrent_groups")
 	base := `{"enabled":false,"interval_minutes":60,"groups":[]`
 	request(http.MethodPut, base+"}", http.StatusOK)
+	body = request(http.MethodPut, base+`,"vision_reviewer":{"base_url":"https://127.0.0.1","model":"vision","api_key":"fixture-sensitive-key"}}`, http.StatusBadRequest)
+	require.Contains(t, body, "CHANNEL_DETECTION_VISION_INVALID_URL")
+	require.NotContains(t, body, "fixture-sensitive-key")
 	for _, value := range []string{"0", "-1", "11", "1.5", `"3"`, "null"} {
 		request(http.MethodPut, base+`,"concurrent_groups":`+value+"}", http.StatusOK)
 	}

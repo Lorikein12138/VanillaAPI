@@ -48,6 +48,7 @@ const (
 	detectionVisionResponse      channelDetectionVisionFailure = "invalid_response"
 	detectionVisionTimeout       channelDetectionVisionFailure = "timeout"
 	detectionVisionInterrupted   channelDetectionVisionFailure = "interrupted"
+	detectionVisionBusy          channelDetectionVisionFailure = "busy"
 
 	detectionReviewImageSize     = 480
 	detectionReviewImageMaxBytes = 768 << 10
@@ -266,6 +267,7 @@ func (s *ChannelDetection) reviewSample(ctx context.Context, run channelDetectio
 		return
 	}
 	var reviewer ChannelDetectionVisionConfig
+	var keyCiphertext string
 	var groups []ChannelDetectionSelection
 	sample.VisionFailure = detectionVisionInterrupted
 	started, err := s.updateRunSnapshot(ctx, run, expected, false, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
@@ -274,7 +276,8 @@ func (s *ChannelDetection) reviewSample(ctx context.Context, run channelDetectio
 			return false
 		}
 		reviewer, groups, sample.visionRevision = *config.VisionReviewer, config.Groups, config.VisionRevision
-		if reviewer.AccountID == 0 {
+		keyCiphertext = config.VisionKeyCiphertext
+		if !reviewer.configured() {
 			sample.VisionFailure = detectionVisionNotConfigured
 			return false
 		}
@@ -287,7 +290,7 @@ func (s *ChannelDetection) reviewSample(ctx context.Context, run channelDetectio
 	if err != nil || !started {
 		return
 	}
-	result, failure := s.vision.review(ctx, reviewer, groups, sample.SVG, func(ctx context.Context) bool {
+	result, failure := s.vision.reviewConfigured(ctx, reviewer, keyCiphertext, groups, sample.SVG, func(ctx context.Context) bool {
 		if !current(ctx) {
 			return false
 		}

@@ -32,8 +32,36 @@ export interface DetectionConfig {
 }
 
 export interface DetectionVisionReviewer {
-  account_id: number
+  account_id?: number
+  base_url?: string
+  protocol?: DetectionVisionProtocol
+  has_api_key?: boolean
   model: string
+}
+
+export type DetectionVisionProtocol = 'openai' | 'gemini' | 'anthropic'
+
+export interface DetectionVisionReviewerInput {
+  base_url: string
+  protocol: DetectionVisionProtocol
+  api_key?: string
+  model: string
+}
+
+export type DetectionConfigInput = Omit<DetectionConfig, 'vision_reviewer'> & {
+  vision_reviewer?: DetectionVisionReviewerInput | Record<string, never>
+}
+
+export interface DetectionVisionTestInput {
+  vision_reviewer: DetectionVisionReviewerInput
+  groups: DetectionSelection[]
+}
+
+export type DetectionVisionTestFailure = Exclude<DetectionVisionFailure, 'not_configured'> | 'busy' | 'challenge_mismatch'
+
+export interface DetectionVisionTestResult {
+  passed: boolean
+  failure?: DetectionVisionTestFailure
 }
 
 export interface DetectionSample {
@@ -93,8 +121,12 @@ export const channelDetectionAPI = {
   async config() {
     return (await apiClient.get<DetectionConfig>(adminPath, session())).data
   },
-  async save(config: DetectionConfig) {
+  async save(config: DetectionConfigInput) {
     await apiClient.put(adminPath, config, session())
+  },
+  async testVision(input: DetectionVisionTestInput, signal: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.post<DetectionVisionTestResult>(adminPath + '/vision/test', input, { signal: bound })).data)
   },
   async groups() {
     return (await apiClient.get<DetectionGroupOption[]>(adminPath + '/groups', session())).data

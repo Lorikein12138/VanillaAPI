@@ -4,14 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -27,22 +24,26 @@ const (
 )
 
 var (
-	errDetectionVisionConfig   = infraerrors.BadRequest("CHANNEL_DETECTION_INVALID_VISION_REVIEWER", "Select a separate, schedulable OpenAI API key account without local quota or rate limits and a supported vision model")
+	errDetectionVisionConfig   = infraerrors.BadRequest("CHANNEL_DETECTION_INVALID_VISION_REVIEWER", "Enter a valid visual review URL, protocol, and model")
 	errDetectionVisionRequest  = errors.New("visual review request failed")
 	errDetectionVisionResponse = errors.New("invalid visual review response")
 )
 
 type ChannelDetectionVisionConfig struct {
-	AccountID int64  `json:"account_id"`
+	AccountID int64  `json:"account_id,omitempty"`
+	BaseURL   string `json:"base_url,omitempty"`
+	Protocol  string `json:"protocol,omitempty"`
 	Model     string `json:"model"`
+	HasAPIKey bool   `json:"has_api_key,omitempty"`
 }
 
-func (c ChannelDetectionVisionConfig) valid() bool {
-	if c.AccountID == 0 {
-		return c.Model == ""
-	}
-	return c.AccountID > 0 && concreteDetectionModel(c.Model) && len(c.Model) <= 256 &&
-		!strings.ContainsFunc(c.Model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+func (c ChannelDetectionVisionConfig) configured() bool {
+	return c.AccountID != 0 || c.BaseURL != "" || c.Protocol != "" || c.Model != ""
+}
+
+func validDetectionVisionModel(model string) bool {
+	return concreteDetectionModel(model) && len(model) <= 256 &&
+		!strings.ContainsFunc(model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 type channelDetectionVisionAccounts interface {
@@ -59,15 +60,18 @@ type channelDetectionVisionSlots interface {
 }
 
 type channelDetectionVisionReviewer struct {
-	accounts   channelDetectionVisionAccounts
-	upstream   channelDetectionVisionUpstream
-	slots      channelDetectionVisionSlots
-	rateLimits *RateLimitService
-	cfg        *config.Config
+	accounts     channelDetectionVisionAccounts
+	upstream     channelDetectionVisionUpstream
+	slots        channelDetectionVisionSlots
+	rateLimits   *RateLimitService
+	cfg          *config.Config
+	encryptor    SecretEncryptor
+	customBudget ChannelDetectionVisionBudget
 }
 
 type detectionVisionTarget struct {
 	url, apiKey, model, proxy string
+	protocol                  string
 	accountID                 int64
 	concurrency               int
 	fingerprint               [sha256.Size]byte
@@ -75,7 +79,7 @@ type detectionVisionTarget struct {
 
 func (r channelDetectionVisionReviewer) target(ctx context.Context, selection ChannelDetectionVisionConfig, groups []ChannelDetectionSelection) (detectionVisionTarget, error) {
 	var target detectionVisionTarget
-	if r.accounts == nil || r.upstream == nil || !selection.valid() || selection.AccountID == 0 {
+	if r.accounts == nil || r.upstream == nil || !validDetectionVisionModel(selection.Model) || selection.AccountID <= 0 {
 		return target, errDetectionVisionConfig
 	}
 	account, err := r.accounts.GetByID(ctx, selection.AccountID)
@@ -90,66 +94,53 @@ func (r channelDetectionVisionReviewer) target(ctx context.Context, selection Ch
 	if token == "" {
 		return target, errDetectionVisionConfig
 	}
-	for _, group := range groups {
-		if slices.Contains(account.GroupIDs, group.GroupID) {
-			return target, errDetectionVisionConfig
-		}
-		candidates, err := r.accounts.ListByGroup(ctx, group.GroupID)
-		if err != nil {
-			return target, errDetectionVisionConfig
-		}
-		for _, candidate := range candidates {
-			candidateKey := strings.TrimSpace(candidate.GetCredential("api_key"))
-			if candidate.ID == account.ID || subtle.ConstantTimeCompare([]byte(token), []byte(candidateKey)) == 1 {
-				return target, errDetectionVisionConfig
-			}
-		}
-	}
 	base, err := validateOpenAIOutboundURL(r.cfg, account.GetOpenAIBaseURL())
 	if err != nil {
 		return target, errDetectionVisionConfig
 	}
 	model := account.GetMappedModel(selection.Model)
-	if !(ChannelDetectionVisionConfig{AccountID: account.ID, Model: model}).valid() {
+	if !validDetectionVisionModel(model) {
 		return target, errDetectionVisionConfig
 	}
 	fingerprint, err := detectionAccountRouteFingerprint(account)
 	if err != nil {
 		return target, errDetectionVisionConfig
 	}
-	return detectionVisionTarget{
+	target = detectionVisionTarget{
 		url: buildOpenAIChatCompletionsURL(base), apiKey: token, model: model, proxy: resolveAccountProxyURL(account),
 		accountID: account.ID, concurrency: max(1, account.Concurrency), fingerprint: fingerprint,
-	}, nil
+	}
+	if err := r.checkIsolation(ctx, target, account.GroupIDs, groups); err != nil {
+		return detectionVisionTarget{}, errDetectionVisionConfig
+	}
+	return target, nil
 }
 
 func (r channelDetectionVisionReviewer) request(ctx context.Context, target detectionVisionTarget, pngBytes []byte) (channelDetectionQuality, error) {
+	answer, err := r.requestText(ctx, target, pngBytes, detectionVisionPrompt)
+	if err != nil {
+		return "", err
+	}
+	result := channelDetectionQuality(answer)
+	switch result {
+	case detectionQualityNormal, detectionQualitySuspected, detectionQualityObvious:
+		return result, nil
+	default:
+		return "", errDetectionVisionResponse
+	}
+}
+
+func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target detectionVisionTarget, pngBytes []byte, prompt string) (string, error) {
 	if len(pngBytes) == 0 || len(pngBytes) > detectionReviewImageMaxBytes {
 		return "", errDetectionVisionRequest
 	}
-	type content struct {
-		Type     string            `json:"type"`
-		Text     string            `json:"text,omitempty"`
-		ImageURL map[string]string `json:"image_url,omitempty"`
-	}
-	type message struct {
-		Role    string    `json:"role"`
-		Content []content `json:"content"`
-	}
-	payload := struct {
-		Model               string    `json:"model"`
-		Messages            []message `json:"messages"`
-		MaxCompletionTokens int       `json:"max_completion_tokens"`
-	}{
-		Model: target.model, MaxCompletionTokens: 256,
-		Messages: []message{{Role: "user", Content: []content{
-			{Type: "text", Text: detectionVisionPrompt},
-			{Type: "image_url", ImageURL: map[string]string{"url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)}},
-		}}},
-	}
+	payload := detectionVisionPayload(target, pngBytes, prompt)
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return "", errDetectionVisionRequest
+	}
+	if target.accountID == 0 && target.protocol != "" {
+		ctx = WithHTTPUpstreamProfile(WithHTTPUpstreamPublicHostsOnly(ctx), HTTPUpstreamProfilePublicDirect)
 	}
 	request, err := http.NewRequestWithContext(WithHTTPUpstreamRedirectsDisabled(ctx), http.MethodPost, target.url, bytes.NewReader(data))
 	if err != nil {
@@ -159,7 +150,15 @@ func (r channelDetectionVisionReviewer) request(ctx context.Context, target dete
 	// retry and uses only the dedicated account's authentication header.
 	request.GetBody = nil
 	request.Close = true
-	request.Header.Set("Authorization", "Bearer "+target.apiKey)
+	switch target.protocol {
+	case detectionVisionGemini:
+		request.Header.Set("x-goog-api-key", target.apiKey)
+	case detectionVisionAnthropic:
+		request.Header.Set("x-api-key", target.apiKey)
+		request.Header.Set("anthropic-version", "2023-06-01")
+	default:
+		request.Header.Set("Authorization", "Bearer "+target.apiKey)
+	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := r.upstream.Do(request, target.proxy, target.accountID, target.concurrency)
 	if err != nil || response == nil || response.Body == nil {
@@ -179,6 +178,22 @@ func (r channelDetectionVisionReviewer) request(ctx context.Context, target dete
 	if err != nil || len(body) > detectionVisionResponseLimit {
 		return "", errDetectionVisionResponse
 	}
+	var answer string
+	switch target.protocol {
+	case detectionVisionGemini:
+		answer = detectionVisionGeminiAnswer(body)
+	case detectionVisionAnthropic:
+		answer = detectionVisionAnthropicAnswer(body)
+	default:
+		answer = detectionVisionOpenAIAnswer(body)
+	}
+	if answer = strings.TrimSpace(answer); answer == "" {
+		return "", errDetectionVisionResponse
+	}
+	return answer, nil
+}
+
+func detectionVisionOpenAIAnswer(body []byte) string {
 	var reply struct {
 		Error   json.RawMessage `json:"error"`
 		Choices []struct {
@@ -193,15 +208,9 @@ func (r channelDetectionVisionReviewer) request(ctx context.Context, target dete
 	if err := json.Unmarshal(body, &reply); err != nil || (len(reply.Error) != 0 && string(reply.Error) != "null") ||
 		len(reply.Choices) != 1 || reply.Choices[0].FinishReason != "stop" ||
 		reply.Choices[0].Message.Refusal != "" || len(reply.Choices[0].Message.ToolCalls) != 0 {
-		return "", errDetectionVisionResponse
+		return ""
 	}
-	result := channelDetectionQuality(strings.TrimSpace(reply.Choices[0].Message.Content))
-	switch result {
-	case detectionQualityNormal, detectionQualitySuspected, detectionQualityObvious:
-		return result, nil
-	default:
-		return "", errDetectionVisionResponse
-	}
+	return reply.Choices[0].Message.Content
 }
 
 func (r channelDetectionVisionReviewer) routeAccount(ctx context.Context, target detectionVisionTarget) *Account {
@@ -224,7 +233,7 @@ type detectionVisionRateLimitRepository interface {
 }
 
 func (r channelDetectionVisionReviewer) recordRateLimit(ctx context.Context, target detectionVisionTarget, headers http.Header, body []byte) {
-	if r.rateLimits == nil || isOpenAIRequestScopedCapacityShed(ExtractUpstreamErrorMessage(body), body) {
+	if target.accountID == 0 || r.rateLimits == nil || isOpenAIRequestScopedCapacityShed(ExtractUpstreamErrorMessage(body), body) {
 		return
 	}
 	repo, ok := r.accounts.(detectionVisionRateLimitRepository)
@@ -258,7 +267,11 @@ func (r channelDetectionVisionReviewer) recordRateLimit(ctx context.Context, tar
 }
 
 func (r channelDetectionVisionReviewer) review(ctx context.Context, selection ChannelDetectionVisionConfig, groups []ChannelDetectionSelection, svg string, current func(context.Context) bool) (channelDetectionQuality, channelDetectionVisionFailure) {
-	if selection.AccountID == 0 {
+	return r.reviewConfigured(ctx, selection, "", groups, svg, current)
+}
+
+func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, selection ChannelDetectionVisionConfig, keyCiphertext string, groups []ChannelDetectionSelection, svg string, current func(context.Context) bool) (channelDetectionQuality, channelDetectionVisionFailure) {
+	if !selection.configured() {
 		return "", detectionVisionNotConfigured
 	}
 	ctx, cancel := context.WithTimeout(ctx, detectionVisionTimeoutLimit)
@@ -269,6 +282,25 @@ func (r channelDetectionVisionReviewer) review(ctx context.Context, selection Ch
 	}
 	if err != nil {
 		return "", detectionVisionRaster
+	}
+	if selection.BaseURL != "" {
+		target, err := r.storedTarget(ctx, selection, keyCiphertext, groups)
+		if err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return "", detectionVisionTimeout
+			}
+			return "", detectionVisionAccount
+		}
+		answer, failure := r.runCustom(ctx, target, groups, image, detectionVisionPrompt, current)
+		if failure != "" {
+			return "", failure
+		}
+		switch quality := channelDetectionQuality(answer); quality {
+		case detectionQualityNormal, detectionQualitySuspected, detectionQualityObvious:
+			return quality, ""
+		default:
+			return "", detectionVisionResponse
+		}
 	}
 	target, err := r.target(ctx, selection, groups)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {

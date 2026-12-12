@@ -55,22 +55,39 @@
 
       <section class="card space-y-4 p-5" aria-labelledby="detection-review">
         <div class="space-y-1">
-          <h2 id="detection-review" tabindex="-1" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.visionReviewer') }}</h2>
+          <h2 id="detection-review" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.visionReviewer') }}</h2>
           <p id="detection-review-hint" class="text-sm text-gray-500 dark:text-dark-400">{{ t('channelDetection.visionReviewerHint') }}</p>
         </div>
+        <p v-if="legacyReviewer && !reviewerCleared" class="text-sm text-gray-600 dark:text-dark-300">
+          {{ t('channelDetection.reviewerLegacy', { id: legacyReviewer.account_id, model: legacyReviewer.model }) }}
+        </p>
+        <p v-if="reviewerCleared && !hasReviewerDraft" role="status" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.reviewerClearPending') }}</p>
         <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
           <div>
-            <label for="detection-review-account" class="input-label">{{ t('channelDetection.reviewerAccount') }}</label>
-            <Select
-              id="detection-review-account"
-              :aria-label="t('channelDetection.reviewerAccount')"
+            <label for="detection-review-url" class="input-label">{{ t('channelDetection.reviewerURL') }}</label>
+            <input
+              id="detection-review-url"
+              v-model.trim="reviewer.base_url"
+              class="input"
+              type="text"
+              inputmode="url"
+              maxlength="2048"
+              placeholder="https://"
+              spellcheck="false"
               aria-describedby="detection-review-hint"
-              :model-value="reviewer.account_id || null"
-              :options="reviewerOptions"
-              :placeholder="t('channelDetection.selectReviewer')"
-              :disabled="saving || reviewerAccountsLoading || reviewerAccountsError"
-              searchable
-              @update:model-value="setReviewerAccount"
+              :disabled="saving"
+            />
+          </div>
+          <div>
+            <label for="detection-review-protocol" class="input-label">{{ t('channelDetection.reviewerProtocol') }}</label>
+            <Select
+              id="detection-review-protocol"
+              :aria-label="t('channelDetection.reviewerProtocolSelection', { protocol: t('channelDetection.reviewerProtocols.' + reviewer.protocol) })"
+              :model-value="reviewer.protocol"
+              :options="reviewerProtocols"
+              :searchable="false"
+              :disabled="saving"
+              @update:model-value="setReviewerProtocol"
             />
           </div>
           <div>
@@ -81,23 +98,46 @@
               class="input"
               type="text"
               maxlength="256"
-              :disabled="saving || !reviewer.account_id"
-              :required="Boolean(reviewer.account_id)"
+              spellcheck="false"
+              :disabled="saving"
             />
           </div>
+          <div>
+            <label for="detection-review-key" class="input-label">{{ t('channelDetection.reviewerKey') }}</label>
+            <input
+              id="detection-review-key"
+              v-model.trim="reviewerKey"
+              class="input"
+              type="password"
+              maxlength="4096"
+              autocomplete="new-password"
+              :aria-describedby="reviewerError === 'channelDetection.reviewerKeyRequired'
+                ? 'detection-review-key-hint detection-review-error' : 'detection-review-key-hint'"
+              :disabled="saving"
+            />
+            <p id="detection-review-key-hint" class="mt-1 text-sm text-gray-500 dark:text-dark-400">
+              {{ t(reviewerKeyHint) }}
+            </p>
+          </div>
         </div>
-        <p v-if="reviewerAccountsLoading" role="status" class="text-sm text-gray-500 dark:text-dark-400">{{ t('common.loading') }}</p>
-        <div v-else-if="reviewerAccountsError" class="flex flex-wrap items-center gap-2">
-          <p role="alert" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.reviewerAccountLoadError') }}</p>
-          <button type="button" class="btn btn-secondary" @click="loadReviewerAccounts">{{ t('channelDetection.retry') }}</button>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            id="detection-review-test"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="saving || testingReviewer || !hasReviewerDraft"
+            @click="testReviewer"
+          >{{ t(testingReviewer ? 'channelDetection.reviewerTesting' : 'channelDetection.reviewerTest') }}</button>
+          <button
+            v-if="hasReviewerDraft || ((savedCustomReviewer || legacyReviewer) && !reviewerCleared)"
+            type="button"
+            class="btn btn-secondary"
+            :disabled="saving"
+            @click="clearReviewer"
+          >{{ t('channelDetection.clearReviewer') }}</button>
         </div>
-        <button
-          v-if="reviewer.account_id"
-          type="button"
-          class="btn btn-secondary"
-          :disabled="saving"
-          @click="clearReviewer"
-        >{{ t('channelDetection.clearReviewer') }}</button>
+        <p v-if="reviewerError" id="detection-review-error" role="alert" tabindex="-1" class="text-sm text-red-600 dark:text-red-400">{{ t(reviewerError) }}</p>
+        <p v-if="reviewerTestPassed" role="status" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.reviewerTestPassed') }}</p>
       </section>
 
       <section class="card" aria-labelledby="detection-groups">
@@ -163,23 +203,57 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
-import { list as listAccounts } from '@/api/admin/accounts'
-import { channelDetectionAPI, type DetectionConfig, type DetectionGroupOption, type DetectionSelection, type DetectionVisionReviewer } from '@/api/channelDetection'
+import {
+  channelDetectionAPI,
+  type DetectionConfig,
+  type DetectionConfigInput,
+  type DetectionGroupOption,
+  type DetectionSelection,
+  type DetectionVisionProtocol,
+  type DetectionVisionReviewerInput,
+  type DetectionVisionTestFailure,
+} from '@/api/channelDetection'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
-import type { AccountListItem } from '@/types'
 
 const { t } = useI18n()
 const detectionStore = useChannelDetectionStore()
 const config = ref<DetectionConfig>()
-const reviewer = reactive<DetectionVisionReviewer>({ account_id: 0, model: '' })
-const reviewerAccounts = ref<Pick<AccountListItem, 'id' | 'name' | 'group_ids'>[]>([])
-const reviewerAccountsLoading = ref(false)
-const reviewerAccountsError = ref(false)
+const defaultProtocol: DetectionVisionProtocol = 'openai'
+const reviewer = reactive<Omit<DetectionVisionReviewerInput, 'api_key'>>({ base_url: '', protocol: defaultProtocol, model: '' })
+const reviewerKey = ref('')
+const reviewerCleared = ref(false)
+const reviewerError = ref('')
+const testingReviewer = ref(false)
+const reviewerTestPassed = ref(false)
+let activeVisionTest: AbortController | undefined
+
+const protocolValues = ['openai', 'gemini', 'anthropic'] as const
+const reviewerProtocols = computed(() => protocolValues.map(value => ({
+  value,
+  label: t('channelDetection.reviewerProtocols.' + value),
+})))
+const savedReviewer = computed(() => config.value?.vision_reviewer)
+const savedCustomReviewer = computed(() => savedReviewer.value?.base_url ? savedReviewer.value : undefined)
+const legacyReviewer = computed(() => savedReviewer.value?.account_id ? savedReviewer.value : undefined)
+const canSubmitWithoutKey = computed(() => {
+  const previous = savedCustomReviewer.value
+  return !reviewerCleared.value && Boolean(previous?.has_api_key
+    && (previous.protocol ?? defaultProtocol) === reviewer.protocol)
+})
+const reviewerKeyHint = computed(() => {
+  if (!canSubmitWithoutKey.value) return 'channelDetection.reviewerKeyHint'
+  return reviewer.base_url === savedCustomReviewer.value?.base_url
+    ? 'channelDetection.reviewerKeyStored'
+    : 'channelDetection.reviewerKeySameRecipient'
+})
+const hasReviewerDraft = computed(() => Boolean(
+  reviewer.base_url || reviewer.model || reviewerKey.value || reviewer.protocol !== defaultProtocol
+))
 const groups = ref<DetectionGroupOption[]>([])
 const models = reactive<Record<number, string[]>>({})
 const modelLoading = reactive(new Set<number>())
@@ -191,23 +265,6 @@ const directoryLoading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
 const saveError = ref('')
-const reviewerOptions = computed(() => {
-  const groupIDs = new Set(config.value?.groups.map(group => group.group_id))
-  const options: { value: number; label: string; disabled?: boolean }[] = reviewerAccounts.value
-    .filter(account => !account.group_ids?.some(id => groupIDs.has(id)))
-    .map(account => ({ value: account.id, label: account.name }))
-  if (reviewer.account_id && !options.some(option => option.value === reviewer.account_id)) {
-    const account = reviewerAccounts.value.find(account => account.id === reviewer.account_id)
-    const label = account?.name ?? t('channelDetection.reviewerAccountID', { id: reviewer.account_id })
-    const directoryAvailable = !reviewerAccountsLoading.value && !reviewerAccountsError.value
-    options.unshift({
-      value: reviewer.account_id,
-      label: directoryAvailable ? t('channelDetection.reviewerAccountUnavailable', { account: label }) : label,
-      disabled: true,
-    })
-  }
-  return options
-})
 const rows = computed(() => {
   const selected = new Map(config.value?.groups.map(group => [group.group_id, group]))
   const known = new Set(groups.value.map(group => group.id))
@@ -261,11 +318,9 @@ async function load() {
   loading.value = true
   try {
     config.value = await channelDetectionAPI.config()
-    reviewer.account_id = config.value.vision_reviewer?.account_id ?? 0
-    reviewer.model = config.value.vision_reviewer?.model ?? ''
+    populateReviewerDraft()
     // Keep a usable pausing control even if the group directory is unavailable.
     void loadGroups()
-    void loadReviewerAccounts()
   } catch (error) {
     const { status } = error as { status?: number }
     loadError.value = status === 404 ? 'channelDetection.featureOff' : 'channelDetection.loadError'
@@ -274,48 +329,27 @@ async function load() {
   }
 }
 
-async function loadReviewerAccounts() {
-  if (reviewerAccountsLoading.value) return
-  reviewerAccountsLoading.value = true
-  reviewerAccountsError.value = false
-  try {
-    const options: typeof reviewerAccounts.value = []
-    const filters = { platform: 'openai', type: 'apikey', status: 'active', lite: '1' }
-    for (let page = 1; ; page++) {
-      const result = await listAccounts(page, 100, filters)
-      for (const account of result.items) {
-        const hasQuota = [account.quota_limit, account.quota_daily_limit, account.quota_weekly_limit]
-          .some(limit => (limit ?? 0) > 0)
-        if (account.schedulable && !hasQuota) {
-          options.push({ id: account.id, name: account.name, group_ids: account.group_ids })
-        }
-      }
-      if (page >= result.pages) break
-    }
-    reviewerAccounts.value = options
-  } catch {
-    reviewerAccountsError.value = true
-  } finally {
-    reviewerAccountsLoading.value = false
-  }
+function populateReviewerDraft() {
+  const previous = savedCustomReviewer.value
+  reviewer.base_url = previous?.base_url ?? ''
+  reviewer.protocol = previous?.protocol ?? defaultProtocol
+  reviewer.model = previous?.model ?? ''
 }
 
-function setReviewerAccount(accountID: unknown) {
-  if (typeof accountID === 'number' && reviewerOptions.value.some(option => option.value === accountID && !option.disabled)) {
-    reviewer.account_id = accountID
-  }
+function setReviewerProtocol(protocol: unknown) {
+  const selected = protocolValues.find(value => value === protocol)
+  if (selected && !saving.value) reviewer.protocol = selected
 }
 
 async function clearReviewer() {
-  reviewer.account_id = 0
+  reviewerCleared.value = Boolean(savedCustomReviewer.value || legacyReviewer.value)
+  reviewer.base_url = ''
+  reviewer.protocol = defaultProtocol
   reviewer.model = ''
+  reviewerKey.value = ''
+  resetReviewerFeedback()
   await nextTick()
-  const control = document.getElementById('detection-review-account')
-  if (control instanceof HTMLButtonElement && !control.disabled) {
-    control.focus()
-  } else {
-    document.getElementById('detection-review')?.focus()
-  }
+  document.getElementById('detection-review-url')?.focus()
 }
 
 async function loadGroups() {
@@ -353,50 +387,154 @@ function setModel(selection: DetectionSelection | undefined, model: unknown) {
   }
 }
 
-const saveErrors: Record<string, string> = {
-  CHANNEL_DETECTION_DISABLED: 'channelDetection.featureOff',
-  CHANNEL_DETECTION_INVALID_CONFIG: 'channelDetection.invalidConfig',
-  CHANNEL_DETECTION_INVALID_MODEL: 'channelDetection.invalidModel',
-  CHANNEL_DETECTION_INVALID_VISION_REVIEWER: 'channelDetection.invalidReviewer',
+const reviewerErrors = new Map([
+  ['CHANNEL_DETECTION_INVALID_VISION_REVIEWER', 'channelDetection.invalidReviewer'],
+  ['CHANNEL_DETECTION_VISION_INVALID_URL', 'channelDetection.reviewerInvalidURL'],
+  ['CHANNEL_DETECTION_VISION_KEY_REQUIRED', 'channelDetection.reviewerKeyRequired'],
+  ['CHANNEL_DETECTION_VISION_NOT_INDEPENDENT', 'channelDetection.reviewerNotIndependent'],
+  ['CHANNEL_DETECTION_VISION_ENCRYPTION_UNAVAILABLE', 'channelDetection.reviewerEncryptionUnavailable'],
+])
+const saveErrors = new Map([
+  ['CHANNEL_DETECTION_DISABLED', 'channelDetection.featureOff'],
+  ['CHANNEL_DETECTION_INVALID_CONFIG', 'channelDetection.invalidConfig'],
+  ['CHANNEL_DETECTION_INVALID_MODEL', 'channelDetection.invalidModel'],
+])
+const reviewerTestFailures = new Set<DetectionVisionTestFailure>([
+  'busy', 'challenge_mismatch', 'account_unavailable', 'raster_failed', 'upstream_failed',
+  'invalid_response', 'timeout', 'interrupted',
+])
+
+function resetReviewerFeedback() {
+  activeVisionTest?.abort()
+  activeVisionTest = undefined
+  testingReviewer.value = false
+  reviewerError.value = ''
+  reviewerTestPassed.value = false
+}
+
+watch([() => reviewer.base_url, () => reviewer.protocol], () => {
+  reviewerKey.value = ''
+}, { flush: 'sync' })
+
+watch([reviewer, reviewerKey, () => config.value?.groups], resetReviewerFeedback, { deep: true, flush: 'sync' })
+
+function focusReviewerField(field: string) {
+  document.getElementById('detection-review-' + field)?.focus()
+}
+
+function reviewerValidationError(message: string, field: string) {
+  reviewerError.value = 'channelDetection.' + message
+  focusReviewerField(field)
+}
+
+function buildReviewerInput(): DetectionVisionReviewerInput | undefined {
+  if (!reviewer.base_url.startsWith('https://')) {
+    reviewerValidationError('reviewerInvalidURL', 'url')
+  } else if (!reviewer.model) {
+    reviewerValidationError('invalidReviewer', 'model')
+  } else if (!reviewerKey.value && !canSubmitWithoutKey.value) {
+    reviewerValidationError('reviewerKeyRequired', 'key')
+  } else {
+    return { ...reviewer, ...(reviewerKey.value ? { api_key: reviewerKey.value } : {}) }
+  }
+}
+
+async function testReviewer() {
+  if (!config.value || saving.value || testingReviewer.value) return
+  resetReviewerFeedback()
+  const input = buildReviewerInput()
+  if (!input) return
+  const groups = config.value.groups.map(({ group_id, model }) => ({ group_id, model }))
+  const request = new AbortController()
+  activeVisionTest = request
+  testingReviewer.value = true
+  try {
+    const { passed, failure } = await channelDetectionAPI.testVision({ vision_reviewer: input, groups }, request.signal)
+    if (request.signal.aborted) return
+    reviewerTestPassed.value = passed
+    if (!passed) {
+      reviewerError.value = failure && reviewerTestFailures.has(failure)
+        ? 'channelDetection.reviewerTestFailures.' + failure
+        : 'channelDetection.reviewerTestError'
+    }
+  } catch (error) {
+    if (request.signal.aborted) return
+    const reason = (error as { reason?: string } | null)?.reason
+    reviewerError.value = reviewerErrors.get(reason ?? '') ?? 'channelDetection.reviewerTestError'
+  } finally {
+    if (activeVisionTest === request) {
+      activeVisionTest = undefined
+      testingReviewer.value = false
+    }
+  }
+}
+
+async function refreshSavedReviewer(settings: DetectionConfig) {
+  try {
+    const { vision_reviewer } = await channelDetectionAPI.config()
+    settings.vision_reviewer = vision_reviewer
+    populateReviewerDraft()
+  } catch {
+    // The PUT already succeeded. Keep the submitted URL and public key status.
+  }
 }
 
 async function save() {
   if (!config.value || saving.value) return
+  const current = config.value
   saved.value = false
   saveError.value = ''
+  resetReviewerFeedback()
   if (config.value.groups.some(group => !group.model)) {
     saveError.value = 'channelDetection.invalidModel'
     return
   }
-  const visionReviewer = { account_id: reviewer.account_id, model: reviewer.model.trim() }
-  if (visionReviewer.account_id && !visionReviewer.model) {
-    saveError.value = 'channelDetection.invalidReviewer'
-    return
-  }
-  const previousReviewer = config.value.vision_reviewer
-  const reviewerChanged = visionReviewer.account_id !== (previousReviewer?.account_id ?? 0)
-    || visionReviewer.model !== (previousReviewer?.model ?? '')
-  const settings = { ...config.value }
-  if (reviewerChanged) {
-    settings.vision_reviewer = visionReviewer
-  } else {
-    // Let the server retain the saved reviewer when only other settings change.
-    delete settings.vision_reviewer
+  const { vision_reviewer: previous, ...otherSettings } = config.value
+  const settings: DetectionConfigInput = otherSettings
+  let reviewerInput: DetectionVisionReviewerInput | undefined
+  const reviewerChanged = hasReviewerDraft.value
+    && (reviewerCleared.value || reviewerKey.value || reviewer.base_url !== previous?.base_url
+      || reviewer.protocol !== (previous?.protocol ?? defaultProtocol) || reviewer.model !== previous?.model)
+  if (reviewerChanged || (!hasReviewerDraft.value && savedCustomReviewer.value && !reviewerCleared.value)) {
+    reviewerInput = buildReviewerInput()
+    if (!reviewerInput) return
+    settings.vision_reviewer = reviewerInput
+  } else if (reviewerCleared.value) {
+    settings.vision_reviewer = {}
   }
   saving.value = true
+  let reviewerErrorField: string | undefined
   try {
     await channelDetectionAPI.save(settings)
-    if (reviewerChanged) config.value = settings
+    reviewerKey.value = ''
+    if (reviewerInput) {
+      current.vision_reviewer = { ...reviewer, has_api_key: true }
+    } else if (reviewerCleared.value) {
+      current.vision_reviewer = null
+    }
+    reviewerCleared.value = false
     saved.value = true
-    if (!config.value.enabled) detectionStore.setPublicEnabled(false)
+    if (!current.enabled) detectionStore.setPublicEnabled(false)
     void detectionStore.refresh(true)
+    if (settings.vision_reviewer) await refreshSavedReviewer(current)
   } catch (error) {
-    const { reason } = error as { reason?: string }
-    saveError.value = (reason && saveErrors[reason]) || 'channelDetection.saveError'
+    const reason = (error as { reason?: string } | null)?.reason
+    const reviewerIssue = reviewerErrors.get(reason ?? '')
+    if (reviewerIssue) {
+      reviewerError.value = reviewerIssue
+      reviewerErrorField = reason === 'CHANNEL_DETECTION_VISION_KEY_REQUIRED' ? 'key' : 'error'
+    } else {
+      saveError.value = saveErrors.get(reason ?? '') ?? 'channelDetection.saveError'
+    }
   } finally {
     saving.value = false
+  }
+  if (reviewerErrorField) {
+    await nextTick()
+    focusReviewerField(reviewerErrorField)
   }
 }
 
 onMounted(load)
+onBeforeUnmount(resetReviewerFeedback)
 </script>

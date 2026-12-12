@@ -108,7 +108,13 @@ func ValidateHTTPSURL(raw string, opts ValidationOptions) (string, error) {
 // ValidateResolvedIP 验证 DNS 解析后的 IP 地址是否安全
 // 用于防止 DNS Rebinding 攻击：在实际 HTTP 请求时调用此函数验证解析后的 IP
 func ValidateResolvedIP(host string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	return ValidateResolvedIPContext(context.Background(), host)
+}
+
+// ValidateResolvedIPContext bounds DNS resolution by the caller's deadline and
+// the default validation timeout.
+func ValidateResolvedIPContext(ctx context.Context, host string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)

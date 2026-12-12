@@ -54,6 +54,7 @@ type ChannelDetectionConfig struct {
 	DailyAnchorTime       *string                       `json:"daily_anchor_time"`
 	Groups                []ChannelDetectionSelection   `json:"groups"`
 	VisionReviewer        *ChannelDetectionVisionConfig `json:"vision_reviewer"`
+	VisionAPIKey          string                        `json:"-"`
 }
 
 type ChannelDetectionGroup struct {
@@ -86,10 +87,11 @@ type ChannelDetectionPublicGroup struct {
 
 type channelDetectionConfigRecord struct {
 	ChannelDetectionConfig
-	Revision           string `json:"revision"`
-	SuspensionRevision string `json:"suspension_revision,omitempty"`
-	VisionRevision     string `json:"vision_revision,omitempty"`
-	stored             string
+	Revision            string `json:"revision"`
+	SuspensionRevision  string `json:"suspension_revision,omitempty"`
+	VisionRevision      string `json:"vision_revision,omitempty"`
+	VisionKeyCiphertext string `json:"vision_key_ciphertext,omitempty"`
+	stored              string
 }
 
 type channelDetectionImage struct {
@@ -181,9 +183,12 @@ func NewChannelDetection(settings SettingRepository, groups AdminService, direct
 	return &ChannelDetection{settings: settings, groups: groups, directory: directory, coordinator: coordinator}
 }
 
-func ProvideChannelDetection(settings SettingRepository, groups AdminService, directory GroupRepository, coordinator ChannelDetectionCoordinator, accounts AccountRepository, upstream HTTPUpstream, slots *ConcurrencyService, rateLimits *RateLimitService, cfg *config.Config) *ChannelDetection {
+func ProvideChannelDetection(settings SettingRepository, groups AdminService, directory GroupRepository, coordinator ChannelDetectionCoordinator, accounts AccountRepository, upstream HTTPUpstream, slots *ConcurrencyService, rateLimits *RateLimitService, cfg *config.Config, encryptor SecretEncryptor, customBudget ChannelDetectionVisionBudget) *ChannelDetection {
 	detection := NewChannelDetection(settings, groups, directory, coordinator)
-	detection.vision = channelDetectionVisionReviewer{accounts: accounts, upstream: upstream, slots: slots, rateLimits: rateLimits, cfg: cfg}
+	detection.vision = channelDetectionVisionReviewer{
+		accounts: accounts, upstream: upstream, slots: slots, rateLimits: rateLimits,
+		cfg: cfg, encryptor: encryptor, customBudget: customBudget,
+	}
 	return detection
 }
 
@@ -303,7 +308,14 @@ func (s *ChannelDetection) Config(ctx context.Context) (ChannelDetectionConfig, 
 	if err == nil && feature == "" {
 		err = errDetectionDisabled
 	}
-	return config.ChannelDetectionConfig, err
+	if err != nil {
+		return ChannelDetectionConfig{}, err
+	}
+	public := config.ChannelDetectionConfig
+	viewer := *public.VisionReviewer
+	viewer.HasAPIKey = config.VisionKeyCiphertext != ""
+	public.VisionReviewer = &viewer
+	return public, nil
 }
 
 func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfig) error {
@@ -315,12 +327,6 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 		return errDetectionDisabled
 	}
 	input.applyDefaults(current.ChannelDetectionConfig)
-	input.VisionReviewer = &ChannelDetectionVisionConfig{
-		AccountID: input.VisionReviewer.AccountID, Model: strings.TrimSpace(input.VisionReviewer.Model),
-	}
-	if !input.VisionReviewer.valid() {
-		return errDetectionVisionConfig
-	}
 	if input.IntervalMinutes < channelDetectionMinInterval || input.IntervalMinutes > channelDetectionMaxInterval ||
 		!input.validPolicy() ||
 		len(input.Groups) > channelDetectionMaxGroups || (input.Enabled && len(input.Groups) == 0) {
@@ -347,12 +353,13 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 		*current.DailyAnchorTime != *input.DailyAnchorTime
 	policyChanged := *current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG
 	groupsChanged := !slices.Equal(current.Groups, input.Groups)
-	visionChanged := *current.VisionReviewer != *input.VisionReviewer
-	if input.VisionReviewer.AccountID != 0 && (visionChanged || groupsChanged) {
-		if _, err := s.vision.target(ctx, *input.VisionReviewer, input.Groups); err != nil {
-			return err
-		}
+	viewer, keyCiphertext, err := s.vision.prepareConfig(ctx, *input.VisionReviewer, input.VisionAPIKey, current, input.Groups, input.Enabled || groupsChanged)
+	if err != nil {
+		return err
 	}
+	input.VisionAPIKey = ""
+	input.VisionReviewer = &viewer
+	visionChanged := *current.VisionReviewer != viewer || current.VisionKeyCiphertext != keyCiphertext
 	if !scheduleChanged && !policyChanged && !visionChanged && !groupsChanged {
 		return nil
 	}
@@ -361,6 +368,7 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 		Revision:               uuid.NewString(),
 		SuspensionRevision:     current.SuspensionRevision,
 		VisionRevision:         current.VisionRevision,
+		VisionKeyCiphertext:    keyCiphertext,
 	}
 	if policyChanged {
 		next.SuspensionRevision = uuid.NewString()
