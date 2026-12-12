@@ -52,6 +52,20 @@ func TestHTTPUpstreamDoCanDisableRedirectsPerRequest(t *testing.T) {
 	require.Zero(t, redirectedCalls.Load())
 }
 
+func TestHTTPUpstreamPublicDirectRejectsPrivateDialAndProxy(t *testing.T) {
+	transport, err := buildUpstreamTransport(poolSettings{}, nil, upstreamProtocolModePublicDirect)
+	require.NoError(t, err)
+	for _, address := range []string{"127.0.0.1:443", "[::1]:443", "100.100.100.200:443", "[::ffff:10.1.1.2]:443"} {
+		conn, err := transport.DialContext(t.Context(), "tcp", address)
+		require.ErrorContains(t, err, "upstream requires a public destination")
+		require.Nil(t, conn)
+	}
+	proxy, err := url.Parse("http://127.0.0.1:8899")
+	require.NoError(t, err)
+	_, err = buildUpstreamTransport(poolSettings{}, proxy, upstreamProtocolModePublicDirect)
+	require.ErrorContains(t, err, "cannot use a proxy")
+}
+
 func TestHTTPUpstreamDoWithTLSPlainHTTPUsesConfiguredHTTPProxy(t *testing.T) {
 	var upstreamCalls atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

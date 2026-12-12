@@ -14,11 +14,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/andybalholm/brotli"
@@ -103,6 +105,7 @@ const (
 	upstreamProtocolModeOpenAIH2         = "openai_h2"
 	upstreamProtocolModeOpenAIH1Fallback = "openai_h1_fallback"
 	upstreamProtocolModeGrok             = "grok"
+	upstreamProtocolModePublicDirect     = "public_direct"
 )
 
 var errUpstreamClientLimitReached = errors.New("upstream client cache limit reached")
@@ -200,13 +203,15 @@ func NewHTTPUpstream(cfg *config.Config) service.HTTPUpstream {
 //   - 调用方必须关闭 resp.Body，否则会导致 inFlight 计数泄漏
 //   - inFlight > 0 的客户端不会被淘汰，确保活跃请求不被中断
 func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID int64, accountConcurrency int) (*http.Response, error) {
-	applyGrokCLIProxyHeaders(req)
-	if err := s.validateRequestHost(req); err != nil {
-		return nil, err
-	}
 	profile := service.HTTPUpstreamProfileDefault
 	if req != nil {
 		profile = service.HTTPUpstreamProfileFromContext(req.Context())
+	}
+	if profile != service.HTTPUpstreamProfilePublicDirect {
+		applyGrokCLIProxyHeaders(req)
+	}
+	if err := s.validateRequestHost(req); err != nil {
+		return nil, err
 	}
 
 	// 获取或创建对应的客户端，并标记请求占用
@@ -218,7 +223,9 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 	// 执行请求（按配置对上游 JSON 请求体做 gzip 压缩）
 	client := s.httpClientForUpstreamRequest(entry.client, req)
 	client = s.httpClientWithGzip(client)
-	client = httpClientWithGrokAccessDeniedFallback(client)
+	if profile != service.HTTPUpstreamProfilePublicDirect {
+		client = httpClientWithGrokAccessDeniedFallback(client)
+	}
 	resp, err := doUpstreamRequest(client, req, accountID, s.upstreamDrainTimeout())
 	if err != nil {
 		s.recordOpenAIHTTP2Failure(profile, entry.protocolMode, entry.proxyKey, err)
@@ -706,7 +713,11 @@ func (s *httpUpstreamService) validateRequestHost(req *http.Request) error {
 	if host == "" {
 		return errors.New("request host is empty")
 	}
-	if err := urlvalidator.ValidateResolvedIP(host); err != nil {
+	check := urlvalidator.ValidateResolvedIP
+	if service.HTTPUpstreamProfileFromContext(req.Context()) == service.HTTPUpstreamProfilePublicDirect {
+		check = func(host string) error { return urlvalidator.ValidateResolvedIPContext(req.Context(), host) }
+	}
+	if err := check(host); err != nil {
 		return err
 	}
 	return nil
@@ -1106,6 +1117,9 @@ func (s *httpUpstreamService) resolveProtocolMode(profile service.HTTPUpstreamPr
 	if profile == service.HTTPUpstreamProfileGrok {
 		return upstreamProtocolModeGrok
 	}
+	if profile == service.HTTPUpstreamProfilePublicDirect {
+		return upstreamProtocolModePublicDirect
+	}
 	if profile != service.HTTPUpstreamProfileOpenAI {
 		return upstreamProtocolModeDefault
 	}
@@ -1404,6 +1418,25 @@ func newUpstreamDialer() *net.Dialer {
 	}
 }
 
+var (
+	upstreamCarrierGradeNAT = netip.MustParsePrefix("100.64.0.0/10")
+	upstreamLocalNetwork    = netip.MustParsePrefix("0.0.0.0/8")
+)
+
+func publicUpstreamDialControl(network, address string, conn syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	ip = ip.Unmap()
+	if err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() ||
+		upstreamCarrierGradeNAT.Contains(ip) || upstreamLocalNetwork.Contains(ip) {
+		return errors.New("upstream requires a public destination")
+	}
+	return upstreamDialControl(network, address, conn)
+}
+
 // buildUpstreamTransport 构建上游请求的 Transport
 // 使用配置文件中的连接池参数，支持生产环境调优
 //
@@ -1434,6 +1467,13 @@ func buildUpstreamTransport(settings poolSettings, proxyURL *url.URL, protocolMo
 		ResponseHeaderTimeout: settings.responseHeaderTimeout,
 	}
 	switch protocolMode {
+	case upstreamProtocolModePublicDirect:
+		if proxyURL != nil {
+			return nil, errors.New("public direct upstream cannot use a proxy")
+		}
+		dialer := newUpstreamDialer()
+		dialer.Control = publicUpstreamDialControl
+		transport.DialContext = dialer.DialContext
 	case upstreamProtocolModeLongStreamH2, upstreamProtocolModeOpenAIH2:
 		transport.ForceAttemptHTTP2 = true
 		// 显式配置 http2 并启用 PING 健康探测，剔除代理/NAT 静默掐断的死连接，

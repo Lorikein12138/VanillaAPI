@@ -37,12 +37,19 @@ func RegisterChannelDetectionRoutes(v1, admin *gin.RouterGroup, detection *servi
 	})
 	settings.PUT("", func(c *gin.Context) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
-		var input service.ChannelDetectionConfig
+		var input struct {
+			service.ChannelDetectionConfig
+			VisionReviewer *service.ChannelDetectionVisionInput `json:"vision_reviewer"`
+		}
 		if err := c.ShouldBindJSON(&input); err != nil {
 			response.BadRequest(c, "Invalid detection configuration")
 			return
 		}
-		if !response.ErrorFrom(c, detection.Save(c.Request.Context(), input)) {
+		if input.VisionReviewer != nil {
+			input.ChannelDetectionConfig.VisionReviewer = &input.VisionReviewer.ChannelDetectionVisionConfig
+			input.VisionAPIKey = input.VisionReviewer.APIKey
+		}
+		if !response.ErrorFrom(c, detection.Save(c.Request.Context(), input.ChannelDetectionConfig)) {
 			response.Success(c, nil)
 		}
 	})
@@ -78,6 +85,20 @@ func registerChannelDetectionActions(settings *gin.RouterGroup, detection *servi
 		groups, err := detection.AdminGroups(c.Request.Context())
 		if !response.ErrorFrom(c, err) {
 			response.Success(c, groups)
+		}
+	})
+	actions.POST("/vision/test", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		var input service.ChannelDetectionVisionTestInput
+		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+			response.BadRequest(c, "Invalid visual review test")
+			return
+		}
+		result, err := detection.TestVision(c.Request.Context(), input)
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, result)
 		}
 	})
 	actions.POST("/groups/:id/trigger", func(c *gin.Context) {

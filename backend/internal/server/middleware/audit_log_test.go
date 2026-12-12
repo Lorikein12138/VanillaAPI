@@ -62,6 +62,31 @@ func (r *auditCaptureRepository) DeleteBefore(context.Context, time.Time, int) (
 	return 0, nil
 }
 
+func TestChannelDetectionVisionCredentialsOmittedFromAudit(t *testing.T) {
+	repository := &auditCaptureRepository{}
+	audit := service.NewAuditLogService(repository, nil)
+	audit.Start()
+	router := gin.New()
+	router.Use(gin.HandlerFunc(NewAuditLogMiddleware(audit)))
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPut, "/api/v1/admin/channel-detection"},
+		{http.MethodPost, "/api/v1/admin/channel-detection/vision/test"},
+	} {
+		router.Handle(route.method, route.path, func(c *gin.Context) { c.Status(http.StatusBadRequest) })
+		request := httptest.NewRequest(route.method, route.path, bytes.NewBufferString(
+			`{"vision_reviewer":{"api_key":"audit-canary-secret"}`))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(httptest.NewRecorder(), request)
+	}
+	audit.Stop()
+	repository.mu.Lock()
+	defer repository.mu.Unlock()
+	require.Len(t, repository.logs, 2)
+	for _, entry := range repository.logs {
+		require.Equal(t, "<credential-bearing body omitted>", entry.RequestBody)
+	}
+}
+
 func TestPromptAuditAdminOperationsUseOmittedBodiesAndAllowlistedDetails(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repository := &auditCaptureRepository{}
