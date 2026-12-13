@@ -683,16 +683,9 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	}
 	escapeCfg := s.service.openAIStickyEscapeConfig()
 	_, adaptive := gatewayAdaptiveRoute(ctx)
-	if adaptive && !req.DisableStickyEscape && !req.PreserveStickyBinding && req.GuardianParentAccountID == 0 {
-		preferLowRate := req.UseUpstreamTokenCost && s.service.openAIWSSchedulerWeightsForRequest(ctx).UpstreamCost > 0
-		if trial := s.service.adaptiveOpenAIStickyTrial(ctx, account, req.RequestedModel, req.RequireCompact, preferLowRate); trial != nil {
-			alternate := req
-			alternate.SessionHash, alternate.StickyAccountID, alternate.StickyWeighted = "", 0, false
-			selection, _, _, _, err := s.selectByLoadBalance(trial, alternate)
-			if acquiredAdaptiveStickyAlternative(trial, selection, err) {
-				_ = s.service.bindOpenAIStickySessionDuringSelection(ctx, req.GroupID, sessionHash, selection.Account.ID)
-				return selection, true, nil
-			}
+	if adaptive {
+		if selection := s.tryAdaptiveStickyAlternative(ctx, req, account, sessionHash); selection != nil {
+			return selection, true, nil
 		}
 	}
 	if reason, errorRate, ttft, shouldEscape := s.shouldEscapeStickyAccount(accountID, escapeCfg); !adaptive && shouldEscape && !req.DisableStickyEscape {
@@ -1171,98 +1164,39 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 	req OpenAIAccountScheduleRequest,
 	plan openAIAccountLoadPlan,
 ) []openAIAccountCandidateScore {
-	buildSelectionOrder := func(pool []openAIAccountCandidateScore, topK int, includeOverflowFallback, explore bool) []openAIAccountCandidateScore {
-		if len(pool) == 0 || topK <= 0 {
+	buildSelectionOrder := func(pool []openAIAccountCandidateScore, explore bool) []openAIAccountCandidateScore {
+		if len(pool) == 0 || plan.topK <= 0 {
 			return nil
 		}
-		groupTopK := topK
+		groupTopK := plan.topK
 		if groupTopK > len(pool) {
 			groupTopK = len(pool)
 		}
-		var ranked []openAIAccountCandidateScore
-		var adaptiveFirst bool
-		var immediateProbe []openAIAccountCandidateScore
-		if route, enabled := gatewayAdaptiveRoute(ctx); enabled && !route.protected && req.StickyAccountID == 0 && req.StickyPreviousAccountID == 0 && req.GuardianParentAccountID == 0 && !req.PreserveStickyBinding && req.PreviousResponseID == "" {
-			ordered := append([]openAIAccountCandidateScore(nil), pool...)
-			sort.SliceStable(ordered, func(i, j int) bool { return isOpenAIAccountCandidateBetter(ordered[i], ordered[j]) })
-			rateOrder := openAILegacyUpstreamRateOrder{}
-			weights := s.service.openAIWSSchedulerWeightsForRequest(ctx)
-			if req.UseUpstreamTokenCost && weights.UpstreamCost > 0 {
-				accounts := make([]*Account, 0, len(ordered))
-				for _, item := range ordered {
-					accounts = append(accounts, item.account)
-				}
-				rateOrder = newOpenAILegacyUpstreamRateOrder(accounts, time.Now(), s.service.openAIOAuthSchedulingRateMultiplier(ctx))
-			}
-			loads := make(map[int64]openAIAccountCandidateScore, len(ordered))
-			for _, item := range ordered {
-				loads[item.account.ID] = item
-			}
-			compactPeers := adaptiveOpenAIHealthPeers(req.RequireCompact)
-			healthPeers := func(a, b *Account) bool {
-				return loads[a.ID].loadInfo.LoadRate < 100 && loads[b.ID].loadInfo.LoadRate < 100 && compactPeers(a, b)
-			}
-			originalFirst := ordered[0].account.ID
-			var normalOrder []openAIAccountCandidateScore
-			var probeBaseline int
-			var streamChoice adaptiveStreamChoice
-			adaptiveFirst, probeBaseline = rankAdaptivePoolWithProbe(ctx, ordered, func(item openAIAccountCandidateScore) *Account { return item.account },
-				adaptiveOpenAIModel(ctx, req.RequestedModel, req.RequireCompact), func(a, b *Account) bool {
-					return healthPeers(a, b) && rateOrder.compare(a, b) == 0
-				}, explore && len(req.ExcludedIDs) == 0, adaptiveProbeOptions[openAIAccountCandidateScore]{waitOrder: &normalOrder, healthPeers: healthPeers, streamChoice: &streamChoice, streamModel: req.RequestedModel, canProbe: func(a *Account) bool {
-					item := loads[a.ID]
-					return !item.loadKnown || a.Concurrency <= 0 || item.loadInfo.CurrentConcurrency < a.Concurrency
-				}})
-			if streamChoice.accountID > 0 {
-				for _, item := range ordered {
-					if item.account.ID == streamChoice.accountID {
-						item.adaptiveProbeOnly = true
-						item.streamChoice = &streamChoice
-						immediateProbe = []openAIAccountCandidateScore{item}
-						break
-					}
-				}
-			}
-			if probeBaseline > 0 {
-				probe := ordered[0]
-				probe.adaptiveProbeOnly = true
-				immediateProbe = []openAIAccountCandidateScore{probe}
-				ordered = normalOrder
-				adaptiveFirst = ordered[0].account.ID != originalFirst
-			}
-			adaptiveFirst = adaptiveFirst || adaptiveTextStream(route)
-			if adaptiveFirst {
-				ranked = ordered[:groupTopK]
-			}
-		}
-		if !adaptiveFirst {
-			ranked = selectTopKOpenAICandidates(pool, groupTopK)
-		}
-		var primary []openAIAccountCandidateScore
-		if adaptiveFirst {
-			primary = ranked
-		}
-		if req.StickyWeighted {
-			for _, stickyID := range []int64{req.StickyPreviousAccountID, req.StickyAccountID} {
-				if stickyID <= 0 {
-					continue
-				}
-				for i, candidate := range ranked {
-					if candidate.account != nil && candidate.account.ID == stickyID {
-						primary = append([]openAIAccountCandidateScore{candidate}, ranked[:i]...)
-						primary = append(primary, ranked[i+1:]...)
-						break
-					}
-				}
-				if len(primary) > 0 {
-					break
-				}
-			}
-		}
+		primary, immediateProbe := s.adaptiveOpenAIPrimary(ctx, req, pool, groupTopK, explore)
 		if len(primary) == 0 {
-			primary = buildOpenAIWeightedSelectionOrder(ranked, req)
+			ranked := selectTopKOpenAICandidates(pool, groupTopK)
+			if req.StickyWeighted {
+				for _, stickyID := range []int64{req.StickyPreviousAccountID, req.StickyAccountID} {
+					if stickyID <= 0 {
+						continue
+					}
+					for i, candidate := range ranked {
+						if candidate.account != nil && candidate.account.ID == stickyID {
+							primary = append([]openAIAccountCandidateScore{candidate}, ranked[:i]...)
+							primary = append(primary, ranked[i+1:]...)
+							break
+						}
+					}
+					if len(primary) > 0 {
+						break
+					}
+				}
+			}
+			if len(primary) == 0 {
+				primary = buildOpenAIWeightedSelectionOrder(ranked, req)
+			}
 		}
-		if !includeOverflowFallback || groupTopK >= len(pool) {
+		if !plan.includeOverflowFallback || groupTopK >= len(pool) {
 			return append(immediateProbe, primary...)
 		}
 
@@ -1281,6 +1215,7 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 		})
 		return append(immediateProbe, append(primary, overflow...)...)
 	}
+
 	if req.RequireCompact {
 		supported := make([]openAIAccountCandidateScore, 0, len(plan.candidates))
 		unknown := make([]openAIAccountCandidateScore, 0, len(plan.candidates))
@@ -1293,15 +1228,15 @@ func (s *defaultOpenAIAccountScheduler) buildOpenAISelectionOrder(
 			}
 		}
 		selectionOrder := make([]openAIAccountCandidateScore, 0, len(plan.allCandidates))
-		selectionOrder = append(selectionOrder, buildSelectionOrder(supported, plan.topK, plan.includeOverflowFallback, true)...)
-		selectionOrder = append(selectionOrder, buildSelectionOrder(unknown, plan.topK, plan.includeOverflowFallback, len(supported) == 0)...)
+		selectionOrder = append(selectionOrder, buildSelectionOrder(supported, true)...)
+		selectionOrder = append(selectionOrder, buildSelectionOrder(unknown, len(supported) == 0)...)
 		if len(plan.staleSnapshotCompactRetry) > 0 && s.service.schedulerSnapshot != nil {
 			selectionOrder = append(selectionOrder, sortOpenAICompactRetryCandidates(plan.staleSnapshotCompactRetry)...)
 		}
 		return selectionOrder
 	}
 
-	return buildSelectionOrder(plan.candidates, plan.topK, plan.includeOverflowFallback, true)
+	return buildSelectionOrder(plan.candidates, true)
 }
 
 func sortOpenAICompactRetryCandidates(pool []openAIAccountCandidateScore) []openAIAccountCandidateScore {
@@ -2635,23 +2570,6 @@ func (s *OpenAIGatewayService) selectLegacyAccountByPreviousResponse(
 		_ = s.bindOpenAIStickySessionDuringSelection(ctx, groupID, sessionHash, account.ID)
 	}
 	return selection, true, nil
-}
-
-func (s *OpenAIGatewayService) adaptivePreviousResponseRequiresOwner(ctx context.Context, groupID *int64, responseID string, canRebuild bool) bool {
-	route, enabled := gatewayAdaptiveRoute(ctx)
-	if !enabled || strings.TrimSpace(responseID) == "" {
-		return false
-	}
-	if route.transport != "ws" || !canRebuild {
-		return true
-	}
-	store := s.getOpenAIWSStateStore()
-	if store == nil {
-		return false
-	}
-	// Snapshot the binding before eligibility checks can reject or clear it.
-	owner, _ := store.GetResponseAccount(ctx, derefGroupID(groupID), responseID)
-	return owner > 0
 }
 
 func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(

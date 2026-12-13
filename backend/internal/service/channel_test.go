@@ -785,3 +785,27 @@ func TestSupportedModels_MappedValueIsNotStandaloneCandidate(t *testing.T) {
 	require.Equal(t, "client-name", got[0].Name)
 	require.Equal(t, int64(1), got[0].Pricing.ID)
 }
+
+func TestSupportedModels_TargetVisibilityIsPlatformLocal(t *testing.T) {
+	ch := &Channel{
+		ModelMapping: map[string]map[string]string{
+			"openai": {"alias": "  PRIVATE  ", "other": "public-v1", "public-*": "*"},
+		},
+		ModelPricing: []ChannelModelPricing{
+			{ID: 1, Platform: "openai", Models: []string{"private", "public-v1"}},
+			{ID: 2, Platform: "gemini", Models: []string{"private"}},
+		},
+	}
+
+	got := ch.SupportedModels()
+	require.Len(t, got, 4)
+	require.Equal(t, "gemini", got[0].Platform)
+	require.Equal(t, "private", got[0].Name)
+	require.Equal(t, int64(2), got[0].Pricing.ID)
+	require.Equal(t, "alias", got[1].Name)
+	require.Nil(t, got[1].Pricing)
+	require.Equal(t, "other", got[2].Name)
+	require.Nil(t, got[2].Pricing)
+	require.Equal(t, "public-v1", got[3].Name)
+	require.Equal(t, int64(1), got[3].Pricing.ID)
+}

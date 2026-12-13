@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -29,6 +30,8 @@ type paymentOrderLifecycleQueryProvider struct {
 	responses         []*payment.QueryOrderResponse
 	resp              *payment.QueryOrderResponse
 	queryErr          error
+	cancelQuery       context.CancelFunc
+	cancelErr         error
 }
 
 type paymentOrderLifecycleRedeemRepo struct {
@@ -61,6 +64,10 @@ func (p *paymentOrderLifecycleQueryProvider) CreatePayment(context.Context, paym
 func (p *paymentOrderLifecycleQueryProvider) QueryOrder(_ context.Context, tradeNo string) (*payment.QueryOrderResponse, error) {
 	p.lastQueryTradeNo = tradeNo
 	p.queryCalls++
+	if p.cancelQuery != nil {
+		p.cancelQuery()
+		return nil, context.Canceled
+	}
 	if p.queryErr != nil {
 		return nil, p.queryErr
 	}
@@ -85,7 +92,7 @@ func (p *paymentOrderLifecycleQueryProvider) Refund(context.Context, payment.Ref
 func (p *paymentOrderLifecycleQueryProvider) CancelPayment(_ context.Context, tradeNo string) error {
 	p.lastCancelTradeNo = tradeNo
 	p.cancelCalls++
-	return nil
+	return p.cancelErr
 }
 
 func (r *paymentOrderLifecycleRedeemRepo) Create(context.Context, *RedeemCode) error {
@@ -870,10 +877,8 @@ func newPaymentOrderLifecycleTestClient(t *testing.T) *dbent.Client {
 	return client
 }
 
-// Reproduces a production incident: the upstream status query failed with
-// "connection reset by peer" right at expiry, and the order was expired
-// without knowing whether it had been paid.
-func TestExpireTimedOutOrdersKeepsOrderPendingWhenUpstreamQueryFails(t *testing.T) {
+func newExpiryFixture(t *testing.T, provider *paymentOrderLifecycleQueryProvider) (*PaymentService, func(string, time.Time) *dbent.PaymentOrder) {
+	t.Helper()
 	ctx := context.Background()
 	client := newPaymentOrderLifecycleTestClient(t)
 
@@ -905,13 +910,201 @@ func TestExpireTimedOutOrdersKeepsOrderPendingWhenUpstreamQueryFails(t *testing.
 		require.NoError(t, err)
 		return order
 	}
-	justTimedOut := createOrder("sub2_expire_query_failed_recent", time.Now().Add(-time.Minute))
-	longTimedOut := createOrder("sub2_expire_query_failed_old", time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
 
 	registry := payment.NewRegistry()
+	if provider != nil {
+		registry.Register(provider)
+	}
+	return &PaymentService{entClient: client, registry: registry, providersLoaded: true}, createOrder
+}
+
+func TestExpireTimedOutOrdersUncertainResults(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		provider *paymentOrderLifecycleQueryProvider
+	}{
+		{"missing-provider", nil},
+		{"nil-response", &paymentOrderLifecycleQueryProvider{}},
+		{"unverified-pending", &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPending}}},
+		{"unknown-status", &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: "unknown"}}},
+		{"invalid-paid-amount", &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPaid}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			svc, create := newExpiryFixture(t, tt.provider)
+			recent := create("recent", time.Now().Add(-time.Minute))
+			old := create("old", time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
+			expired, err := svc.ExpireTimedOutOrders(ctx)
+			require.NoError(t, err)
+			require.Equal(t, 1, expired)
+			require.Equal(t, OrderStatusPending, svc.entClient.PaymentOrder.GetX(ctx, recent.ID).Status)
+			require.Equal(t, OrderStatusExpired, svc.entClient.PaymentOrder.GetX(ctx, old.ID).Status)
+			if tt.provider != nil {
+				require.Zero(t, tt.provider.cancelCalls)
+			}
+			outcome, err := svc.CancelOrder(ctx, recent.ID, recent.UserID)
+			require.NoError(t, err)
+			require.Equal(t, checkPaidResultCancelled, outcome)
+		})
+	}
+}
+
+func TestExpireTimedOutOrdersTerminalSkipsCancel(t *testing.T) {
+	for _, status := range []string{payment.ProviderStatusExpired, payment.ProviderStatusCancelled, payment.ProviderStatusFailed} {
+		t.Run(status, func(t *testing.T) {
+			provider := &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: status}}
+			svc, create := newExpiryFixture(t, provider)
+			create("terminal", time.Now().Add(-time.Minute))
+			n, err := svc.ExpireTimedOutOrders(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, 1, n)
+			require.Zero(t, provider.cancelCalls)
+		})
+	}
+}
+
+func TestExpireTimedOutOrdersCancelFailure(t *testing.T) {
+	ctx := context.Background()
+	provider := &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPending, PendingVerified: true}, cancelErr: errors.New("close failed")}
+	svc, create := newExpiryFixture(t, provider)
+	recent := create("recent", time.Now().Add(-time.Minute))
+	old := create("old", time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
+	n, err := svc.ExpireTimedOutOrders(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, 2, provider.cancelCalls)
+	require.Equal(t, OrderStatusPending, svc.entClient.PaymentOrder.GetX(ctx, recent.ID).Status)
+	require.Equal(t, OrderStatusExpired, svc.entClient.PaymentOrder.GetX(ctx, old.ID).Status)
+	result, err := svc.CancelOrder(ctx, recent.ID, recent.UserID)
+	require.NoError(t, err)
+	require.Equal(t, checkPaidResultCancelled, result)
+	require.Equal(t, 3, provider.cancelCalls)
+}
+
+func TestExpireTimedOutOrdersAdvancesPastPending(t *testing.T) {
+	ctx := context.Background()
+	provider := &paymentOrderLifecycleQueryProvider{queryErr: errors.New("unavailable")}
+	svc, create := newExpiryFixture(t, provider)
+	for i := 0; i < paymentExpiryPageSize+1; i++ {
+		create(fmt.Sprintf("keep-%03d", i), time.Now().Add(-time.Minute))
+	}
+	old := create("expire", time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
+	expired, err := svc.ExpireTimedOutOrders(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, expired)
+	require.Equal(t, paymentExpiryPageSize+2, provider.queryCalls)
+	require.Equal(t, OrderStatusExpired, svc.entClient.PaymentOrder.GetX(ctx, old.ID).Status)
+}
+
+func TestExpireTimedOutOrdersLastQueryCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := &paymentOrderLifecycleQueryProvider{cancelQuery: cancel}
+	svc, create := newExpiryFixture(t, provider)
+	order := create("cancel-last", time.Now().Add(-time.Minute))
+	n, cursor, err := svc.expireTimedOutOrders(ctx, 0)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, n)
+	require.Zero(t, cursor)
+	require.Equal(t, OrderStatusPending, svc.entClient.PaymentOrder.GetX(context.Background(), order.ID).Status)
+	provider.cancelQuery = nil
+	provider.resp = &payment.QueryOrderResponse{Status: payment.ProviderStatusPending, PendingVerified: true}
+	n, _, err = svc.expireTimedOutOrders(context.Background(), cursor)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, 2, provider.queryCalls)
+}
+
+func TestExpireTimedOutOrdersResumesInterruptedSweep(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	provider := &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPending, PendingVerified: true}}
+	svc, create := newExpiryFixture(t, provider)
+	first := create("slow", time.Now().Add(-time.Minute))
+	last := create("later", time.Now().Add(-time.Minute))
+	svc.entClient.PaymentOrder.Use(func(next dbent.Mutator) dbent.Mutator {
+		return dbent.MutateFunc(func(c context.Context, m dbent.Mutation) (dbent.Value, error) {
+			if c == ctx {
+				cancel()
+				return nil, c.Err()
+			}
+			return next.Mutate(c, m)
+		})
+	})
+	n, cursor, err := svc.expireTimedOutOrders(ctx, 0)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, n)
+	require.Equal(t, first.ID, cursor)
+	n, cursor, err = svc.expireTimedOutOrders(context.Background(), cursor)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Zero(t, cursor)
+	require.Equal(t, OrderStatusExpired, svc.entClient.PaymentOrder.GetX(context.Background(), last.ID).Status)
+	require.Equal(t, OrderStatusPending, svc.entClient.PaymentOrder.GetX(context.Background(), first.ID).Status)
+	n, err = svc.ExpireTimedOutOrders(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
+func TestExpireTimedOutOrdersEasyPayPendingEvidence(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		expected   int
+	}{
+		{"ambiguous", `{"code":1,"status":0,"trade_status":"UNKNOWN"}`, 0},
+		{"verified", `{"code":1,"status":0}`, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newEasyPayTerminalFixture(t, "qrcode", terminalQueryBody(tt.body))
+			f.order.Update().SetExpiresAt(time.Now().Add(-time.Minute)).SaveX(ctx)
+			n, err := f.svc.ExpireTimedOutOrders(ctx)
+			require.NoError(t, err)
+			require.Equal(t, tt.expected, n)
+			require.Equal(t, int32(1), f.queries.Load())
+		})
+	}
+}
+
+func TestExpireTimedOutOrdersPartialFailure(t *testing.T) {
+	ctx := context.Background()
+	provider := &paymentOrderLifecycleQueryProvider{resp: &payment.QueryOrderResponse{Status: payment.ProviderStatusPending, PendingVerified: true}}
+	svc, create := newExpiryFixture(t, provider)
+	first := create("first", time.Now().Add(-time.Minute))
+	second := create("second", time.Now().Add(-time.Minute))
+	third := create("third", time.Now().Add(-time.Minute))
+	injected := errors.New("injected update failure")
+	var updates int
+	svc.entClient.PaymentOrder.Use(func(next dbent.Mutator) dbent.Mutator {
+		return dbent.MutateFunc(func(ctx context.Context, m dbent.Mutation) (dbent.Value, error) {
+			updates++
+			switch updates {
+			case 1:
+				return nil, injected
+			case 2:
+				return 0, nil // Another worker won the status compare-and-set.
+			}
+			return next.Mutate(ctx, m)
+		})
+	})
+	expired, err := svc.ExpireTimedOutOrders(ctx)
+	require.ErrorIs(t, err, injected)
+	require.Equal(t, 1, expired)
+	require.Equal(t, OrderStatusPending, svc.entClient.PaymentOrder.GetX(ctx, first.ID).Status)
+	require.Equal(t, OrderStatusPending, svc.entClient.PaymentOrder.GetX(ctx, second.ID).Status)
+	require.Equal(t, OrderStatusExpired, svc.entClient.PaymentOrder.GetX(ctx, third.ID).Status)
+}
+
+// Reproduces a production incident: the upstream status query failed with
+// "connection reset by peer" right at expiry, and the order was expired
+// without knowing whether it had been paid.
+func TestExpireTimedOutOrdersKeepsOrderPendingWhenUpstreamQueryFails(t *testing.T) {
+	ctx := context.Background()
 	provider := &paymentOrderLifecycleQueryProvider{queryErr: errors.New("read: connection reset by peer")}
-	registry.Register(provider)
-	svc := &PaymentService{entClient: client, registry: registry, providersLoaded: true}
+	svc, createOrder := newExpiryFixture(t, provider)
+	client := svc.entClient
+	justTimedOut := createOrder("sub2_expire_query_failed_recent", time.Now().Add(-time.Minute))
+	longTimedOut := createOrder("sub2_expire_query_failed_old", time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
 
 	expired, err := svc.ExpireTimedOutOrders(ctx)
 	require.NoError(t, err)

@@ -2,7 +2,9 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
@@ -11,12 +13,41 @@ import (
 // plazaGroupDirectory 保存单个活跃组在一次 ListGroups 中的成员快照，并按请求平台缓存汇总后的来源模式。
 // 快照只在本次请求内使用：不跨请求缓存，也不修改成员账号或其 mapping。
 type plazaGroupDirectory struct {
-	accounts []Account
-	patterns map[string][]string
+	accounts  []Account
+	patterns  map[string][]string
+	allowlist GroupModelAllowlist
 }
 
 func newPlazaGroupDirectory(accounts []Account) *plazaGroupDirectory {
 	return &plazaGroupDirectory{accounts: accounts, patterns: make(map[string][]string)}
+}
+
+// loadPlazaDirectories 将动态白名单和成员模式限定在同一份请求内快照中。
+func (s *ModelPlazaService) loadPlazaDirectories(ctx context.Context, groups []Group) (map[int64]*plazaGroupDirectory, error) {
+	ids := make([]int64, len(groups))
+	for i := range groups {
+		ids[i] = groups[i].ID
+	}
+	members, err := loadGroupModelMembers(ctx, s.accountRepo, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list members for model plaza: %w", err)
+	}
+	directories := make(map[int64]*plazaGroupDirectory, len(groups))
+	for i := range groups {
+		group := &groups[i]
+		accounts := members[group.ID]
+		directory := newPlazaGroupDirectory(accounts)
+		if group.ModelAllowlist.Enabled {
+			directory.allowlist = ResolveEffectiveGroupModelAllowlist(group.ModelAllowlist, accounts)
+		}
+		directories[group.ID] = directory
+	}
+	return directories, nil
+}
+
+func (d *plazaGroupDirectory) allows(platform, model string) bool {
+	return d.declares(platform, model) &&
+		(!d.allowlist.Enabled || plazaDisplayPatternAllows(d.allowlist.Models, model))
 }
 
 // declares 报告组内成员是否为 platform 下的 model 提供来源声明。无成员时任何候选都不满足。

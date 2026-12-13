@@ -1,6 +1,9 @@
 package service
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
 
 // InvalidateAuthCacheByKey 清除指定 API Key 的认证缓存
 func (s *APIKeyService) InvalidateAuthCacheByKey(ctx context.Context, key string) {
@@ -35,14 +38,44 @@ func (s *APIKeyService) InvalidateAuthCacheByGroupID(ctx context.Context, groupI
 	s.deleteAuthCacheByKeys(ctx, keys)
 }
 
+// Optional so existing cache adapters can keep using single-key invalidation.
+type authCacheBatchInvalidator interface {
+	InvalidateAuthCacheBatch(context.Context, []string) error
+}
+
 func (s *APIKeyService) deleteAuthCacheByKeys(ctx context.Context, keys []string) {
-	if len(keys) == 0 {
+	const batchSize = 100
+	cache, ok := s.cache.(authCacheBatchInvalidator)
+	if !ok {
+		for _, key := range keys {
+			s.InvalidateAuthCacheByKey(ctx, key)
+		}
 		return
 	}
-	for _, key := range keys {
-		if key == "" {
+	batch := make([]string, 0, min(batchSize, len(keys)))
+	for i, key := range keys {
+		if key != "" {
+			batch = append(batch, s.authCacheKey(key))
+		}
+		if len(batch) == 0 || (len(batch) < batchSize && i+1 < len(keys)) {
 			continue
 		}
-		s.deleteAuthCache(ctx, s.authCacheKey(key))
+		for _, k := range batch {
+			s.invalidateLocalAuthCache(k)
+		}
+		// Replaying a partially delivered batch is safe. Never turn a Redis outage
+		// into a separate retry for every key.
+		err := cache.InvalidateAuthCacheBatch(ctx, batch)
+		if err != nil && ctx.Err() == nil {
+			err = cache.InvalidateAuthCacheBatch(ctx, batch)
+		}
+		if err != nil {
+			slog.Warn("auth cache batch invalidation failed", "count", len(batch))
+		}
+		// A concurrent local lookup may have read L2 before the pipeline completed.
+		for _, k := range batch {
+			s.invalidateLocalAuthCache(k)
+		}
+		batch = batch[:0]
 	}
 }

@@ -62,7 +62,7 @@ type stagedMedia struct {
 	mime   string
 	data   []byte
 	timer  *time.Timer
-	upload sync.Mutex
+	upload chan struct{}
 	// A provider file ID is valid only with the credentials used to create it.
 	remote map[[32]byte]string
 }
@@ -113,7 +113,7 @@ func (s *OpenAIGatewayService) StageAstraFile(key *APIKey, r io.Reader) (AstraFi
 			ID: id, Object: "file", Purpose: "user_data", Filename: "media." + ext,
 			Bytes: len(data), CreatedAt: now.Unix(), ExpiresAt: now.Add(astraFileTTL).Unix(),
 		},
-		owner: owner, mime: mime, data: data, remote: make(map[[32]byte]string),
+		owner: owner, mime: mime, data: data, upload: make(chan struct{}, 1), remote: make(map[[32]byte]string),
 	}
 	store.Lock()
 	defer store.Unlock()
@@ -147,10 +147,27 @@ func (s *OpenAIGatewayService) RemoveAstraFile(key *APIKey, id string) bool {
 	return false
 }
 
+func astraAudioMode(account *Account) string {
+	if account == nil || !account.IsOpenAIApiKey() {
+		return ""
+	}
+	mode, _ := account.Extra[astraAudioModeKey].(string)
+	return mode
+}
+
+// Only explicit Astra settings override Codex audio discovery on a Responses route.
+func astraAudioInputOverride(account *Account, modelID string) (enabled, override bool) {
+	mode := astraAudioMode(account)
+	if (mode != "enabled" && mode != "disabled") || openai.GPT63ModelID(modelID) != "gpt-6.3-astra" {
+		return false, false
+	}
+	return mode == "enabled", true
+}
+
 // model is the final mapped name, never apply an account mapping twice.
 // WS ingress has already rewritten the model field before this point.
 func (s *OpenAIGatewayService) resolveAstraFiles(ctx context.Context, c *gin.Context, a *Account, model string, body []byte) ([]byte, error) {
-	disabled := a != nil && a.IsOpenAIApiKey() && a.Extra[astraAudioModeKey] == "disabled"
+	disabled := astraAudioMode(a) == "disabled"
 	if !disabled && !bytes.Contains(body, []byte(astraFilePrefix)) && !bytes.Contains(body, []byte(`\u`)) {
 		return body, nil
 	}
@@ -298,8 +315,14 @@ func (s *OpenAIGatewayService) uploadAstraVideo(ctx context.Context, a *Account,
 		return "", errMediaUpload
 	}
 	scope := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s\x00%s", a.ID, base, token)))
-	f.upload.Lock()
-	defer f.upload.Unlock()
+	// Serialize uploads per file without trapping canceled requests and their
+	// expansion budget behind a slow upstream.
+	select {
+	case f.upload <- struct{}{}:
+		defer func() { <-f.upload }()
+	case <-ctx.Done():
+		return "", errMediaUpload
+	}
 	if id := f.remote[scope]; id != "" {
 		return id, nil
 	}

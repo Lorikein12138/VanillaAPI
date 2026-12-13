@@ -129,7 +129,7 @@ type channelDetectionGroupDirectory interface {
 }
 
 type channelDetectionDirectoryModels interface {
-	resolveAdminGroupModelAllowlist(context.Context, *Group) error
+	resolveGroupModelPolicies(context.Context, []*Group) error
 	validateSimpleModeGroupAccess(*Group) error
 }
 
@@ -483,15 +483,19 @@ func (s *ChannelDetection) GroupOptions(ctx context.Context) ([]ChannelDetection
 		if err != nil {
 			return nil, err
 		}
+		targets := make([]*Group, 0, len(groups))
+		for i := range groups {
+			if !groups[i].ClaudeCodeOnly && !strings.EqualFold(groups[i].Status, "deleted") {
+				targets = append(targets, &groups[i])
+			}
+		}
+		if err := resolver.resolveGroupModelPolicies(ctx, targets); err != nil {
+			return nil, err
+		}
 		for i := range groups {
 			group := &groups[i]
 			if strings.EqualFold(group.Status, "deleted") {
 				continue
-			}
-			if !group.ClaudeCodeOnly {
-				if err := resolver.resolveAdminGroupModelAllowlist(ctx, group); err != nil {
-					return nil, err
-				}
 			}
 			options = append(options, ChannelDetectionGroup{
 				Platform: group.Platform, DisplayCategory: group.DisplayCategory, RateMultiplier: group.RateMultiplier,

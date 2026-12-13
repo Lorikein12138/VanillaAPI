@@ -31,28 +31,34 @@ func (s *adminServiceImpl) resolveAdminGroupModelAllowlist(ctx context.Context, 
 	if group == nil {
 		return nil
 	}
-	if !group.ModelAllowlist.Enabled {
-		group.ModelAllowlistSourceAccountCount = 0
-		return nil
-	}
-	memberRepo, ok := s.accountRepo.(AccountGroupMembersRepository)
-	if !ok {
-		return fmt.Errorf("resolve model allowlist for group %d: account group member repository is unavailable", group.ID)
-	}
-	accounts, err := memberRepo.ListAllByGroup(ctx, group.ID)
-	if err != nil {
-		return fmt.Errorf("resolve model allowlist for group %d: %w", group.ID, err)
-	}
-	group.ModelAllowlist = ResolveEffectiveGroupModelAllowlist(group.ModelAllowlist, accounts)
-	group.ModelAllowlistSourceAccountCount = CountAccountModelAllowlistSources(accounts)
-	return nil
+	return s.resolveGroupModelPolicies(ctx, []*Group{group})
 }
 
 func (s *adminServiceImpl) resolveAdminGroupModelAllowlists(ctx context.Context, groups []Group) error {
+	targets := make([]*Group, len(groups))
 	for i := range groups {
-		if err := s.resolveAdminGroupModelAllowlist(ctx, &groups[i]); err != nil {
-			return err
+		targets[i] = &groups[i]
+	}
+	return s.resolveGroupModelPolicies(ctx, targets)
+}
+
+func (s *adminServiceImpl) resolveGroupModelPolicies(ctx context.Context, groups []*Group) error {
+	var ids []int64
+	for _, group := range groups {
+		if group.ModelAllowlist.Enabled {
+			ids = append(ids, group.ID)
 		}
+	}
+	members, err := loadGroupModelMembers(ctx, s.accountRepo, ids)
+	if err != nil {
+		return fmt.Errorf("resolve group model allowlists: %w", err)
+	}
+	for _, group := range groups {
+		if !group.ModelAllowlist.Enabled {
+			group.ModelAllowlistSourceAccountCount = 0
+			continue
+		}
+		group.ModelAllowlist.Models, group.ModelAllowlistSourceAccountCount = buildAccountModelAllowlistUnion(members[group.ID])
 	}
 	return nil
 }

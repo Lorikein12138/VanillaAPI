@@ -32,6 +32,35 @@ func TestAstraMediaCatalog(t *testing.T) {
 	require.False(t, accountCodexModelSupportsAudioInput(&a, model, nil))
 }
 
+func TestAstraAudioOverridePrecedence(t *testing.T) {
+	const model = "gpt-6.3-astra"
+	const relay = "https://relay.example/v1"
+	const official = "https://api.openai.com/v1"
+	for _, tc := range []struct {
+		name, accountType, baseURL, mode string
+		modalities                       []string
+		want                             bool
+	}{
+		{"official fallback", AccountTypeAPIKey, official, "auto", nil, true},
+		{"relay fallback", AccountTypeAPIKey, relay, "auto", nil, false},
+		{"relay declares audio", AccountTypeAPIKey, relay, "auto", []string{"audio"}, true},
+		{"official excludes audio", AccountTypeAPIKey, official, "auto", []string{"text"}, false},
+		{"explicit enable", AccountTypeAPIKey, relay, "enabled", []string{"text"}, true},
+		{"explicit disable", AccountTypeAPIKey, official, "disabled", []string{"audio"}, false},
+		{"ignore stale setting on OAuth", AccountTypeOAuth, official, "disabled", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &Account{
+				Platform:    PlatformOpenAI,
+				Type:        tc.accountType,
+				Credentials: map[string]any{"base_url": tc.baseURL},
+				Extra:       map[string]any{astraAudioModeKey: tc.mode},
+			}
+			require.Equal(t, tc.want, accountCodexModelSupportsAudioInput(account, model, tc.modalities))
+		})
+	}
+}
+
 func TestAstraMediaAudioBridge(t *testing.T) {
 	body := `{"model":"gpt-6.3-astra","input":[{"role":"user","content":[{"type":"input_audio","audio_url":"data:audio/mpeg;base64,YWJj"}]}]}`
 	c, rec := newSolToolsFallbackContext(body)

@@ -124,20 +124,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 	if err != nil {
 		return nil, fmt.Errorf("list active groups: %w", err)
 	}
-	memberRepo, hasMemberRepo := s.accountRepo.(AccountGroupMembersRepository)
-	directories := make(map[int64]*plazaGroupDirectory, len(groups))
-	for i := range groups {
-		if !hasMemberRepo {
-			return nil, fmt.Errorf("list members for model plaza group %d: account group member repository is unavailable", groups[i].ID)
-		}
-		accounts, listErr := memberRepo.ListAllByGroup(ctx, groups[i].ID)
-		if listErr != nil {
-			return nil, fmt.Errorf("list members for model plaza group %d: %w", groups[i].ID, listErr)
-		}
-		directories[groups[i].ID] = newPlazaGroupDirectory(accounts)
-		if groups[i].ModelAllowlist.Enabled {
-			groups[i].ModelAllowlist = ResolveEffectiveGroupModelAllowlist(groups[i].ModelAllowlist, accounts)
-		}
+	directories, err := s.loadPlazaDirectories(ctx, groups)
+	if err != nil {
+		return nil, err
 	}
 
 	sort.SliceStable(channels, func(i, j int) bool {
@@ -208,11 +197,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 					continue
 				}
 				// 组来源过滤先于同名索引：未获声明的候选不能占据索引或借价影响合法候选。
-				if !directories[gid].declares(m.Platform, m.Name) {
-					continue
-				}
-				group := groupEnt[gid]
-				if group.ModelAllowlist.Enabled && !plazaDisplayPatternAllows(group.ModelAllowlist.Models, m.Name) {
+				if !directories[gid].allows(m.Platform, m.Name) {
 					continue
 				}
 				key := modelKey{platform: m.Platform, name: m.Name}

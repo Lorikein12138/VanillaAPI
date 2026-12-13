@@ -31,7 +31,13 @@ func (r *baselineV0219CountingAPIKeyRepository) GetByKeyForAuth(ctx context.Cont
 
 type baselineV0219CountingAPIKeyCache struct {
 	service.APIKeyCache
+	batches   atomic.Int64
 	authReads atomic.Int64
+}
+
+func (c *baselineV0219CountingAPIKeyCache) InvalidateAuthCacheBatch(ctx context.Context, keys []string) error {
+	c.batches.Add(1)
+	return c.APIKeyCache.(*apiKeyCache).InvalidateAuthCacheBatch(ctx, keys)
 }
 
 func (c *baselineV0219CountingAPIKeyCache) GetAuthCache(ctx context.Context, key string) (*service.APIKeyAuthCacheEntry, error) {
@@ -161,10 +167,11 @@ func TestBaselineV0219AuthProjectionCacheColdHotAndInvalidation(t *testing.T) {
 	require.Equal(t, redisReadsBeforeL2+1, countingCache.authReads.Load(), "new service instance must read the shared Redis entry")
 	baselineV0219EventuallyAuthProjection(t, svc2, keyValue, true, true, "old-model")
 
-	admin := service.NewAdminService(cfg, nil, groupRepo, accountRepo, nil, countingAPIKeyRepo, nil, nil, nil, nil, nil, nil, svc1, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	admin := service.NewAdminService(cfg, nil, groupRepo, accountRepo, nil, countingAPIKeyRepo, nil, nil, nil, nil, nil, nil, svc1, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	imageCountOff := false
 	_, err = admin.UpdateGroup(ctx, group.ID, &service.UpdateGroupInput{ImageCountBilling: &imageCountOff})
 	require.NoError(t, err)
+	require.Positive(t, countingCache.batches.Load())
 	repoReadsBeforeGroupUpdate := countingAPIKeyRepo.authReads.Load()
 	redisReadsBeforeGroupUpdate := countingCache.authReads.Load()
 	baselineV0219EventuallyAuthProjection(t, svc1, keyValue, true, false, "old-model")

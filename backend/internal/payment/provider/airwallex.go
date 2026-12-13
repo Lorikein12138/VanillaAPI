@@ -212,10 +212,11 @@ func (a *Airwallex) QueryOrder(ctx context.Context, tradeNo string) (*payment.Qu
 		return nil, fmt.Errorf("airwallex query order: %w", err)
 	}
 	return &payment.QueryOrderResponse{
-		TradeNo:  intent.ID,
-		Status:   airwallexProviderStatus(intent.Status),
-		Amount:   intent.Amount.InexactFloat64(),
-		Metadata: a.intentMetadata(intent, ""),
+		PendingVerified: airwallexPendingVerified(intent.Status),
+		TradeNo:         intent.ID,
+		Status:          airwallexProviderStatus(intent.Status),
+		Amount:          intent.Amount.InexactFloat64(),
+		Metadata:        a.intentMetadata(intent, ""),
 	}, nil
 }
 

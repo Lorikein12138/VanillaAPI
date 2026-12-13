@@ -191,33 +191,47 @@ func (e *EasyPay) createAPIPayment(ctx context.Context, req payment.CreatePaymen
 	if err != nil {
 		return nil, fmt.Errorf("easypay create: %w", err)
 	}
-	// Dispatch before decoding legacy-only fields: malformed or unused legacy
-	// QR/mobile fields must not turn a safe extension fallback into a failed order.
-	var extension struct {
+	return e.parseCreateResponse(body, req.IsMobile)
+}
+
+func (e *EasyPay) parseCreateResponse(body []byte, mobile bool) (*payment.CreatePaymentResponse, error) {
+	var resp struct {
+		Code        int             `json:"code"`
+		Msg         string          `json:"msg"`
+		TradeNo     string          `json:"trade_no"`
+		PayURL      *string         `json:"payurl"`
+		PayURL2     string          `json:"payurl2"` // H5 mobile payment URL
+		QRCode      string          `json:"qrcode"`
 		PaymentInfo json.RawMessage `json:"payment_info"`
 	}
-	if err := json.Unmarshal(body, &extension); err != nil {
-		return nil, fmt.Errorf("easypay parse: %w", err)
-	}
-	if len(extension.PaymentInfo) > 0 {
-		return parseEasyPayPaymentInfoResponse(body, extension.PaymentInfo)
-	}
-	var resp struct {
-		Code    int    `json:"code"`
-		Msg     string `json:"msg"`
-		TradeNo string `json:"trade_no"`
-		PayURL  string `json:"payurl"`
-		PayURL2 string `json:"payurl2"` // H5 mobile payment URL
-		QRCode  string `json:"qrcode"`
-	}
+	// Distinguish a missing URL from an explicit null clearing a previous URL.
+	resp.PayURL = new(string)
 	if err := json.Unmarshal(body, &resp); err != nil {
+		if _, ok := err.(*json.UnmarshalTypeError); ok {
+			return parseEasyPayNonstandardResponse(body, err)
+		}
 		return nil, fmt.Errorf("easypay parse: %w", err)
 	}
 	if resp.Code != easypayCodeSuccess {
 		return nil, fmt.Errorf("easypay error: %s", resp.Msg)
 	}
-	payURL := resp.PayURL
-	if req.IsMobile && resp.PayURL2 != "" {
+	var payURL string
+	if resp.PayURL != nil {
+		payURL = *resp.PayURL
+	} else if len(resp.PaymentInfo) == 0 {
+		// Legacy string decoding ignores null, including a repeated payurl.
+		var legacy struct {
+			PayURL string `json:"payurl"`
+		}
+		if err := json.Unmarshal(body, &legacy); err != nil {
+			return nil, fmt.Errorf("easypay parse: %w", err)
+		}
+		payURL = legacy.PayURL
+	}
+	if len(resp.PaymentInfo) != 0 {
+		return easyPayPaymentInfoResponse(resp.TradeNo, payURL, resp.PaymentInfo), nil
+	}
+	if mobile && resp.PayURL2 != "" {
 		payURL = resp.PayURL2
 	}
 	base := e.apiBase()
@@ -226,27 +240,6 @@ func (e *EasyPay) createAPIPayment(ctx context.Context, req payment.CreatePaymen
 		PayURL:  resolveEasyPayReturnedRef(base, payURL),
 		QRCode:  resolveEasyPayReturnedRef(base, resp.QRCode),
 	}, nil
-}
-
-func parseEasyPayPaymentInfoResponse(body []byte, raw json.RawMessage) (*payment.CreatePaymentResponse, error) {
-	var resp struct {
-		Code    int             `json:"code"`
-		Msg     string          `json:"msg"`
-		TradeNo string          `json:"trade_no"`
-		PayURL  json.RawMessage `json:"payurl"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("easypay parse: %w", err)
-	}
-	if resp.Code != easypayCodeSuccess {
-		return nil, fmt.Errorf("easypay error: %s", resp.Msg)
-	}
-	var cashier string
-	if err := json.Unmarshal(resp.PayURL, &cashier); err != nil {
-		cashier = ""
-	}
-	info, cashier := payment.NormalizePaymentInfo(payment.ParsePaymentInfo(raw), cashier, time.Time{}, time.Now())
-	return &payment.CreatePaymentResponse{TradeNo: resp.TradeNo, PayURL: cashier, PaymentInfo: info}, nil
 }
 
 // resolveEasyPayReturnedRef absolutizes a payurl/payurl2/qrcode reference that
@@ -437,123 +430,27 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
 	}
 
 	status := payment.ProviderStatusPending
-	// An explicit trade success wins over terminal extension fields, even
-	// when another response layer still carries an older pending status.
-	if easyPayHasTradeSuccess(resp.easyPayQueryData, resp.Data) {
-		status = payment.ProviderStatusPaid
-	} else if resp.TradeStatus == nil && resp.Data.TradeStatus == nil {
-		if easyPayJSONScalar(pickEasyPayJSON(resp.Status, resp.Data.Status)) == strconv.Itoa(easypayStatusPaid) {
+	if resp.TradeStatus != nil {
+		if *resp.TradeStatus == tradeStatusSuccess {
+			status = payment.ProviderStatusPaid
+		}
+	} else if resp.Data.TradeStatus != nil {
+		if *resp.Data.TradeStatus == tradeStatusSuccess {
+			status = payment.ProviderStatusPaid
+		}
+	} else if raw := pickEasyPayJSON(resp.Status, resp.Data.Status); raw != nil {
+		if easyPayJSONScalar(raw) == strconv.Itoa(easypayStatusPaid) {
 			status = payment.ProviderStatusPaid
 		}
 	}
-	if status != payment.ProviderStatusPaid {
-		status = easyPayTerminalQueryStatus(resp.easyPayQueryData, resp.Data)
-	}
 
+	status, pendingVerified := easyPayExtendedQueryStatus(status, resp.easyPayQueryData, resp.Data)
 	return &easyPayQueryResult{
-		pendingVerified: status == payment.ProviderStatusPending && easyPayPendingVerified(resp.easyPayQueryData, resp.Data),
+		pendingVerified: pendingVerified,
 		status:          status,
 		money:           easyPayJSONScalar(pickEasyPayJSON(resp.Money, resp.Data.Money)),
 		tradeNo:         easyPayJSONScalar(pickEasyPayJSON(resp.TradeNo, resp.Data.TradeNo)),
 	}, nil
-}
-
-// Pending is actionable only when every supplied state field agrees and at
-// least one field positively identifies pending. Unknown/empty/conflicting
-// answers retain the legacy Status but cannot release a recovery barrier.
-func easyPayPendingVerified(sources ...easyPayQueryData) bool {
-	confirmed := false
-	for _, data := range sources {
-		if data.TradeStatus != nil {
-			switch *data.TradeStatus {
-			case "WAITING", "WAIT_BUYER_PAY":
-				confirmed = true
-			default:
-				return false
-			}
-		}
-		if raw := pickEasyPayJSON(data.Status, nil); raw != nil {
-			if easyPayJSONScalar(raw) != "0" {
-				return false
-			}
-			confirmed = true
-		}
-		if raw := pickEasyPayJSON(data.OrderStatus, nil); raw != nil {
-			if strings.ToLower(easyPayJSONScalar(raw)) != payment.ProviderStatusPending {
-				return false
-			}
-			confirmed = true
-		}
-		if raw := pickEasyPayJSON(data.ExpireReason, nil); raw != nil {
-			var reason string
-			if json.Unmarshal(raw, &reason) != nil || strings.TrimSpace(reason) != "" {
-				return false
-			}
-		}
-	}
-	return confirmed
-}
-
-func easyPayHasTradeSuccess(sources ...easyPayQueryData) bool {
-	for _, data := range sources {
-		if data.TradeStatus != nil && *data.TradeStatus == tradeStatusSuccess {
-			return true
-		}
-	}
-	return false
-}
-
-// Only the explicit extension may close an unpaid order. Legacy status=0
-// cannot distinguish pending, expired and cancelled. Conflicting or unknown
-// fields stay pending; the existing paid precedence above remains authoritative.
-func easyPayTerminalQueryStatus(sources ...easyPayQueryData) string {
-	var orderStatus, expireReason string
-	for _, data := range sources {
-		if data.TradeStatus != nil {
-			return payment.ProviderStatusPending
-		}
-		if raw := pickEasyPayJSON(data.Status, nil); raw != nil && easyPayJSONScalar(raw) != "0" {
-			return payment.ProviderStatusPending
-		}
-		if raw := pickEasyPayJSON(data.OrderStatus, nil); raw != nil {
-			value := strings.ToLower(easyPayJSONScalar(raw))
-			if value != payment.ProviderStatusExpired && value != payment.ProviderStatusCancelled {
-				return payment.ProviderStatusPending
-			}
-			if orderStatus != "" && orderStatus != value {
-				return payment.ProviderStatusPending
-			}
-			orderStatus = value
-		}
-		if raw := pickEasyPayJSON(data.ExpireReason, nil); raw != nil {
-			value := strings.ToLower(easyPayJSONScalar(raw))
-			// Empty/null reasons accompany gateways that only expose order_status.
-			if value == "" && string(raw) != `""` {
-				return payment.ProviderStatusPending
-			}
-			if value != "" && value != "timeout" && value != payment.ProviderStatusCancelled {
-				return payment.ProviderStatusPending
-			}
-			if expireReason != "" && value != "" && expireReason != value {
-				return payment.ProviderStatusPending
-			}
-			if value != "" {
-				expireReason = value
-			}
-		}
-	}
-	switch orderStatus {
-	case payment.ProviderStatusExpired:
-		if expireReason == payment.ProviderStatusCancelled {
-			return payment.ProviderStatusCancelled
-		}
-		return payment.ProviderStatusExpired
-	case payment.ProviderStatusCancelled:
-		if expireReason != "timeout" {
-			return payment.ProviderStatusCancelled
-		}
-	}
-	return payment.ProviderStatusPending
 }
 
 // ConfirmNotification checks a verified success notification against the
