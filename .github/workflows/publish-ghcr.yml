@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   publish-ghcr:
-    name: Publish GHCR Image
+    name: Publish Docker Hub and GHCR Images
     if: >-
       github.repository == 'Lorikein12138/VanillaAPI' &&
       github.event.deleted == false
@@ -118,8 +118,42 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Push image to GHCR
+      - name: Push verified image to GHCR
+        id: ghcr
         if: ${{ steps.before-push.outputs.current == 'true' }}
         env:
           IMAGE_REF: ${{ steps.image.outputs.ref }}
-        run: docker push "$IMAGE_REF"
+        run: |
+          set -euo pipefail
+          output=$(docker push "$IMAGE_REF")
+          echo "$output"
+          digest=$(awk '/digest: sha256:/ {print $3}' <<< "$output")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Log in to Docker Hub
+        if: ${{ steps.before-push.outputs.current == 'true' }}
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [[ -z "$DOCKERHUB_TOKEN" ]]; then
+            echo "::error::Configure DOCKERHUB_TOKEN for Docker Hub publication."
+            exit 1
+          fi
+          printf '%s\n' "$DOCKERHUB_TOKEN" | docker login docker.io --username lorikein12138 --password-stdin
+      - name: Push image to Docker Hub and verify digests
+        if: ${{ steps.before-push.outputs.current == 'true' }}
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+          GHCR_DIGEST: ${{ steps.ghcr.outputs.digest }}
+        run: |
+          set -euo pipefail
+          hub_ref="docker.io/${IMAGE_REF#ghcr.io/}"
+          docker tag "$IMAGE_REF" "$hub_ref"
+          output=$(docker push "$hub_ref")
+          echo "$output"
+          digest=$(awk '/digest: sha256:/ {print $3}' <<< "$output")
+          if [[ -z "$digest" || "$digest" != "$GHCR_DIGEST" ]]; then
+            echo "::error::Registry digest mismatch for $IMAGE_REF and $hub_ref"
+            exit 1
+          fi
+          printf '%s\n' "$IMAGE_REF" "$hub_ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
