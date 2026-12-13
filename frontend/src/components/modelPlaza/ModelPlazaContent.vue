@@ -45,7 +45,7 @@
         @update:platform="selectedPlatform = $event"
         @update:group-id="selectedGroupId = $event"
         @update:rate="selectedRate = $event"
-        @update:search="searchQuery = $event"
+        @update:search="updateSearch"
       />
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
@@ -79,6 +79,7 @@ import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
+  initialSearch?: string
   response: ModelPlazaResponse | null
   loading: boolean
   error?: boolean
@@ -93,7 +94,17 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')
-const searchQuery = ref('')
+const searchQuery = ref(props.initialSearch ?? '')
+const exactMatch = ref(Boolean(props.initialSearch))
+watch(() => props.initialSearch, value => {
+  searchQuery.value = value ?? ''
+  exactMatch.value = Boolean(value)
+})
+
+function updateSearch(value: string) {
+  searchQuery.value = value
+  exactMatch.value = false
+}
 
 const searchActive = computed(() => searchQuery.value.trim() !== '')
 
@@ -149,7 +160,12 @@ const filteredGroups = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (q) {
     groups = groups
-      .map((g) => ({ ...g, models: g.models.filter((m) => m.name.toLowerCase().includes(q)) }))
+      .map((g) => ({
+        ...g,
+        models: g.models.filter((m) => exactMatch.value
+          ? m.name.trim() === searchQuery.value
+          : m.name.toLowerCase().includes(q))
+      }))
       .filter((g) => g.models.length > 0)
   }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。

@@ -1,9 +1,7 @@
 <template>
   <component :is="inShell ? Passthrough : AuthShell">
     <div class="auth-panel flex min-h-0 flex-col">
-      <div class="auth-card min-h-0 overflow-y-auto overscroll-contain rounded-2xl border border-gray-200/90 bg-white p-6 sm:p-10 dark:border-dark-700 dark:bg-dark-800">
-        <slot />
-      </div>
+      <slot />
 
       <!-- Footer Links -->
       <div class="mt-6 flex-none text-center text-sm">
@@ -24,17 +22,6 @@ const Passthrough: FunctionalComponent = (_, { slots }) => slots.default?.()
 </script>
 
 <style scoped>
-.auth-card {
-  box-shadow:
-    0 1px 2px rgba(20, 20, 19, 0.03),
-    0 18px 40px -18px rgba(20, 20, 19, 0.12);
-}
-
-:global(.dark) .auth-card {
-  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.45);
-}
-
-/* 换页时只有卡片轻淡入，外壳与动画不动 */
 .auth-panel {
   animation: auth-panel-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

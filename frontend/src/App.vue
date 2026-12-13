@@ -166,7 +166,7 @@ onMounted(async () => {
 
 <template>
   <NavigationProgress />
-  <!-- 认证页共用常驻外壳：互跳时只换卡片，丝绸动画不重建 -->
+  <!-- 认证页共用常驻外壳：互跳时只更新表单 -->
   <AuthShell v-if="route.meta.authShell">
     <RouterView />
   </AuthShell>

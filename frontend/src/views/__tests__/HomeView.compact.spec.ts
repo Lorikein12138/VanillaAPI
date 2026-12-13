@@ -1,7 +1,8 @@
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
 
+import { getModelPlaza } from '@/api/modelPlaza'
 import HomeView from '../HomeView.vue'
 
 const { appStore, authStore } = vi.hoisted(() => ({
@@ -20,6 +21,8 @@ const { appStore, authStore } = vi.hoisted(() => ({
     checkAuth: vi.fn(),
   },
 }))
+
+vi.mock('@/api/modelPlaza', () => ({ getModelPlaza: vi.fn().mockResolvedValue({ groups: [] }) }))
 
 vi.mock('@/api/channelDetection', () => ({
   channelDetectionAPI: { publicEnabled: vi.fn().mockResolvedValue(false) },
@@ -79,6 +82,7 @@ describe('HomeView compact mode', () => {
     authStore.isAuthenticated = false
     authStore.isAdmin = false
     authStore.user = null
+    vi.mocked(getModelPlaza).mockClear()
     authStore.checkAuth.mockClear()
     appStore.fetchPublicSettings.mockClear()
     localStorage.clear()
@@ -144,7 +148,68 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome(settings)
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
-    expect(wrapper.find('.terminal-container').exists()).toBe(true)
+    expect(wrapper.find('.entry-home').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="locale-switcher"]').attributes()).toHaveProperty('upward')
+  })
+
+  it('shows the configured logo in both diagrams and links to the OpenCode guide', () => {
+    const docs = 'https://blog.lorikein.com/docs/vanilla-api'
+    const wrapper = mountHome({ site_logo: '/brand.svg', doc_url: docs })
+    expect(wrapper.get('.hub').attributes('src')).toBe('/brand.svg')
+    expect(wrapper.get('.closing img').attributes('src')).toBe('/brand.svg')
+    expect(wrapper.get('a[href="' + docs + '/manual/opencode-manual"]').text()).toContain('OpenCode')
+    expect(wrapper.text()).not.toContain('Cherry Studio')
+  })
+
+  it('opens directly on the scene with the configured logo and club signature', () => {
+    const intro = mountHome({ site_logo: '/brand.svg' }).get('.intro')
+    expect(intro.element.firstElementChild?.classList.contains('entry-scene')).toBe(true)
+    expect(intro.get('h1 svg').attributes('aria-label')).toBe('VanillaClub')
+    expect(intro.get('h1 image').attributes('href')).toBe('/brand.svg')
+  })
+
+  it('places the signature directly on the landscape without a card or actions', () => {
+    const scene = mountHome({ registration_enabled: true }).get('.entry-scene')
+    expect(scene.get('video').attributes('poster')).toContain('sky-cover.webp')
+    expect(scene.find('.sheet, .opening, .actions, a, button, svg[aria-hidden]').exists()).toBe(false)
+    expect(scene.findComponent(RouterLinkStub).exists()).toBe(false)
+  })
+
+  it('labels each orbiting model and keeps the orbit accessible', () => {
+    const wrapper = mountHome({})
+    expect(wrapper.get('.galaxy').attributes('aria-hidden')).not.toBe('true')
+    const planets = wrapper.findAll('.planet')
+    expect(planets.map(p => p.attributes('aria-label'))).toEqual([
+      'Claude', 'ChatGPT', 'Gemini', 'DeepSeek', 'Kimi', 'Grok'
+    ])
+    for (const planet of planets) {
+      expect(planet.attributes('tabindex')).toBe('0')
+      expect(planet.get('.model-name').text()).toBe(planet.attributes('aria-label'))
+    }
+  })
+
+  it('separates navigation and guest actions and keeps support links in the footer', () => {
+    const docs = 'https://blog.lorikein.com/docs/vanilla-api'
+    const wrapper = mountHome({ doc_url: docs, registration_enabled: true })
+    expect(wrapper.get('header nav a').attributes('href')).toBe(docs)
+    expect(wrapper.get('header nav').getComponent(RouterLinkStub).props('to')).toBe('/dashboard')
+    expect(wrapper.get('header .right').findAllComponents(RouterLinkStub).map(l => l.props('to')))
+      .toEqual(['/login', '/register'])
+    expect(wrapper.get('footer a[href="mailto:support@lorikein.com"]').text()).toBe('support@lorikein.com')
+    for (const column of wrapper.findAll('footer .footer-column')) {
+      const lengths = column.findAll('a').map(link => link.text().length)
+      expect(lengths).toEqual([...lengths].sort((a, b) => a - b))
+    }
+  })
+
+  it('only offers registration when enabled and signed out', () => {
+    const links = (enabled: boolean) => mountHome({ registration_enabled: enabled })
+      .findAllComponents(RouterLinkStub).map(link => link.props('to'))
+    expect(links(false)).not.toContain('/register')
+    expect(links(true)).toContain('/register')
+    authStore.isAuthenticated = true
+    expect(links(true)).not.toContain('/register')
+    expect(links(true)).toContain('/dashboard')
   })
 
   it('links unauthenticated visitors to login', () => {
@@ -199,7 +264,40 @@ describe('HomeView compact mode', () => {
     expect(modelPlazaDestination(wrapper)).toBe('/model-plaza')
   })
 
-  it('shows the model plaza link in the default home header', () => {
+  it('does not fetch a protected catalog on the public home', () => {
+    mountHome({ model_plaza_enabled: true, model_plaza_require_auth: true })
+    expect(getModelPlaza).not.toHaveBeenCalled()
+  })
+
+  it('groups repeated models and links the selected model to the plaza', async () => {
+    vi.mocked(getModelPlaza).mockResolvedValueOnce({
+      groups: [
+        { id: 1, models: [{name: 'claude-opus-5-5'}, {name: 'gpt-6.2-sol'}] },
+        { id: 2, models: [{name: 'claude-opus-5-5'}] },
+      ]
+    } as Awaited<ReturnType<typeof getModelPlaza>>)
+    const wrapper = mountHome({ model_plaza_enabled: true })
+    await flushPromises()
+    expect(wrapper.findAll('.cards strong')).toHaveLength(2)
+    await wrapper.findAll('.filters button')[2].trigger('click')
+    expect(wrapper.get('.cards code, .cards small').text()).toBe('gpt-6.2-sol')
+    expect(wrapper.get('.cards').getComponent(RouterLinkStub).props('to')).toEqual({
+      path: '/model-plaza', query: { model: 'gpt-6.2-sol' },
+    })
+  })
+
+  it('keeps the home available if the model request fails', async () => {
+    vi.mocked(getModelPlaza).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountHome({ model_plaza_enabled: true })
+    await flushPromises()
+    expect(wrapper.find('.catalog').exists()).toBe(false)
+    expect(wrapper.findAll('.chapter')).toHaveLength(4)
+    const toggle = wrapper.get('[role="switch"]')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+  })
+
+  it('shows the model plaza link on the default home', () => {
     const wrapper = mountHome({
       model_plaza_enabled: true,
       model_plaza_require_auth: false,
