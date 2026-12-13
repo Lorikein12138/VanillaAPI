@@ -160,9 +160,10 @@ func (s *Stripe) QueryOrder(ctx context.Context, tradeNo string) (*payment.Query
 
 	currency := stripeIntentCurrency(pi.Currency, s.currency())
 	return &payment.QueryOrderResponse{
-		TradeNo: pi.ID,
-		Status:  status,
-		Amount:  payment.MinorUnitToAmount(pi.Amount, currency),
+		PendingVerified: stripePendingVerified(pi.Status),
+		TradeNo:         pi.ID,
+		Status:          status,
+		Amount:          payment.MinorUnitToAmount(pi.Amount, currency),
 		Metadata: map[string]string{
 			"currency": currency,
 		},

@@ -4,6 +4,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -145,4 +146,63 @@ func TestAstraMediaLimitsAndConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 	require.Zero(t, svc.astraFiles.expanding)
+}
+
+func TestAstraVideoCanceledWaitReleasesBudget(t *testing.T) {
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	body := &codexModelsBlockingBody{
+		ctx: t.Context(), readStarted: make(chan struct{}), startedOnce: &sync.Once{},
+		release: release, body: strings.NewReader(`{"id":"file-remote"}`),
+	}
+	up := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Body: body}}
+	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: up}
+	group := int64(5)
+	key := &APIKey{ID: 12, UserID: 1, GroupID: &group}
+	a := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://relay.example/v1", "api_key": "dummy"}}
+	f, err := svc.StageAstraFile(key, strings.NewReader("\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42"))
+	require.NoError(t, err)
+	defer svc.RemoveAstraFile(key, f.ID)
+	raw := []byte(`{"model":"gpt-6.3-astra","input":[{"type":"input_video_reference","execution":"server","file_id":"` + f.ID + `"}]}`)
+	resolve := func(ctx context.Context) <-chan error {
+		result := make(chan error, 1)
+		c, _ := gin.CreateTestContext(nil)
+		c.Set("api_key", key)
+		go func() {
+			_, err := svc.resolveAstraFiles(ctx, c, a, "", raw)
+			result <- err
+		}()
+		return result
+	}
+	first := resolve(t.Context())
+	select {
+	case <-body.readStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first upload did not reach the upstream")
+	}
+	reserved := func() int {
+		svc.astraFiles.Lock()
+		defer svc.astraFiles.Unlock()
+		return svc.astraFiles.expanding
+	}
+	one := reserved()
+	require.Positive(t, one)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	waiter := resolve(ctx)
+	require.Eventually(t, func() bool { return reserved() == 2*one }, 2*time.Second, time.Millisecond)
+	cancel()
+	select {
+	case err := <-waiter:
+		require.ErrorIs(t, err, errMediaUpload)
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled waiter held upload budget until the first upload completed")
+	}
+	require.Equal(t, one, reserved())
+	unblock()
+	require.NoError(t, <-first)
+	require.NoError(t, <-resolve(t.Context()))
+	require.Len(t, up.requests, 1)
+	require.Zero(t, reserved())
 }

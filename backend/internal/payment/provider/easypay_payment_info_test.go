@@ -13,6 +13,56 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestEasyPayCreateResponseCompatibility(t *testing.T) {
+	prov := &EasyPay{config: map[string]string{"apiBase": "https://gateway.example"}}
+	for _, body := range []string{
+		`{"code":1,"payurl":{}}`,
+		`{"code":1,"payurl2":false}`,
+		`{"code":1,"qrcode":123}`,
+		`{"code":1,"qrcode":{},"trade_no":false,"payment_info":null}`,
+		`{"code":"1","payment_info":{}}`,
+		`{"code":1,"payment_info":`,
+	} {
+		_, err := prov.parseCreateResponse([]byte(body), false)
+		require.ErrorContains(t, err, "easypay parse:", body)
+	}
+
+	got, err := prov.parseCreateResponse([]byte(`{"code":1,"payurl":"/desktop","payurl2":"/mobile","qrcode":"/qr"}`), true)
+	require.NoError(t, err)
+	require.Equal(t, "https://gateway.example/mobile", got.PayURL)
+	require.Equal(t, "https://gateway.example/qr", got.QRCode)
+
+	_, err = prov.parseCreateResponse([]byte(`{"code":0,"msg":"rejected","qrcode":{},"payment_info":null}`), true)
+	require.EqualError(t, err, "easypay error: rejected")
+
+	got, err = prov.parseCreateResponse([]byte(`{"code":1,"payurl":"https://gateway.example/old","payurl":null,"payment_info":null}`), false)
+	require.NoError(t, err)
+	require.Empty(t, got.PayURL)
+	require.True(t, got.PaymentInfo.RequiresCashier)
+
+	got, err = prov.parseCreateResponse([]byte(`{"code":1,"payurl":"/legacy","payurl":null}`), false)
+	require.NoError(t, err)
+	require.Equal(t, "https://gateway.example/legacy", got.PayURL)
+}
+
+func BenchmarkEasyPayCreateResponse(b *testing.B) {
+	prov := &EasyPay{config: map[string]string{"apiBase": "https://gateway.example"}}
+	for _, tc := range []struct{ name, body string }{
+		{"legacy", `{"code":1,"trade_no":"order","payurl":"/desktop","payurl2":"/mobile","qrcode":"/qr"}`},
+		{"extended", `{"code":1,"trade_no":"order","payurl":"https://gateway.example/order","payment_info":{"version":1,"actual_amount":"1.01","qr_content":"new-token"}}`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			body := []byte(tc.body)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := prov.parseCreateResponse(body, true); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestEasyPayPaymentInfo(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw, cashier string

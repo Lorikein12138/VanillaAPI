@@ -109,6 +109,19 @@ func (c *apiKeyCache) DeleteAuthCache(ctx context.Context, key string) error {
 	return c.rdb.Del(ctx, apiKeyAuthCacheKey(key)).Err()
 }
 
+// InvalidateAuthCacheBatch keeps the original per-key Pub/Sub wire format.
+// Each deletion precedes its notification on the same Redis connection.
+func (c *apiKeyCache) InvalidateAuthCacheBatch(ctx context.Context, keys []string) error {
+	_, err := c.rdb.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for _, key := range keys {
+			pipe.Del(ctx, apiKeyAuthCacheKey(key))
+			pipe.Publish(ctx, authCacheInvalidateChannel, key)
+		}
+		return nil
+	})
+	return err
+}
+
 // PublishAuthCacheInvalidation publishes a cache invalidation message to all instances
 func (c *apiKeyCache) PublishAuthCacheInvalidation(ctx context.Context, cacheKey string) error {
 	return c.rdb.Publish(ctx, authCacheInvalidateChannel, cacheKey).Err()

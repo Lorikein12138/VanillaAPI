@@ -236,16 +236,6 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 				// OpenAI 选号从 ctx 分组读取隐私门，漏选会放行未设置隐私的账号。
 				group.FieldRequirePrivacySet,
 			)
-			q.WithAccounts(func(aq *dbent.AccountQuery) {
-				aq.Where(dbaccount.DeletedAtIsNil()).
-					Select(
-						dbaccount.FieldID,
-						dbaccount.FieldStatus,
-						dbaccount.FieldErrorMessage,
-						dbaccount.FieldSchedulable,
-						dbaccount.FieldCredentials,
-					)
-			})
 		}).
 		Only(ctx)
 	if err != nil {
@@ -254,28 +244,19 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		}
 		return nil, err
 	}
-	out := apiKeyEntityToService(m)
-	if m.Edges.Group != nil && out.Group != nil {
-		members := make([]service.Account, 0, len(m.Edges.Group.Edges.Accounts))
-		for _, account := range m.Edges.Group.Edges.Accounts {
-			if account == nil {
-				continue
-			}
-			errorMessage := ""
-			if account.ErrorMessage != nil {
-				errorMessage = *account.ErrorMessage
-			}
-			members = append(members, service.Account{
-				ID:           account.ID,
-				Status:       account.Status,
-				ErrorMessage: errorMessage,
-				Schedulable:  account.Schedulable,
-				Credentials:  account.Credentials,
-			})
+	// Only automatic allowlists need member credentials. Account status must
+	// not affect declared models, and a failed lookup must not be cached.
+	if g := m.Edges.Group; g != nil && g.ModelAllowlist.Enabled {
+		accounts, err := g.QueryAccounts().
+			Where(dbaccount.DeletedAtIsNil()).
+			Select(dbaccount.FieldID, dbaccount.FieldCredentials).
+			All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("load auth group members: %w", err)
 		}
-		out.Group = groupEntityToServiceWithAccounts(m.Edges.Group, members)
+		g.Edges.Accounts = accounts
 	}
-	return out, nil
+	return apiKeyEntityToServiceForAuth(m), nil
 }
 
 func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fields service.APIKeyUpdateFields) error {
@@ -1086,13 +1067,24 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 	}
 }
 
-func groupEntityToServiceWithAccounts(g *dbent.Group, accounts []service.Account) *service.Group {
-	group := groupEntityToService(g)
-	if group == nil {
-		return nil
+func apiKeyEntityToServiceForAuth(m *dbent.APIKey) *service.APIKey {
+	out := apiKeyEntityToService(m)
+	if out == nil || out.Group == nil {
+		return out
 	}
-	group.ModelAllowlist = service.ResolveEffectiveGroupModelAllowlist(group.ModelAllowlist, accounts)
-	return group
+
+	var members []service.Account
+	if out.Group.ModelAllowlist.Enabled {
+		accounts := m.Edges.Group.Edges.Accounts
+		members = make([]service.Account, 0, len(accounts))
+		for _, account := range accounts {
+			if account != nil {
+				members = append(members, service.Account{Credentials: account.Credentials})
+			}
+		}
+	}
+	out.Group.ModelAllowlist = service.ResolveEffectiveGroupModelAllowlist(out.Group.ModelAllowlist, members)
+	return out
 }
 
 func derefString(s *string) string {

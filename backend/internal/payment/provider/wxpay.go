@@ -414,11 +414,12 @@ func (w *Wxpay) QueryOrder(ctx context.Context, tradeNo string) (*payment.QueryO
 		pa = *tx.SuccessTime
 	}
 	return &payment.QueryOrderResponse{
-		TradeNo:  id,
-		Status:   mapWxState(wxSV(tx.TradeState)),
-		Amount:   amt,
-		PaidAt:   pa,
-		Metadata: buildWxpayTransactionMetadata(tx),
+		PendingVerified: wxPendingVerified(wxSV(tx.TradeState)),
+		TradeNo:         id,
+		Status:          mapWxState(wxSV(tx.TradeState)),
+		Amount:          amt,
+		PaidAt:          pa,
+		Metadata:        buildWxpayTransactionMetadata(tx),
 	}, nil
 }
 

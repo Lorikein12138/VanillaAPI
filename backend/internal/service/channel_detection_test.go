@@ -166,8 +166,8 @@ func (g detectionTestGroups) List(_ context.Context, _ pagination.PaginationPara
 	return groups, &pagination.PaginationResult{Total: int64(len(groups))}, nil
 }
 
-func (detectionTestGroups) resolveAdminGroupModelAllowlist(context.Context, *Group) error { return nil }
-func (detectionTestGroups) validateSimpleModeGroupAccess(*Group) error                    { return nil }
+func (detectionTestGroups) resolveGroupModelPolicies(context.Context, []*Group) error { return nil }
+func (detectionTestGroups) validateSimpleModeGroupAccess(*Group) error                { return nil }
 
 type detectionFixture struct {
 	*ChannelDetection

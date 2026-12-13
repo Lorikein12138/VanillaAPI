@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,9 +30,10 @@ type PaymentOrderExpiryService struct {
 	stopOnce   sync.Once
 	wg         sync.WaitGroup
 
-	lockCache  LeaderLockCache
-	db         *sql.DB
-	instanceID string
+	lockCache   LeaderLockCache
+	db          *sql.DB
+	instanceID  string
+	resumeAfter atomic.Int64
 }
 
 func NewPaymentOrderExpiryService(paymentSvc *PaymentService, interval time.Duration) *PaymentOrderExpiryService {
@@ -108,9 +110,10 @@ func (s *PaymentOrderExpiryService) runOnce() {
 
 	expireCtx, cancel := context.WithTimeout(context.Background(), expiryCheckTimeout)
 	defer cancel()
-	expired, err := s.paymentSvc.ExpireTimedOutOrders(expireCtx)
+	expired, cursor, err := s.paymentSvc.expireTimedOutOrders(expireCtx, s.resumeAfter.Load())
+	s.resumeAfter.Store(cursor)
 	if err != nil {
-		slog.Error("[PaymentOrderExpiry] failed to expire orders", "error", err)
+		slog.Error("[PaymentOrderExpiry] failed to expire orders", "error", err, "expired", expired)
 		return
 	}
 	if expired > 0 {

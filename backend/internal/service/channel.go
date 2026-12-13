@@ -560,15 +560,11 @@ func buildPricingIndex(pricings []ChannelModelPricing) map[string]*platformPrici
 // 算法（mapping ∪ pricing 并联）：
 //
 //   - Pass A（mapping）：遍历 ModelMapping
-//   - 精确 src → target：显示名 = src（用户视角），定价用 target 在同 platform 定价里查
-//     （mapping 改写后实际计费的是 target；这是用户感知的"实际花费"）。
-//     target 为空或为通配符时退化为按 src 自查。
+//   - 精确 src → target：显示名和定价都按客户端的 src 查找。
 //   - 通配符 src（如 "claude-3-*"）：用同 platform 定价里前缀匹配的模型作为候选展开，
 //     每个候选用自身定价（通配符场景一般是 passthrough，target 通常也是通配符）。
 //   - "*" 单独 mapping key 走通配符分支（前缀为空 → 全展开）。
-//   - Pass B（pricing-only）：遍历 ModelPricing 中所有非通配符模型，对未在 Pass A 添加过的
-//     补齐——显示名 = 定价模型名，定价 = 自身（这是关键修复：定价存在即代表渠道支持该模型，
-//     即使没配映射）。
+//   - Pass B（pricing-only）：补齐定价中的具体模型，跳过仅用作转发目标的名称。
 //
 // 显示名命中定价时使用**定价的原始大小写**（定价是模型身份的事实来源）。
 // 按 (Platform, Name) 稳定排序，按 (Platform, lowercase(Name)) 去重，先到者胜出。
@@ -590,7 +586,6 @@ func (c *Channel) SupportedModels() []SupportedModel {
 		name     string
 	}
 	seen := make(map[dedupKey]struct{})
-	mappedValues := make(map[string]map[string]struct{})
 	result := make([]SupportedModel, 0)
 
 	// lookup 在 platform pricing index 中按精确名查定价，命中时返回定价大小写。
@@ -624,13 +619,6 @@ func (c *Channel) SupportedModels() []SupportedModel {
 			continue
 		}
 		pidx := idx[platform]
-		values := make(map[string]struct{}, len(mapping))
-		for _, target := range mapping {
-			if strings.TrimSpace(target) != "" {
-				values[strings.ToLower(strings.TrimSpace(target))] = struct{}{}
-			}
-		}
-		mappedValues[platform] = values
 		for src := range mapping {
 			prefix, isWild := splitWildcardSuffix(src)
 			if isWild {
@@ -654,12 +642,13 @@ func (c *Channel) SupportedModels() []SupportedModel {
 
 	// Pass B：从 pricing 补齐 mapping 未覆盖的具体模型（修复"定价存在但没配映射 → 不显示"）
 	for platform, pidx := range idx {
-		for _, name := range pidx.names {
-			if values, ok := mappedValues[platform]; ok {
-				if _, isMappedValue := values[strings.ToLower(name)]; isMappedValue {
-					continue
-				}
+		// 先保留 Pass A 已声明的名称，再用同一个去重集合阻止单独补出上游名。
+		for _, target := range c.ModelMapping[platform] {
+			if name := strings.TrimSpace(target); name != "" {
+				seen[dedupKey{platform: platform, name: strings.ToLower(name)}] = struct{}{}
 			}
+		}
+		for _, name := range pidx.names {
 			display, pricing := lookup(pidx, name)
 			add(platform, display, pricing)
 		}

@@ -850,17 +850,26 @@ func mapPtr(m map[string]any) uintptr {
 	return reflect.ValueOf(m).Pointer()
 }
 
+const (
+	modelMappingSignatureFNVOffset = 14695981039346656037
+	modelMappingSignatureFNVPrime  = 1099511628211
+)
+
+// modelMappingSignature 计算原始映射内容的进程内校验值，与 map 遍历顺序无关且不分配内存。
+// 每个条目把 key、分隔字节 0 与 value（string 写其字节，其它类型写标记字节 1）
+// 放进同一个 FNV-1a 哈希并经 fmix64 收尾，再对所有条目求和；
+// key 与 value 同在一个条目哈希里，交换两个 key 的 value 会改变结果。
 func modelMappingSignature(rawMapping map[string]any) uint64 {
 	if len(rawMapping) == 0 {
 		return 0
 	}
 	var sum uint64
-	for key, value := range rawMapping {
+	for k, v := range rawMapping {
 		h := uint64(modelMappingSignatureFNVOffset)
-		h = fnv1aString(h, key)
+		h = fnv1aString(h, k)
 		h = fnv1aByte(h, 0)
-		if text, ok := value.(string); ok {
-			h = fnv1aString(h, text)
+		if s, ok := v.(string); ok {
+			h = fnv1aString(h, s)
 		} else {
 			h = fnv1aByte(h, 1)
 		}
@@ -869,32 +878,28 @@ func modelMappingSignature(rawMapping map[string]any) uint64 {
 	return sum
 }
 
-const (
-	modelMappingSignatureFNVOffset = 14695981039346656037
-	modelMappingSignatureFNVPrime  = 1099511628211
-)
-
-func fnv1aString(hash uint64, value string) uint64 {
-	for index := 0; index < len(value); index++ {
-		hash ^= uint64(value[index])
-		hash *= modelMappingSignatureFNVPrime
+func fnv1aString(h uint64, s string) uint64 {
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= modelMappingSignatureFNVPrime
 	}
-	return hash
+	return h
 }
 
-func fnv1aByte(hash uint64, value byte) uint64 {
-	hash ^= uint64(value)
-	hash *= modelMappingSignatureFNVPrime
-	return hash
+func fnv1aByte(h uint64, b byte) uint64 {
+	h ^= uint64(b)
+	h *= modelMappingSignatureFNVPrime
+	return h
 }
 
-func fmix64(hash uint64) uint64 {
-	hash ^= hash >> 33
-	hash *= 0xff51afd7ed558ccd
-	hash ^= hash >> 33
-	hash *= 0xc4ceb9fe1a85ec53
-	hash ^= hash >> 33
-	return hash
+// fmix64 是 MurmurHash3 的 64 位收尾函数，使条目哈希各位充分混合后再求和。
+func fmix64(h uint64) uint64 {
+	h ^= h >> 33
+	h *= 0xff51afd7ed558ccd
+	h ^= h >> 33
+	h *= 0xc4ceb9fe1a85ec53
+	h ^= h >> 33
+	return h
 }
 
 // antigravityDefaultPassthroughModels 是 Antigravity 显式 model_mapping 运行时补齐的默认透传条目：
@@ -1570,23 +1575,22 @@ func (a *Account) IsBedrockAPIKey() bool {
 	return a.IsBedrock() && a.GetCredential("auth_mode") == "apikey"
 }
 
-// IsAPIKeyOrBedrock 返回账号类型是否支持池模式等特性（账号配额判定见 SupportsAccountQuota）。
+// IsAPIKeyOrBedrock 返回账号类型是否支持池模式等特性（账号配额判定见 SupportsAccountQuota）
 func (a *Account) IsAPIKeyOrBedrock() bool {
 	return a.Type == AccountTypeAPIKey || a.Type == AccountTypeBedrock
 }
 
-// AccountTypeSupportsQuota 返回账号类型是否支持账号配额。
-// Vertex service_account 支持账号配额，但不因此获得 APIKey/Bedrock 的池模式行为。
+// AccountTypeSupportsQuota 返回账号类型是否支持账号配额（quota_limit 及日/周额度、quota_used 累加、超限停调度）。
+// 在 apikey/bedrock 之外额外放开 Vertex service_account；池模式等其它特性仍只看 IsAPIKeyOrBedrock。
 func AccountTypeSupportsQuota(accountType string) bool {
 	switch strings.ToLower(accountType) {
 	case AccountTypeAPIKey, AccountTypeBedrock, AccountTypeServiceAccount:
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
-// SupportsAccountQuota 报告当前账号类型是否支持账号配额。
+// SupportsAccountQuota 返回账号是否支持账号配额，类型集合见 AccountTypeSupportsQuota。
 func (a *Account) SupportsAccountQuota() bool {
 	return a != nil && AccountTypeSupportsQuota(a.Type)
 }

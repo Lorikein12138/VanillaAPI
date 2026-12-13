@@ -281,11 +281,12 @@ func (a *Alipay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Query
 	}
 
 	return &payment.QueryOrderResponse{
-		TradeNo:  result.TradeNo,
-		Status:   status,
-		Amount:   amount,
-		PaidAt:   result.SendPayDate,
-		Metadata: a.MerchantIdentityMetadata(),
+		PendingVerified: alipayPendingVerified(result.TradeStatus),
+		TradeNo:         result.TradeNo,
+		Status:          status,
+		Amount:          amount,
+		PaidAt:          result.SendPayDate,
+		Metadata:        a.MerchantIdentityMetadata(),
 	}, nil
 }
 

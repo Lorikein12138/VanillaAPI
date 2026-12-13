@@ -18,7 +18,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func newAPIKeyRepoSQLite(t *testing.T) (*apiKeyRepository, *dbent.Client) {
+func newAPIKeyRepoSQLite(t *testing.T, options ...dbent.Option) (*apiKeyRepository, *dbent.Client) {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", "file:api_key_repo_last_used?mode=memory&cache=shared")
@@ -29,7 +29,7 @@ func newAPIKeyRepoSQLite(t *testing.T) (*apiKeyRepository, *dbent.Client) {
 	require.NoError(t, err)
 
 	drv := entsql.OpenDB(dialect.SQLite, db)
-	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
+	client := enttest.NewClient(t, enttest.WithOptions(append(options, dbent.Driver(drv))...))
 	t.Cleanup(func() { _ = client.Close() })
 
 	return &apiKeyRepository{client: client, sql: db}, client

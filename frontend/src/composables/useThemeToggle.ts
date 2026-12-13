@@ -1,18 +1,14 @@
 import { ref } from 'vue'
+import { detectTheme } from '@/utils/embedded-url'
 
 const THEME_STORAGE_KEY = 'theme'
-
-function readIsDark(): boolean {
-  if (typeof document === 'undefined') return false
-  return document.documentElement.classList.contains('dark')
-}
 
 /**
  * Shared light/dark toggle. The theme class itself is applied before mount in main.ts;
  * this only flips it and persists the choice.
  */
 export function useThemeToggle() {
-  const isDark = ref(readIsDark())
+  const isDark = ref(detectTheme() === 'dark')
 
   function setTheme(dark: boolean) {
     isDark.value = dark
@@ -25,7 +21,7 @@ export function useThemeToggle() {
   }
 
   function toggleTheme() {
-    setTheme(!readIsDark())
+    setTheme(detectTheme() !== 'dark')
   }
 
   return { isDark, setTheme, toggleTheme }
