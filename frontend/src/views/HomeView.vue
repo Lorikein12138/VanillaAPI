@@ -100,14 +100,29 @@
   </div>
 
   <div v-else class="entry-home min-h-screen bg-[#faf9f5] text-[#141413] dark:bg-[#1f1e1b] dark:text-[#faf9f5]">
-    <EntryHeader :name="siteName">
+    <EntryHeader :name="siteName" floating>
       <template #left>
-        <a v-if="docUrl" :href="docUrl">{{ t('home.docs') }}</a>
-        <router-link :to="dashboardPath">{{ t('home.dashboard') }}</router-link>
+        <a v-if="docUrl" :href="docUrl" class="dock-link" :title="t('home.docs')">
+          <Icon name="book" size="md" aria-hidden="true" />
+          <span>{{ t('home.docs') }}</span>
+        </a>
+        <router-link v-if="isAuthenticated" :to="dashboardPath" class="dock-link" :title="t('home.dashboard')">
+          <Icon name="grid" size="md" aria-hidden="true" />
+          <span>{{ t('home.dashboard') }}</span>
+        </router-link>
       </template>
-      <template v-if="!isAuthenticated">
-        <router-link to="/login">{{ t('home.login') }}</router-link>
-        <router-link v-if="canRegister" class="signup" to="/register">{{ t('home.entry.register') }}</router-link>
+      <button v-if="isAuthenticated" type="button" class="dock-link dock-logout" :disabled="loggingOut" @click="logout">
+        {{ t('nav.logout') }}
+      </button>
+      <template v-else>
+        <router-link to="/login" class="dock-link" :title="t('home.login')">
+          <Icon name="login" size="md" aria-hidden="true" />
+          <span>{{ t('home.login') }}</span>
+        </router-link>
+        <router-link v-if="canRegister" to="/register" class="dock-link dock-primary" :title="t('home.entry.register')">
+          <Icon name="userPlus" size="md" aria-hidden="true" />
+          <span>{{ t('home.entry.register') }}</span>
+        </router-link>
       </template>
     </EntryHeader>
     <main>
@@ -178,7 +193,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
@@ -253,6 +268,16 @@ function handleHomeThemeMessage(event: MessageEvent) {
 
 // Auth state
 const isAuthenticated = computed(() => authStore.isAuthenticated)
+const loggingOut = ref(false)
+async function logout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await authStore.logout()
+  } finally {
+    loggingOut.value = false
+  }
+}
 const modelPlazaRequiresAuth = computed(
   () => appStore.cachedPublicSettings?.model_plaza_require_auth === true,
 )
@@ -331,7 +356,6 @@ onBeforeUnmount(() => {
 <style scoped>
 .entry-home {
   container-type: inline-size;
-  --header-height: 84px;
   --clay: #d97757;
   --paper: #faf9f5;
   background: var(--paper);
@@ -373,7 +397,7 @@ onBeforeUnmount(() => {
 
 .intro .entry-scene {
   width: 100%;
-  height: max(360px, calc(100svh - var(--header-height)));
+  height: max(360px, 100svh);
   border-radius: 0;
 }
 .intro :deep(video), .intro :deep(.fallback) {
@@ -435,7 +459,7 @@ onBeforeUnmount(() => {
   margin-top: 30px;
 }
 
-.signup, .primary {
+.dock-primary, .primary {
   background: var(--clay);
   color: #141413;
   font-weight: 600;
@@ -443,8 +467,22 @@ onBeforeUnmount(() => {
   border-radius: 10px;
 }
 
-.signup { padding: 10px 21px; border-radius: 9px; }
-.entry-home .signup:hover, .entry-home .primary:hover {
+.dock-link {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  height: 42px;
+  padding: 0 clamp(10px, 1.4vw, 20px);
+  border-radius: 999px;
+  transition: background-color .2s, color .2s;
+}
+.dock-link:not(.dock-primary):hover {
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
+}
+.dock-primary { box-shadow: inset 0 1px 1px #ffffff70, 0 2px 6px #50200c1c; }
+.dock-logout { background: color-mix(in srgb, var(--paper) 42%, transparent); }
+.dock-link :deep(svg) { display: none; }
+.entry-home .dock-primary:hover, .entry-home .primary:hover {
   background: #a04428;
   color: #fff;
 }
@@ -608,7 +646,6 @@ onBeforeUnmount(() => {
   }
 
   .intro { margin-inline: -6cqw; }
-  .entry-home { --header-height: 68px; }
   .intro h1 { width: min(82%, 86svh); }
 
   .chapter, .clients {
@@ -655,8 +692,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width:620px) {
-  .entry-home { --header-height: 98px; }
-  .signup { padding: 8px 13px; }
+  .dock-link { width: 40px; height: 40px; padding: 0; }
+  .dock-logout { width: auto; padding-inline: 12px; }
+  .dock-link :deep(svg) { display: block; }
+  .dock-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .entry-home footer { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .entry-home footer > div:first-child, .entry-home footer > div:last-child { grid-column: 1 / -1; }
 }

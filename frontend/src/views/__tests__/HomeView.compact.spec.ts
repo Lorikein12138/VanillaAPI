@@ -19,6 +19,7 @@ const { appStore, authStore } = vi.hoisted(() => ({
     isAdmin: false,
     user: null as { email?: string } | null,
     checkAuth: vi.fn(),
+    logout: vi.fn(),
   },
 }))
 
@@ -84,6 +85,7 @@ describe('HomeView compact mode', () => {
     authStore.user = null
     vi.mocked(getModelPlaza).mockClear()
     authStore.checkAuth.mockClear()
+    authStore.logout.mockClear()
     appStore.fetchPublicSettings.mockClear()
     localStorage.clear()
     document.documentElement.classList.remove('dark')
@@ -192,7 +194,7 @@ describe('HomeView compact mode', () => {
     const docs = 'https://blog.lorikein.com/docs/vanilla-api'
     const wrapper = mountHome({ doc_url: docs, registration_enabled: true })
     expect(wrapper.get('header nav a').attributes('href')).toBe(docs)
-    expect(wrapper.get('header nav').getComponent(RouterLinkStub).props('to')).toBe('/dashboard')
+    expect(wrapper.findAll('header nav a')).toHaveLength(1)
     expect(wrapper.get('header .right').findAllComponents(RouterLinkStub).map(l => l.props('to')))
       .toEqual(['/login', '/register'])
     expect(wrapper.get('footer a[href="mailto:support@lorikein.com"]').text()).toBe('support@lorikein.com')
@@ -200,6 +202,19 @@ describe('HomeView compact mode', () => {
       const lengths = column.findAll('a').map(link => link.text().length)
       expect(lengths).toEqual([...lengths].sort((a, b) => a - b))
     }
+  })
+
+  it.each([false, true])('shows only logout on the right when signed in (admin=%s)', async (admin) => {
+    authStore.isAuthenticated = true
+    authStore.isAdmin = admin
+    const header = mountHome({ doc_url: 'https://example.com/docs', registration_enabled: true }).get('header')
+    expect(header.get('nav a').attributes('href')).toBe('https://example.com/docs')
+    expect(header.get('nav').getComponent(RouterLinkStub).props('to'))
+      .toBe(admin ? '/admin/dashboard' : '/dashboard')
+    expect(header.findAll('.right a')).toHaveLength(0)
+    expect(header.get('.right button').text()).toBe('nav.logout')
+    await header.get('.right button').trigger('click')
+    expect(authStore.logout).toHaveBeenCalledOnce()
   })
 
   it('only offers registration when enabled and signed out', () => {
