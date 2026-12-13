@@ -33,7 +33,7 @@ const (
 var (
 	ErrAstraFileFull  = errors.New("media upload capacity reached")
 	ErrAstraFileLarge = errors.New("media file exceeds 32 MiB")
-	errAudioDisabled  = errors.New("Astra audio input is disabled on this account")
+	errAudioDisabled  = errors.New("audio input for Astra is disabled on this account")
 	errMediaRef       = errors.New("media file unavailable, expired or incompatible with this input")
 	errMediaUpload    = errors.New("upstream video upload failed")
 )
@@ -342,7 +342,7 @@ func (s *OpenAIGatewayService) uploadAstraVideo(ctx context.Context, a *Account,
 	if err != nil {
 		return "", errMediaUpload
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", errMediaUpload
 	}
