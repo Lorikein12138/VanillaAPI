@@ -1434,6 +1434,22 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it('reloads Astra audio per account and clears the override on auto', async () => {
+    const account = buildAccount()
+    account.extra = { openai_astra_audio_mode: 'enabled' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const select = () => wrapper.get<HTMLSelectElement>('[data-testid="openai-astra-audio-mode-select"]')
+    expect(select().element.value).toBe('enabled')
+    await wrapper.setProps({ account: { ...account, id: 88, extra: {} } })
+    expect(select().element.value).toBe('auto')
+    await wrapper.setProps({ account })
+    await select().setValue('auto')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('openai_astra_audio_mode')
+  })
+
   it('submits OpenAI APIKey Responses support override mode', async () => {
     const account = buildAccount()
     account.extra = {

@@ -1749,6 +1749,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_ws_enabled",
 		"openai_ws_force_http",
 		"openai_responses_mode",
+		"openai_astra_audio_mode",
 		"openai_responses_supported",
 		// compact 能力：compact_unsupported 过滤与 openAICompactSupportTier 排序都读本投影。
 		// 缺了这两个键，强制关闭 compact 的账号会进候选，已探测支持的账号也失去优先档。

@@ -1696,6 +1696,12 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 		}
 		skipBeforeTurn = false
+		if next, mediaErr := s.resolveAstraFiles(ctx, c, account, "", currentPayload); mediaErr != nil {
+			return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, mediaErr.Error(), mediaErr)
+		} else {
+			currentPayload = next
+			currentPayloadBytes = len(next)
+		}
 		boundaryPayload, contextWindowBoundary, boundaryErr := normalizeOpenAIWSContextWindowBoundary(
 			currentPayload,
 			lastTurnWindowID,

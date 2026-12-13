@@ -253,6 +253,8 @@ func RegisterGatewayRoutes(
 		gateway.POST("/live", h.OpenAIGateway.Live)
 		gateway.GET("/live/:call_id", h.OpenAIGateway.LiveSideband)
 		// OpenAI Responses API: auto-route based on group platform
+		gateway.POST("/files", h.OpenAIGateway.AstraMediaFile)
+		gateway.DELETE("/files/:file_id", h.OpenAIGateway.AstraMediaFile)
 		gateway.POST("/responses", dispatchResponses)
 		gateway.POST("/responses/*subpath", guardResponsesSubpath(dispatchResponses))
 		gateway.POST("/alpha/search", h.OpenAIGateway.AlphaSearch)

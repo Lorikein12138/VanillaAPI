@@ -543,6 +543,19 @@ describe('BulkEditAccountModal', () => {
     })
   })
 
+  it.each(['auto', 'enabled', 'disabled'])('updates only the selected Astra audio mode (%s)', async mode => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['apikey'] })
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="bulk-edit-openai-astra-audio-mode-select"]')
+    expect(select.element.disabled).toBe(true)
+    await wrapper.get('#bulk-edit-openai-astra-audio-mode-enabled').setValue(true)
+    await select.setValue(mode)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      extra: { openai_astra_audio_mode: mode === 'auto' ? null : mode }
+    })
+  })
+
   it('Responses 路由独立启用，auto 提交 null，强制模式提交明确值', async () => {
     const autoWrapper = mountModal({
       selectedPlatforms: ['openai'],

@@ -840,6 +840,11 @@ export default {
         responsesMode: 'Responses API 支持',
         responsesModeDesc:
           '仅对 OpenAI API Key 的文本转发链路生效。自动跟随探测结果，强制模式会覆盖自动探测。',
+        astraAudioMode: 'GPT-6.3 Astra 音频输入',
+        astraAudioModeDesc:
+          '自动模式沿用上游能力，第三方上游未声明支持时默认关闭。仅原生 Responses 支持音频输入，转为 Chat Completions 时不可用。分组内所有可用线路均支持时，才会向 Codex 声明此能力。',
+        astraAudioEnabled: '强制启用',
+        astraAudioDisabled: '强制禁用',
         responsesModeAuto: '自动',
         responsesModeForceResponses: '强制 Responses',
         responsesModeForceChatCompletions: '强制 Chat Completions',

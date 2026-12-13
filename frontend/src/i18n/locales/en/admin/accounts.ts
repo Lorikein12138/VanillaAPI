@@ -715,6 +715,11 @@ export default {
         responsesMode: 'Responses API support',
         responsesModeDesc:
           'Only applies to the OpenAI API Key text forwarding path. Auto follows probe results; force modes override probing.',
+        astraAudioMode: 'GPT-6.3 Astra audio input',
+        astraAudioModeDesc:
+          'Auto follows upstream capabilities and defaults to off for third-party providers without an explicit declaration. Audio requires native Responses and is unavailable with Chat Completions conversion. Codex sees audio support only when every available route in the group supports it.',
+        astraAudioEnabled: 'Force enable',
+        astraAudioDisabled: 'Force disable',
         responsesModeAuto: 'Auto',
         responsesModeForceResponses: 'Force Responses',
         responsesModeForceChatCompletions: 'Force Chat Completions',

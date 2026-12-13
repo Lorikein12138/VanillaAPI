@@ -39,6 +39,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
 	}
+	var mediaModel string
 	if account.IsOpenAI() {
 		requested := gjson.GetBytes(body, "model").String()
 		compact := isOpenAIResponsesCompactPath(c) && !shouldForwardOpenAIResponsesViaRawChatCompletions(account)
@@ -48,6 +49,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				model = fallback
 			}
 		}
+		mediaModel = model
 		normalized, err := normalizeGPT63ResponsesRequest(body, model)
 		if err != nil {
 			if StopOpenAICompactSSEKeepaliveCommitted(c) || (c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")) {
@@ -159,6 +161,24 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	if IsChannelDetectionProbe(ctx) && wsDecision.Transport != OpenAIUpstreamTransportHTTPSSE {
 		return nil, rejectChannelDetectionEgress(ctx)
+	}
+	if !shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
+		body, err = s.resolveAstraFiles(ctx, c, account, mediaModel, body)
+		if err != nil {
+			status, kind := http.StatusBadRequest, "invalid_request_error"
+			switch err {
+			case errAudioDisabled:
+				if s.accountRepo != nil {
+					return nil, &UpstreamFailoverError{StatusCode: 400, Stage: GatewayFailureStageRequestCompatibility, Scope: GatewayFailureScopeRequest, Reason: OpenAIResponsesToolsUnsupportedReason, NextAccountAction: NextAccountRetry, ClientStatusCode: 400, ClientMessage: err.Error()}
+				}
+			case errMediaUpload:
+				status, kind = http.StatusBadGateway, "upstream_error"
+			case ErrAstraFileFull:
+				status, kind = http.StatusTooManyRequests, "rate_limit_error"
+			}
+			writeOpenAIResponsesFallbackError(c, status, kind, err.Error())
+			return nil, err
+		}
 	}
 	passthroughEnabled := account.IsOpenAIPassthroughEnabled()
 	compactPath := isOpenAIResponsesCompactPath(c)
