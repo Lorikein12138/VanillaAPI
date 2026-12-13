@@ -1,5 +1,5 @@
 <template>
-  <header class="entry-header" :class="{ scrolled, expanded: !!$slots.left }">
+  <header class="entry-header" :class="{ scrolled, floating }">
     <nav v-if="$slots.left" class="left"><slot name="left" /></nav>
     <router-link to="/" class="brand" :aria-label="name">
       <svg v-if="name === 'VanillaAPI'" viewBox="0 0 193 32" aria-hidden="true" fill-rule="evenodd">
@@ -21,7 +21,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
-defineProps<{ name: string }>()
+defineProps<{ name: string; floating?: boolean }>()
 const scrolled = ref(false)
 function update() {
   if (window.scrollY > 48 || window.scrollY < 10) scrolled.value = window.scrollY > 48
@@ -41,7 +41,7 @@ onUnmounted(() => window.removeEventListener('scroll', update))
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  height: var(--header-height, 84px);
+  height: 84px;
   padding-inline: max(7%, calc((100% - 1280px)/2));
   background: inherit;
 }
@@ -102,7 +102,7 @@ onUnmounted(() => window.removeEventListener('scroll', update))
 
 @media (max-width:760px) {
   .entry-header {
-    height: var(--header-height, 68px);
+    height: 68px;
     padding-inline: 5%;
     font-size: 14px;
   }
@@ -114,14 +114,51 @@ onUnmounted(() => window.removeEventListener('scroll', update))
 
 }
 
+.floating {
+  position: fixed;
+  inset: calc(env(safe-area-inset-top, 0px) + 18px) 0 auto;
+  margin-inline: auto;
+  width: min(940px, 94%);
+  height: 64px;
+  padding-inline: 10px;
+  border-radius: 999px;
+  border: 1px solid #ffffff85;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  box-shadow: inset 0 1px 1px #ffffff8a, inset 0 -1px 3px #ffffff33,
+    0 8px 28px #241f171a, 0 1px 3px #241f1714;
+  transition: width .48s cubic-bezier(.22,.74,.22,1), top .38s, height .38s;
+}
+.floating.scrolled {
+  width: min(720px, 94%);
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  height: 56px;
+}
+.floating .left, .floating .right { gap: 2px; }
+.floating .brand { width: clamp(126px, 16vw, 166px); }
+.floating:where(.dark *) {
+  border-color: #ffffff30;
+  box-shadow: inset 0 1px 1px #ffffff29, 0 7px 28px #0003;
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .floating {
+    background: linear-gradient(165deg, #ffffff24, transparent 45%, #ffffff0a),
+      color-mix(in srgb, var(--paper) 65%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    backdrop-filter: blur(22px) saturate(155%);
+  }
+}
 @media (max-width: 620px) {
-  .expanded { grid-template-columns: 1fr 1fr; grid-template-rows: 48px 46px; }
-  .expanded .brand { grid-column: 1 / -1; grid-row: 1; justify-self: center; }
-  .expanded .left, .expanded .right { grid-row: 2; gap: 12px; font-size: 13px; }
+  .floating, .floating.scrolled {
+    width: min(440px, calc(100% - 16px));
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    height: 54px;
+    padding-inline: 6px;
+  }
+  .floating .brand { width: min(34vw, 134px); }
 }
 
 @media (prefers-reduced-motion:reduce) {
-  .brand * {
+  .brand *, .floating {
     transition: none;
   }
 
