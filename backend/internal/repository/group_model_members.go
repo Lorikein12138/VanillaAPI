@@ -35,7 +35,7 @@ func (r *accountRepository) ListGroupModelMembers(ctx context.Context, groupIDs 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var gid int64
 		var a service.Account
