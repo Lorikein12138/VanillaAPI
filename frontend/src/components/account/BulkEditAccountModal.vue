@@ -1266,6 +1266,14 @@
         </div>
       </div>
 
+      <OpenAIAstraAudioField
+        v-if="allOpenAIAPIKey"
+        v-model="openAIAstraAudioMode"
+        v-model:apply="enableOpenAIAstraAudioMode"
+        bulk
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      />
+
       <!-- OpenAI API Key WS mode -->
       <div v-if="allOpenAIAPIKey" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between">
@@ -1624,6 +1632,7 @@ import type {
   AccountType,
   OpenAICompactMode,
   OpenAIEndpointCapability,
+  OpenAIAstraAudioMode,
   OpenAIResponsesMode
 } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1647,6 +1656,7 @@ import {
   type HeaderOverrideRow
 } from '@/components/account/credentialsBuilder'
 import GrokBaseUrlPresets from '@/components/account/GrokBaseUrlPresets.vue'
+import OpenAIAstraAudioField from '@/components/account/OpenAIAstraAudioField.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
@@ -1818,6 +1828,7 @@ const enableOpenAILongContextBilling = ref(false)
 const enableOpenAIIgnoreDefaultServiceTierDowngrade = ref(false)
 const enableOpenAIImageSizeTiers = ref(false)
 const enableOpenAIEndpointCapabilities = ref(false)
+const enableOpenAIAstraAudioMode = ref(false)
 const enableOpenAIResponsesMode = ref(false)
 const enableOpenAIWSMode = ref(false)
 const enableOpenAIAPIKeyWSMode = ref(false)
@@ -1860,6 +1871,7 @@ const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>([
   'chat_completions',
   'embeddings'
 ])
+const openAIAstraAudioMode = ref<OpenAIAstraAudioMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
 const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
@@ -2191,6 +2203,10 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     credentialsChanged = true
   }
 
+  if (enableOpenAIAstraAudioMode.value && allOpenAIAPIKey.value) {
+    ensureExtra().openai_astra_audio_mode = openAIAstraAudioMode.value === 'auto' ? null : openAIAstraAudioMode.value
+  }
+
   if (
     applyOpenAIResponsesMode ||
     (applyOpenAIEndpointCapabilities && !openAITextGenerationCapabilityEnabled.value)
@@ -2400,6 +2416,7 @@ const handleSubmit = async () => {
     (enableOpenAIIgnoreDefaultServiceTierDowngrade.value && allOpenAIAPIKey.value) ||
     (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIEndpointCapabilities.value && allOpenAIAPIKey.value) ||
+    (enableOpenAIAstraAudioMode.value && allOpenAIAPIKey.value) ||
     (enableOpenAIResponsesMode.value && allOpenAIAPIKey.value) ||
     enableModelRestriction.value ||
     enableCustomErrorCodes.value ||
@@ -2567,6 +2584,8 @@ watch(
       enableOpenAIIgnoreDefaultServiceTierDowngrade.value = false
       enableOpenAIImageSizeTiers.value = false
       enableOpenAIEndpointCapabilities.value = false
+      enableOpenAIAstraAudioMode.value = false
+      openAIAstraAudioMode.value = 'auto'
       enableOpenAIResponsesMode.value = false
       enableOpenAIWSMode.value = false
       enableOpenAIAPIKeyWSMode.value = false

@@ -786,6 +786,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		firstClientMessage = accountScopedFirst
 	}
 	usageMeta := newOpenAIWSPassthroughUsageMeta(initialRequestModel, firstClientMessage)
+	if next, mediaErr := s.resolveAstraFiles(ctx, c, account, firstNonEmpty(capturedSessionModel, initialRequestModel), firstClientMessage); mediaErr != nil {
+		return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, mediaErr.Error(), mediaErr)
+	} else {
+		firstClientMessage = next
+	}
 	updatedFirst, blocked, policyErr := s.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, capturedSessionModel, firstClientMessage)
 	if policyErr != nil {
 		return fmt.Errorf("apply openai fast policy on first ws frame: %w", policyErr)
@@ -1127,6 +1132,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				} else {
 					payload = next
 				}
+			}
+			if next, mediaErr := s.resolveAstraFiles(ctx, c, account, model, payload); mediaErr != nil {
+				return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, mediaErr.Error(), mediaErr)
+			} else {
+				payload = next
 			}
 			out, blocked, policyErr := s.applyOpenAIFastPolicyToWSResponseCreate(ctx, account, model, payload)
 			// 多轮 passthrough usage：仅在成功（non-block / non-err）

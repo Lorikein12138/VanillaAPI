@@ -2233,6 +2233,7 @@
         >
           {{ t('admin.accounts.openai.responsesModeTextDisabledHint') }}
         </div>
+        <OpenAIAstraAudioField v-model="openAIAstraAudioMode" />
         <div>
           <label class="input-label mb-2 block">{{ t('admin.accounts.openai.endpointCapabilities') }}</label>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -3563,6 +3564,7 @@ import type {
   Group,
   CheckMixedChannelResponse,
   OpenAICompactMode,
+  OpenAIAstraAudioMode,
   OpenAIResponsesMode,
   OpenAIEndpointCapability,
   OllamaCloudUsageState,
@@ -3579,6 +3581,7 @@ import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
+import OpenAIAstraAudioField from '@/components/account/OpenAIAstraAudioField.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
@@ -4367,6 +4370,7 @@ const ignoreDefaultTierDowngrade = computed<boolean>(() =>
 // 存于 credentials.plan_type;'' 表示清空/自动识别
 const editPlanType = ref<string>('')
 const openAICompactMode = ref<OpenAICompactMode>('auto')
+const openAIAstraAudioMode = ref<OpenAIAstraAudioMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
@@ -4897,6 +4901,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
   editPlanType.value = ''
   openAICompactMode.value = 'auto'
+  openAIAstraAudioMode.value = 'auto'
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
   openAICompactModelMappings.value = []
@@ -4923,6 +4928,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       : ''
     openAICompactMode.value = (extra?.openai_compact_mode as OpenAICompactMode) || 'auto'
     if (newAccount.type === 'apikey') {
+      const audioMode = extra?.openai_astra_audio_mode
+      openAIAstraAudioMode.value = audioMode === 'enabled' || audioMode === 'disabled' ? audioMode : 'auto'
       openAIResponsesMode.value = normalizeOpenAIResponsesMode(extra?.openai_responses_mode)
       openAIEndpointCapabilities.value = readOpenAIEndpointCapabilities(
         newAccount.credentials as Record<string, unknown> | undefined
@@ -6551,6 +6558,11 @@ const handleSubmit = async () => {
         newExtra.openai_compact_mode = openAICompactMode.value
       }
 		if (props.account.type === 'apikey') {
+        if (openAIAstraAudioMode.value === 'auto') {
+          delete newExtra.openai_astra_audio_mode
+        } else {
+          newExtra.openai_astra_audio_mode = openAIAstraAudioMode.value
+        }
         if (!openAITextGenerationCapabilityEnabled.value || openAIResponsesMode.value === 'auto') {
           delete newExtra.openai_responses_mode
         } else {

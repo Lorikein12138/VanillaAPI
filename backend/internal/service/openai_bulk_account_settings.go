@@ -8,7 +8,24 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai_compat"
 )
 
+const astraAudioModeKey = "openai_astra_audio_mode"
+
+func validateAstraAudioMode(platform, accountType string, extra map[string]any) error {
+	if v, ok := extra[astraAudioModeKey]; ok {
+		if platform != PlatformOpenAI || accountType != AccountTypeAPIKey {
+			return infraerrors.BadRequest("ASTRA_AUDIO_ACCOUNT_INVALID", "Astra audio settings require an OpenAI API-key account")
+		}
+		switch v {
+		case nil, "auto", "enabled", "disabled":
+		default:
+			return infraerrors.BadRequest("ASTRA_AUDIO_MODE_INVALID", "openai_astra_audio_mode must be auto, enabled, disabled, or null")
+		}
+	}
+	return nil
+}
+
 type bulkOpenAISettings struct {
+	astraAudio                        bool
 	longContextBilling                bool
 	ignoreDefaultServiceTierDowngrade bool
 	endpointCapabilities              bool
@@ -18,7 +35,7 @@ type bulkOpenAISettings struct {
 }
 
 func (s bulkOpenAISettings) any() bool {
-	return s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode
+	return s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode || s.astraAudio
 }
 
 func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISettings, error) {
@@ -51,6 +68,11 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 		input.Credentials[openAIEndpointCapabilitiesCredentialKey] = capabilities
 	}
 
+	if _, settings.astraAudio = input.Extra[astraAudioModeKey]; settings.astraAudio {
+		if err := validateAstraAudioMode(PlatformOpenAI, AccountTypeAPIKey, input.Extra); err != nil {
+			return settings, err
+		}
+	}
 	if raw, exists := input.Extra[openai_compat.ExtraKeyResponsesMode]; exists {
 		settings.responsesMode = true
 		mode, forced, err := normalizeBulkOpenAIResponsesMode(raw)
@@ -203,9 +225,9 @@ func validateBulkOpenAISettingsTargets(
 			}
 		}
 
-		if settings.endpointCapabilities || settings.responsesMode {
+		if settings.endpointCapabilities || settings.responsesMode || settings.astraAudio {
 			if account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
-				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities and Responses routing require an OpenAI API-key account")
+				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities, Astra audio and Responses routing require an OpenAI API-key account")
 			}
 		}
 

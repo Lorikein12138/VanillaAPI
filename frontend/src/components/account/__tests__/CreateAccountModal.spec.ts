@@ -1402,6 +1402,23 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     createAccountMock.mockResolvedValue({ id: 1 })
   })
 
+  it('submits the selected Astra audio override for OpenAI API keys', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    const selector = '[data-testid="openai-astra-audio-mode-select"]'
+    expect(wrapper.find(selector).exists()).toBe(false)
+    await selectButtonByText(wrapper, 'API Key')
+    const select = wrapper.getComponent(selector)
+    expect(select.props('modelValue')).toBe('auto')
+    select.vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Astra')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-test')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.openai_astra_audio_mode).toBe('enabled')
+  })
+
   it('defaults OpenAI API key default-tier downgrade override to off and omits it from extra', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

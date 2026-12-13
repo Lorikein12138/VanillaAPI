@@ -292,6 +292,14 @@ func accountCodexModelSupportsAudioInput(account *Account, modelID string, modal
 	if resolveUpstreamProtocol(account, APIProtocolResponses, modelID, nil) != APIProtocolResponses {
 		return false
 	}
+	if account.IsOpenAIApiKey() && openai.GPT63ModelID(modelID) == "gpt-6.3-astra" {
+		switch account.Extra[astraAudioModeKey] {
+		case "enabled":
+			return true
+		case "disabled":
+			return false
+		}
+	}
 	if len(modalities) > 0 {
 		return stringSliceContains(modalities, "audio")
 	}
