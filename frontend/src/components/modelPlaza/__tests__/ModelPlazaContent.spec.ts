@@ -129,6 +129,19 @@ describe('ModelPlazaContent filter integration', () => {
     wrapper.unmount()
   })
 
+  it('matches an exact home selection until the user changes the search', async () => {
+    const { wrapper } = mountContent(response([
+      plazaGroup(1, 'Alpha', 'openai', 1, ['gpt-6']),
+      plazaGroup(2, 'Beta', 'openai', 2, ['gpt-6-mini'])
+    ]))
+    await wrapper.setProps({ initialSearch: 'gpt-6' })
+    expect(visibleGroupIds(wrapper)).toEqual(['1'])
+    await wrapper.get('input').setValue('gpt')
+    await wrapper.get('input').setValue('gpt-6')
+    expect(visibleGroupIds(wrapper)).toEqual(['1', '2'])
+    wrapper.unmount()
+  })
+
   it('uses effective rates, real FilterBar events, per-dimension resets, and stable result sorting', async () => {
     const getModelPlaza = vi.spyOn(modelPlazaAPI, 'getModelPlaza')
     const data = response([

@@ -2,13 +2,10 @@
   <AuthLayout>
     <div class="space-y-6">
       <!-- Title -->
-      <div class="text-center">
-        <h2 class="text-2xl font-serif font-normal text-gray-950 dark:text-white">
+      <div class="pb-2">
+        <h1 class="font-serif text-4xl font-normal tracking-tight text-gray-950 dark:text-white">
           {{ t('auth.createAccount') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
-          {{ t('auth.signUpToStart', { siteName }) }}
-        </p>
+        </h1>
       </div>
 
       <!-- Registration Disabled Message -->
