@@ -40,15 +40,19 @@
         </section>
 
         <section class="card min-w-0 space-y-3 p-4 sm:p-5" aria-labelledby="detection-suspension">
-          <h2 id="detection-suspension" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.suspension') }}</h2>
+          <div class="flex items-center justify-between gap-3">
+            <h2 id="detection-suspension" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.suspension') }}</h2>
+            <Toggle id="detection-suspension-enabled" v-model="config.suspension_enabled" :disabled="saving" aria-labelledby="detection-suspension" aria-describedby="detection-suspension-hint" />
+          </div>
+          <p id="detection-suspension-hint" class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('channelDetection.suspensionHint') }}</p>
           <div class="grid gap-3 sm:grid-cols-2">
             <div>
               <label for="detection-suspend-minutes" class="input-label">{{ t('channelDetection.suspendMinutes') }}</label>
-              <input id="detection-suspend-minutes" v-model.number="config.suspend_minutes" class="input" type="number" min="1" max="10080" step="1" required :disabled="saving" />
+              <input id="detection-suspend-minutes" v-model.number="config.suspend_minutes" class="input" type="number" min="1" max="10080" step="1" required :disabled="saving || !config.suspension_enabled" />
             </div>
             <div class="flex items-center justify-between gap-3 sm:pt-6">
               <p id="detection-auto-suspend" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ t('channelDetection.autoSuspend') }}</p>
-              <Toggle v-model="config.auto_confirm_missing_svg" :disabled="saving" aria-labelledby="detection-auto-suspend" aria-describedby="detection-auto-suspend-hint" />
+              <Toggle v-model="config.auto_confirm_missing_svg" :disabled="saving || !config.suspension_enabled" aria-labelledby="detection-auto-suspend" aria-describedby="detection-auto-suspend-hint" />
             </div>
           </div>
           <p class="text-xs leading-5 text-gray-500 dark:text-dark-400" id="detection-auto-suspend-hint">{{ t('channelDetection.autoSuspendHint') }}</p>
@@ -484,7 +488,7 @@ async function load() {
   try {
     const data = await channelDetectionAPI.config(page.signal)
     if (!isActivePage(page)) return
-    config.value = { ...data, vision_concurrency: data.vision_concurrency ?? 1 }
+    config.value = { ...data, suspension_enabled: data.suspension_enabled ?? false, vision_concurrency: data.vision_concurrency ?? 1 }
     savedGroups.value = data.groups.map(group => ({ ...group }))
     savedEnabled.value = data.enabled
     populateReviewerDraft()

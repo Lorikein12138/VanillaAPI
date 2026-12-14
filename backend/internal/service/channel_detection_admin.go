@@ -141,7 +141,7 @@ func (s *ChannelDetection) AdminGroups(ctx context.Context) ([]ChannelDetectionA
 				result.Latest.CheckedAt = *proof.CompletedAt
 			}
 			result.SampleID = proof.SampleID
-			if actions != nil && !latest.NoSend[group.id] && proof.Attributable() {
+			if config.AllowsAccountSuspension() && actions != nil && !latest.NoSend[group.id] && proof.Attributable() {
 				result.Confirmation, err = actions.ConfirmationScope(ctx, ChannelDetectionSelection{GroupID: group.id, Model: group.result.Model}, proof, config.stored)
 				if err != nil {
 					return nil, err
@@ -174,6 +174,9 @@ func (s *ChannelDetection) Confirm(ctx context.Context, groupID int64, sampleID,
 	selection, config, latest, group, err := s.actionSelection(ctx, groupID, true)
 	if err != nil {
 		return ChannelDetectionConfirmation{}, err
+	}
+	if !config.AllowsAccountSuspension() {
+		return ChannelDetectionConfirmation{}, ErrDetectionChanged
 	}
 	proof := latest.Proofs[groupID]
 	if latest.NoSend[groupID] || latest.Samples[groupID] == nil || sampleID != proof.SampleID || !proof.Attributable() {

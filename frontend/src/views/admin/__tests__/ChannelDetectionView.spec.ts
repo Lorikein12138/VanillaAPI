@@ -35,6 +35,7 @@ const config = {
   enabled: true,
   interval_minutes: 60,
   vision_concurrency: 2,
+  suspension_enabled: false,
   suspend_minutes: 45,
   auto_confirm_missing_svg: false,
   daily_anchor_time: '',
@@ -76,6 +77,20 @@ async function selectProtocol(wrapper: Awaited<ReturnType<typeof openView>>, lab
   expect(option).toBeDefined()
   await option!.trigger('click')
 }
+
+it('keeps the saved suspension rules while disabling the master switch', async () => {
+  mocks.config.mockResolvedValueOnce({ ...config, suspension_enabled: true, auto_confirm_missing_svg: true })
+  const wrapper = await openView()
+  const master = wrapper.get('#detection-suspension-enabled')
+  expect(master.attributes('aria-checked')).toBe('true')
+  await master.trigger('click')
+  expect(wrapper.get('#detection-suspend-minutes').attributes('disabled')).toBeDefined()
+  expect(wrapper.get('[aria-labelledby="detection-auto-suspend"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('form').trigger('submit')
+  expect(mocks.save.mock.lastCall?.[0]).toMatchObject({
+    enabled: true, suspension_enabled: false, suspend_minutes: 45, auto_confirm_missing_svg: true,
+  })
+})
 
 it('defaults legacy concurrency to one and saves an integer from one through four with the form', async () => {
   mocks.config.mockResolvedValueOnce({ ...config, vision_concurrency: undefined })

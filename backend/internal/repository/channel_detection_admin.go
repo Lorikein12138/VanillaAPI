@@ -193,6 +193,9 @@ func (r *channelDetectionCoordinator) confirmInTransaction(ctx context.Context, 
 func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Context, client *dbent.Client, input service.ChannelDetectionConfirmationRequest, latest detectionConfirmationSnapshot, plan detectionConfirmationPlan, leaseDeadline time.Time) (channelDetectionReceipt, error) {
 	automatic := !leaseDeadline.IsZero()
 	var receipt channelDetectionReceipt
+	if !plan.AllowsAccountSuspension() {
+		return receipt, service.ErrDetectionChanged
+	}
 	groupID, proof := input.Selection.GroupID, input.Proof
 	if _, err := client.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ($1, '{}', now()) ON CONFLICT (key) DO NOTHING`, channelDetectionReceiptsSetting); err != nil {
 		return receipt, err
