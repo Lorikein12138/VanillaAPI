@@ -99,8 +99,8 @@
     </footer>
   </div>
 
-  <div v-else class="entry-home min-h-screen bg-[#faf9f5] text-[#141413] dark:bg-[#1f1e1b] dark:text-[#faf9f5]">
-    <EntryHeader :name="siteName" floating>
+  <div v-else class="entry-home bg-[#faf9f5] text-[#141413] dark:bg-[#1f1e1b] dark:text-[#faf9f5]">
+    <EntryHeader :name="siteName" floating :travel="travel">
       <template #left>
         <a v-if="docUrl" :href="docUrl" class="dock-link" :title="t('home.docs')">
           <Icon name="book" size="md" aria-hidden="true" />
@@ -116,8 +116,7 @@
       </button>
       <template v-else>
         <router-link to="/login" class="dock-link" :title="t('home.login')">
-          <Icon name="login" size="md" aria-hidden="true" />
-          <span>{{ t('home.login') }}</span>
+          {{ t('home.login') }}
         </router-link>
         <router-link v-if="canRegister" to="/register" class="dock-link dock-primary" :title="t('home.entry.register')">
           <Icon name="userPlus" size="md" aria-hidden="true" />
@@ -125,84 +124,58 @@
         </router-link>
       </template>
     </EntryHeader>
-    <main>
-      <section class="intro">
-        <EntryScene>
-          <h1><ClubSignature :logo="siteLogo || '/logo.svg'" /></h1>
-        </EntryScene>
-      </section>
-      <ModelShelf v-if="showModelPlazaEntry" :key="String(isAuthenticated)" />
-      <section v-for="(kind,index) in features" :key="kind" class="chapter" :class="{reverse:index%2}">
-        <div>
-          <h2>{{ t('home.entry.' + kind + 'Title') }}</h2>
-          <p>{{ t('home.entry.' + kind + 'Body') }}</p>
-          <router-link v-if="kind === 'routing' && showModelPlazaEntry" to="/model-plaza" class="more">{{ t('home.entry.prices') }} →</router-link>
-          <router-link v-if="kind === 'failover' && detectionStore.publicEnabled" to="/group-detection" class="more">{{ t('home.entry.samples') }} →</router-link>
-          <router-link v-if="kind === 'usage'" :to="isAuthenticated ? '/usage' : '/key-usage'" class="more">{{ t(isAuthenticated ? 'home.entry.records' : 'home.entry.lookup') }} →</router-link>
-          <router-link v-if="kind === 'policy' && isAuthenticated" to="/keys" class="more">{{ t('home.entry.manage') }} →</router-link>
-          <a v-else-if="kind === 'policy' && docUrl" :href="guide('quick-start/create-key')" class="more">{{ t('home.entry.howKey') }} →</a>
-        </div>
-        <GatewayDemo :logo="siteLogo || '/logo.svg'" :kind="kind" :name="siteName" />
-      </section>
-      <section v-if="hasGuides" class="clients">
-        <h2>{{ t('home.entry.tools') }}</h2>
-        <p>{{ t('home.entry.toolsBody') }}</p>
-        <div class="covers">
-          <a v-for="tool in clients" :key="tool.key" :href="guide(tool.path)" target="_blank" rel="noopener noreferrer">
-            <div :class="tool.key">
-              <PlatformIcon :platform="tool.platform" size="lg" />
-              {{ tool.name }}
-            </div>
-            <span>{{ t('home.entry.'+tool.key) }} <b>↗</b></span>
-          </a>
-        </div>
-      </section>
-      <section class="closing">
-        <div>
-          <h2>{{ t('home.entry.start') }}</h2>
-          <p>{{ t('home.entry.startBody') }}</p>
-          <div class="actions">
-            <router-link class="primary" :to="isAuthenticated ? '/keys' : canRegister ? '/register' : '/login'">
-              {{ t(isAuthenticated ? 'home.entry.manage' : canRegister ? 'auth.createAccount' : 'home.login') }}
-            </router-link>
-            <a v-if="docUrl" :href="docUrl">{{ t('home.entry.guide') }} →</a>
-          </div>
-        </div>
-        <ModelOrbit :logo="siteLogo || '/logo.svg'" />
-      </section>
-    </main>
-    <footer>
-      <div>
-        <strong class="wordmark">{{ siteName }}</strong>
-        <span>© {{ currentYear }} {{ siteName }}</span>
-        <div class="tools">
-          <LocaleSwitcher upward />
-          <button type="button" :aria-label="t(isDark ? 'home.switchToLight' : 'home.switchToDark')" @click="toggleTheme">
-            <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
-          </button>
-        </div>
-      </div>
-      <div v-for="column in footerColumns" :key="column.title" class="footer-column">
-        <strong>{{ column.title }}</strong>
-        <template v-for="link in column.links" :key="link.url">
-          <router-link v-if="link.internal" :to="link.url">{{ link.label }}</router-link>
-          <a v-else :href="link.url">{{ link.label }}</a>
+    <main ref="viewport">
+      <GlassStory :position="position" :name="siteName" :models="showModelPlazaEntry ? modelNames : []">
+        <template #default>
+          <router-link class="primary" :to="isAuthenticated ? '/keys' : canRegister ? '/register' : '/login'">
+            {{ t(isAuthenticated ? 'home.entry.manage' : 'home.entry.story.begin') }}
+          </router-link>
+          <a v-if="docUrl" :href="docUrl">{{ t('home.docs') }} ↗</a>
+          <router-link v-if="showModelPlazaEntry" to="/model-plaza">{{ t('nav.modelPlaza') }} ↗</router-link>
         </template>
-      </div>
-    </footer>
+        <template #finale>
+          <section ref="resources" class="resources" :inert="!atEnd" :class="{ shown: atEnd }">
+            <div class="directory">
+              <h2>{{ siteName }}</h2>
+              <nav class="link-grid">
+                <div v-for="column in directoryGroups" :key="column.title" class="link-group">
+                  <strong>{{ column.title }}</strong>
+                  <template v-for="link in column.links" :key="link.url">
+                    <router-link v-if="link.internal" :to="link.url">{{ link.label }}</router-link>
+                    <a v-else :href="link.url">{{ link.label }}</a>
+                  </template>
+                </div>
+              </nav>
+              <details v-if="showModelPlazaEntry" :key="String(isAuthenticated)" ref="catalog" class="browse">
+                <summary>{{ t('home.entry.story.pick') }} <span aria-hidden="true">+</span></summary>
+                <ModelShelf @loaded="modelNames = $event" />
+                <router-link v-if="!modelNames.length" to="/model-plaza">{{ t('nav.modelPlaza') }} ↗</router-link>
+              </details>
+              <div class="credits">
+                <span>© {{ currentYear }} {{ siteName }}</span>
+                <div class="preferences">
+                  <LocaleSwitcher upward />
+                  <button type="button" :aria-label="t(isDark ? 'home.switchToLight' : 'home.switchToDark')" @click="toggleTheme">
+                    <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
+                  </button>
+                </div>
+                <button type="button" @click="restart">{{ t('home.entry.story.restart') }} ↑</button>
+              </div>
+            </div>
+          </section>
+        </template>
+      </GlassStory>
+    </main>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
-import ClubSignature from '@/components/home/ClubSignature.vue'
-import EntryScene from '@/components/home/EntryScene.vue'
-import ModelOrbit from '@/components/home/ModelOrbit.vue'
-import GatewayDemo from '@/components/home/GatewayDemo.vue'
+import { useStoryNavigation } from '@/components/home/useStoryNavigation'
+import GlassStory from '@/components/home/GlassStory.vue'
 import ModelShelf from '@/components/home/ModelShelf.vue'
-import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import EntryHeader from '@/components/layout/EntryHeader.vue'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -213,11 +186,17 @@ import { useThemeToggle } from '@/composables/useThemeToggle'
 
 const { t } = useI18n()
 
+const { viewport, resources, position, travel, atEnd, restart } = useStoryNavigation()
+const catalog = ref<HTMLDetailsElement>()
+watch(atEnd, active => {
+  if (!active && catalog.value) catalog.value.open = false
+})
 const authStore = useAuthStore()
 const appStore = useAppStore()
 
 // Site settings - directly from appStore (already initialized from injected config)
-const siteName = computed(() => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'Sub2API')
+const siteName = computed(() => appStore.cachedPublicSettings?.site_name ||
+  (appStore.publicSettingsLoaded && appStore.siteName) || 'VanillaAPI')
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform')
 const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
@@ -286,17 +265,12 @@ const showModelPlazaEntry = computed(
 )
 const isAdmin = computed(() => authStore.isAdmin)
 const dashboardPath = computed(() => isAdmin.value ? '/admin/dashboard' : '/dashboard')
-const features = ['routing', 'failover', 'usage', 'policy'] as const
-const clients = [
-  {key:'claude', name:'Claude Code', platform:'anthropic', path:'manual/claude-code-manual'},
-  {key:'codex', name:'Codex', platform:'openai', path:'manual/codex-manual'},
-  {key:'opencode', name:'OpenCode', platform:'opencode_go', path:'manual/opencode-manual'}
-] as const
+const modelNames = ref<string[]>([])
 const hasGuides = computed(() => docUrl.value.replace(/\/$/, '') === 'https://blog.lorikein.com/docs/vanilla-api')
 const guide = (path:string) => hasGuides.value ? docUrl.value.replace(/\/$/, '') + '/' + path : docUrl.value
 const canRegister = computed(() => !isAuthenticated.value && appStore.cachedPublicSettings?.registration_enabled === true && !appStore.cachedPublicSettings.backend_mode_enabled)
 
-const footerColumns = computed(() => {
+const directoryGroups = computed(() => {
   const column = (title: string, links: { label: string; url: string; internal?: boolean }[]) => ({
     title,
     links: links.filter(link => link.url).sort((a, b) => a.label.length - b.label.length),
@@ -312,6 +286,11 @@ const footerColumns = computed(() => {
       { label: t('home.entry.quick'), url: hasGuides.value ? guide('quick-start') : '' },
       { label: t('home.entry.api'), url: hasGuides.value ? guide('manual/request') : '' },
     ]),
+    ...(hasGuides.value ? [column(t('home.entry.story.tools'), [
+      { label: 'Claude Code', url: guide('manual/claude-code-manual') },
+      { label: 'Codex', url: guide('manual/codex-manual') },
+      { label: 'OpenCode', url: guide('manual/opencode-manual') },
+    ])] : []),
     column(t('home.entry.support'), [
       { label: t('home.entry.help'), url: hasGuides.value ? guide('troubleshooting/overview') : '' },
       { label: 'support@lorikein.com', url: 'mailto:support@lorikein.com' },
@@ -355,9 +334,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .entry-home {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  overscroll-behavior: none;
   container-type: inline-size;
   --clay: #d97757;
-  --paper: #faf9f5;
+  --paper: #e5e3dd;
   background: var(--paper);
   color: var(--ink);
   --sheet: #f5f4ed;
@@ -379,94 +362,93 @@ onBeforeUnmount(() => {
 }
 
 .entry-home main {
-  padding-inline: max(7%, calc(50% - 620px));
-  margin: auto;
+  height:100%;
+  overflow:auto;
+  overscroll-behavior:none;
+  scrollbar-width:none;
+  overflow-anchor:none;
 }
-
-.chapter {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: 7%;
-  padding: clamp(48px, 6vw, 92px) 0;
+.entry-home main::-webkit-scrollbar {display:none}
+.entry-home main::after {content:'';display:block;height:var(--story-range)}
+.resources {
+  position:absolute;
+  inset:0;
+  z-index:4;
+  overflow:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+  color:#f7f5ef;
+  --ink:#f7f5ef;
+  --sheet:#262625;
+  --rule:#ffffff30;
+  --accent:#ffb9a0;
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .22s,visibility 0s .22s;
 }
-
-.intro {
-  margin-inline: min(-7cqw, calc(620px - 50cqw));
+.resources::-webkit-scrollbar,.browse :deep(.filters)::-webkit-scrollbar {display:none}
+.resources.shown {opacity:1;visibility:visible;transition:opacity .46s .2s}
+.directory {
+  position:relative;
+  width:min(88%,1480px);
+  margin:auto;
+  min-height:100%;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  grid-template-rows:1fr auto;
+  align-items:center;
+  padding-block:clamp(76px,11svh,130px) max(4svh,env(safe-area-inset-bottom));
+  gap:4svh 6%;
 }
-
-.intro .entry-scene {
-  width: 100%;
-  height: max(360px, 100svh);
-  border-radius: 0;
+.directory > h2 {
+  text-align:center;
+  overflow-wrap:anywhere;
+  font:600 min(7.2vw,120px)/1 Arial,sans-serif;
+  letter-spacing:-.085em;
 }
-.intro :deep(video), .intro :deep(.fallback) {
-  filter: sepia(.34) saturate(.86);
+.link-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(26px,8svh,96px) 6%;
 }
-
-.intro .entry-scene::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(160deg, #d9775733, #faf9f51a 55%, #ad64382e);
+.link-group {display:flex;flex-direction:column;align-items:flex-start;gap:.6em;font-size:clamp(15px,1.36vw,24px);overflow-wrap:anywhere}
+.link-group strong {font-size:.75em;font-weight:500;color:#afaea8;letter-spacing:.05em;margin-bottom:.6em}
+.link-group strong::before {content:'';display:inline-block;width:6px;height:6px;margin:0 .7em .16em 0;border-radius:50%;background:#ed9471}
+.link-group a {transition:color .25s,translate .25s}
+.link-group a:hover {color:var(--accent);translate:4px}
+.link-group a[href^="mailto"] {font-size:.9em;letter-spacing:-.03em}
+.credits {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--rule);padding-top:2.5svh;font-size:14px;color:#cccac6}
+.preferences {display:flex;align-items:center;gap:10px}
+.preferences :deep(button) {color:inherit;padding:9px}
+.preferences :deep(button:hover) {background:#ffffff17}
+.preferences :deep(.absolute) {background:var(--sheet);border-color:var(--rule)}
+.credits>button:hover {color:white}
+.browse {position:absolute;top:calc(50% + min(19svh,12vw));width:47%;text-align:center}
+.browse summary {cursor:pointer;display:inline-flex;align-items:center;gap:1em;color:var(--ink);padding:10px 17px;border:1px solid var(--rule);border-radius:99px;font-size:14px;list-style:none}
+.browse summary::-webkit-details-marker {display:none}
+.browse summary:hover {background:#ffffff16}
+.browse summary span {font:20px/1 Arial}
+.browse[open] {position:static;min-width:0;grid-column:1/-1;grid-row:1;width:100%;text-align:left}
+.browse[open] summary span {transform:rotate(45deg)}
+.directory:has(.browse[open]) > :is(h2,.link-grid) {display:none}
+.resources:has(.browse[open]) {background:#141413}
+.browse :deep(.filters) {scrollbar-width:none}
+.browse :deep(.catalog h2) {font-size:clamp(24px,3vw,50px);letter-spacing:-.04em}
+@media (max-width:850px) {
+  .directory {grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto;gap:3svh;padding-top:11svh;width:87%}
+  .directory > h2 {font-size:min(14vw,9svh);line-height:1.12;align-self:center;margin-block:5svh 1svh}
+  .browse {position:static;grid-row:2;width:auto}
+  .link-grid {grid-row:3;gap:4svh 5%;grid-template-columns:45% 50%}
+  .link-group {font-size:clamp(14px,3.6vw,19px);gap:.55em}
+  .link-group strong {margin-bottom:.2em;font-size:.82em}
+  .credits {font-size:12px;padding:1.6svh 0}
+  .preferences {gap:0}
+  .preferences :deep(button) {padding:7px}
+  .directory:has(.browse[open]) {grid-template-rows:1fr auto}
 }
-
-.intro h1 {
-  z-index: 2;
-  position: absolute;
-  top: 52%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: min(45%, 86svh, 860px);
-  color: #28251e;
-}
-
-.entry-home main :deep(h2) {
-  font-weight: 650;
-  letter-spacing: -.045em;
-  text-wrap: balance;
-  line-height: 1.2;
-}
-
-
-.entry-home main :deep(h2) {
-  font-size: clamp(30px, 3vw, 46px);
-}
-
-.entry-home em, .entry-home a:hover, .more {
-  color: var(--accent);
-  font-style: normal;
-}
-
-.entry-home main :deep(p) {
-  font-size: clamp(16px, 1.32vw, 20px);
-  line-height: 1.76;
-  margin-top: 18px;
-  color: var(--muted);
-  text-wrap: pretty;
-}
-
-.actions, .tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 22px;
-}
-
-.actions {
-  margin-top: 30px;
-}
-
-.dock-primary, .primary {
-  background: var(--clay);
-  color: #141413;
-  font-weight: 600;
-  padding: 14px 24px;
-  border-radius: 10px;
-}
-
+@media(prefers-reduced-motion:reduce){.resources,.resources.shown,.link-group a{transition:none}}
+.dock-primary,.primary {background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:99px}
+.entry-home:has(.curtain) :deep(.entry-header.floating) {opacity:0;pointer-events:none}
 .dock-link {
   display: inline-flex;
   justify-content: center;
@@ -487,223 +469,11 @@ onBeforeUnmount(() => {
   color: #fff;
 }
 
-.chapter {
-  grid-template-columns: minmax(0, 42fr) minmax(0, 54fr);
-}
-
-.chapter.reverse {
-  grid-template-columns: minmax(0, 54fr) minmax(0, 42fr);
-}
-
-.reverse figure {
-  order: -1;
-}
-
-.chapter .more {
-  display: inline-block;
-  margin-top: 30px;
-}
-
-.clients {
-  padding: 60px 0;
-}
-
-.covers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 32px;
-}
-
-.covers a, .closing {
-  border: 1px solid var(--rule);
-  border-radius: 15px;
-  overflow: hidden;
-  background: var(--sheet);
-}
-
-.covers a {
-  transition: transform .25s;
-}
-
-.covers a:hover {
-  transform: translateY(-5px);
-}
-
-.covers div {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  aspect-ratio: 2;
-  font-size: clamp(20px, 2.1vw, 34px);
-  letter-spacing: -.04em;
-  font-weight: 600;
-}
-
-.covers :deep(svg) {
-  width: 1.25em;
-  height: 1.25em;
-  transition: transform .4s;
-}
-
-.covers a:hover :deep(svg) {
-  transform: rotate(-12deg) scale(1.18);
-}
-
-.claude {
-  color: #231810;
-  background: var(--clay);
-  font-family: Georgia, serif;
-}
-
-.codex {
-  background: #141413;
-  color: #faf9f5;
-}
-
-.opencode {
-  background: #c3c8ad;
-  color: #292d21;
-}
-
-.covers span {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 20px;
-  font-size: 15px;
-}
-
-.closing {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  align-items: center;
-  position: relative;
-  margin: 20px 0 100px;
-  padding: clamp(26px, 4vw, 62px);
-}
-
-.closing>div:first-child {
-  position: relative;
-  z-index: 1;
-}
-
-.entry-home footer {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr minmax(178px, 1fr);
-  gap: 38px;
-  background: var(--shade);
-  padding: 64px max(7%, calc((100% - 1240px)/2));
-  font-size: 15px;
-}
-
-.entry-home footer>div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 14px;
-  color: var(--muted);
-}
-
-.footer-column { overflow-wrap: anywhere; }
-.entry-home footer strong {
-  color: var(--ink);
-}
-
-.wordmark {
-  font: bold 24px Arial;
-  letter-spacing: -.06em;
-}
-
-.tools button {
-  padding: 10px;
-}
-
-@media (max-width:950px) {
-  .covers {
-    gap: 12px;
-  }
-
-  .covers span {
-    padding: 14px;
-  }
-
-  .entry-home footer {
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-}
-
-@media (max-width:760px) {
-  .entry-home main {
-    padding-inline: 6%;
-  }
-
-  .chapter, .chapter.reverse, .covers, .closing {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-  }
-
-  .intro { margin-inline: -6cqw; }
-  .intro h1 { width: min(82%, 86svh); }
-
-  .chapter, .clients {
-    padding: 38px 0;
-  }
-
-  .reverse figure {
-    order: 0;
-  }
-
-  .actions {
-    gap: 16px;
-    font-size: 15px;
-  }
-
-  .primary {
-    padding: 13px 18px;
-  }
-
-
-  .covers div {
-    font-size: 27px;
-    aspect-ratio: 2.6;
-  }
-
-  .closing {
-    margin: 10px 0 54px;
-  }
-
-  .entry-home footer {
-    padding: 40px 6%;
-    gap: 32px 12px;
-    font-size: 14px;
-  }
-
-  .wordmark {
-    font-size: 20px;
-  }
-
-  .tools {
-    gap: 4px;
-  }
-
-}
-
 @media (max-width:620px) {
   .dock-link { width: 40px; height: 40px; padding: 0; }
   .dock-logout { width: auto; padding-inline: 12px; }
   .dock-link :deep(svg) { display: block; }
   .dock-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .entry-home footer { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-  .entry-home footer > div:first-child, .entry-home footer > div:last-child { grid-column: 1 / -1; }
 }
 
-@media (prefers-reduced-motion:reduce) {
-  .covers a, .covers :deep(svg) {
-    transition: none;
-  }
-
-}
 </style>

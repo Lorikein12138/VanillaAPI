@@ -1,0 +1,20 @@
+export default {
+  prompt: 'A line about this sunset?',
+  reply: 'Dusk settles in. The sea still holds the light.',
+  note: 'Turn my notes into a list',
+  list: ['Choose the cover', 'Proofread the copy', 'Publish issue one'],
+  compose: 'What’s on your mind?',
+  document: 'Summarize this file',
+  agent: ['Find this week’s designs', 'Group by topic', 'Build the catalog'],
+  run: 'Running',
+  done: 'Complete',
+  sample: 'Sample',
+  routing: ['Request split', 'Response time', 'Failover', 'Group check', 'Route status', 'Model review', 'Load trend', 'Route selection', 'Request trace', 'Scheduling'],
+  usage: ['Model usage', 'API keys', 'Cost details', 'Cache hits', 'Daily usage', 'Spend limit', 'Allowed IPs', 'Balance', 'Key expiry', 'Request log'],
+  image: 'Image batch',
+  route: 'Route',
+  input: 'Input',
+  output: 'Output',
+  cache: 'Cache',
+  test: 'Tests passed'
+}

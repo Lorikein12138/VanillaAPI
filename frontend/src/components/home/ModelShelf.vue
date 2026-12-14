@@ -31,6 +31,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import type { GroupPlatform } from '@/types'
 
 const { t } = useI18n()
+const emit = defineEmits<{ loaded: [names:string[]] }>()
 const families = [
   ['Claude','anthropic','#cf7050'], ['GPT','openai','inherit'], ['Gemini','gemini','#5686cb'],
   ['DeepSeek','deepseek','#5275e8'], ['GLM','zhipu','#6388de'], ['Kimi','kimi','inherit'],
@@ -81,6 +82,7 @@ onMounted(async () => {
     }
     groupCount.value = groups.filter(g => g.models?.length).length
     models.value = [...items.values()].sort((a,b) => rank(a)-rank(b) || Number(promoted.has(b.id))-Number(promoted.has(a.id)) || b.id.localeCompare(a.id,'en',{numeric:true}))
+    emit('loaded', models.value.map(model => model.id))
   } catch {
     // The public catalog is optional. Keep the rest of the homepage available.
   }

@@ -6,6 +6,21 @@ export default {
   // Home Page
   home: {
     entry: {
+      story: {
+        pick: "选择模型",
+        tools: "接入工具",
+        restart: "回到开头",
+        brand: "{site}\n让每一个想法，\n都能遇见适合它的智能。",
+        models: "世界各地的前沿模型，\n在这里汇聚。\n一个接口，更多可能。",
+        code: "从第一行代码，\n到下一个完整的产品。",
+        chat: "在你习惯的地方，\n继续你的思考。",
+        agents: "有些事情，\n可以交给 AI 去完成。",
+        images: "把脑海中的画面，\n变成眼前的作品。",
+        routing: "每一次请求，\n都有更合适的路径。",
+        usage: "让每一次调用，\n都有清晰的记录。",
+        start: "下一个想法，\n从这里开始。",
+        begin: "立即开始",
+      },
       title: "一个 API，",
       focus: "接入主流 AI 模型",
       description: "通过 {site} 调用 Claude、GPT、Gemini 和更多模型。沿用熟悉的 SDK，比较不同线路的价格，在同一个控制台管理密钥、用量和费用。",
