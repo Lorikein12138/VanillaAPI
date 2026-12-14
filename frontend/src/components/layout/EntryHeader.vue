@@ -1,7 +1,7 @@
 <template>
-  <header class="entry-header" :class="{ scrolled, floating }">
-    <nav v-if="$slots.left" class="left"><slot name="left" /></nav>
-    <router-link to="/" class="brand" :aria-label="name">
+  <header ref="shell" class="entry-header" :class="{ scrolled, floating, condensed }">
+    <nav v-if="$slots.left" class="left" :inert="condensed || undefined"><slot name="left" /></nav>
+    <router-link to="/" class="brand" :aria-label="name" :inert="condensed || undefined">
       <svg v-if="name === 'VanillaAPI'" viewBox="0 0 193 32" aria-hidden="true" fill-rule="evenodd">
 <path class="v-letter" d="M0 2H7.6L15.2 23.7 22.9 2H30.2L19 31H11.2Z"/>
 <g class="others">
@@ -14,23 +14,54 @@
 </svg>
       <span v-else class="max-w-full truncate">{{ name }}</span>
     </router-link>
-    <div class="right"><slot /></div>
+    <div class="right" :inert="condensed || undefined"><slot /></div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 
-defineProps<{ name: string; floating?: boolean }>()
+const props = defineProps<{ name: string; floating?: boolean; travel?: number }>()
+const shell = ref<HTMLElement>()
 const scrolled = ref(false)
-function update() {
-  if (window.scrollY > 48 || window.scrollY < 10) scrolled.value = window.scrollY > 48
+const condensed = ref(false)
+let anchor = 0
+
+function reveal(event: KeyboardEvent) {
+  if (event.key !== 'Tab') return
+  condensed.value = false
+  anchor = props.travel ?? 0
 }
+function updateBrand() {
+  const y = window.scrollY
+  if (y > 48 || y < 10) scrolled.value = y > 48
+}
+watch(() => props.travel, (y = 0) => {
+  if (!props.floating) return
+  // Measure travel from the last direction change, including small trackpad steps.
+  if (condensed.value) {
+    anchor = Math.max(y, anchor)
+    if (y > 12 && anchor - y < 12) return
+    condensed.value = false
+  } else {
+    anchor = Math.min(y, anchor)
+    if (y < 48 || y - anchor < 24) return
+    if (shell.value?.querySelector(':focus-visible')) return
+    condensed.value = true
+  }
+  anchor = y
+}, { immediate: true })
 onMounted(() => {
-  update()
-  window.addEventListener('scroll', update, { passive: true })
+  if (props.floating) window.addEventListener('keydown', reveal)
+  else {
+    updateBrand()
+    window.addEventListener('scroll', updateBrand, { passive: true })
+  }
 })
-onUnmounted(() => window.removeEventListener('scroll', update))
+onUnmounted(() => {
+  window.removeEventListener('keydown', reveal)
+  window.removeEventListener('scroll', updateBrand)
+})
 </script>
 
 <style scoped>
@@ -115,52 +146,82 @@ onUnmounted(() => window.removeEventListener('scroll', update))
 }
 
 .floating {
+  --glass: 255 255 253;
+  --edge: 255 255 255;
+  --inset: 10px;
   position: fixed;
+  z-index: 40;
   inset: calc(env(safe-area-inset-top, 0px) + 18px) 0 auto;
   margin-inline: auto;
-  width: min(940px, 94%);
+  display: flex;
+  justify-content: center;
+  overflow: clip;
+  width: min(940px, 96vw);
   height: 64px;
-  padding-inline: 10px;
+  padding: 0;
   border-radius: 999px;
-  border: 1px solid #ffffff85;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
-  box-shadow: inset 0 1px 1px #ffffff8a, inset 0 -1px 3px #ffffff33,
-    0 8px 28px #241f171a, 0 1px 3px #241f1714;
-  transition: width .48s cubic-bezier(.22,.74,.22,1), top .38s, height .38s;
+  color: #121211;
+  border: 1px solid rgb(var(--edge) / .72);
+  background: rgb(var(--glass) / .91);
+  box-shadow: inset 0 1px 1px #fff9, inset 0 -2px 4px #fff4,
+    inset 0 -1px 1px #31292524, 0 2px 4px #241f170e, 0 9px 28px #241f1714;
+  transition: width .75s cubic-bezier(.2,.85,.28,1.025), height .62s cubic-bezier(.18,.9,.3,1.24),
+    translate .42s cubic-bezier(.2,.85,.32,1), box-shadow .55s;
 }
-.floating.scrolled {
-  width: min(720px, 94%);
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
-  height: 56px;
-}
-.floating .left, .floating .right { gap: 2px; }
-.floating .brand { width: clamp(126px, 16vw, 166px); }
 .floating:where(.dark *) {
-  border-color: #ffffff30;
-  box-shadow: inset 0 1px 1px #ffffff29, 0 7px 28px #0003;
+  --glass: 24 24 24;
+  --edge: 194 194 194;
+  color: #faf9f5;
+  border-color: #ffffff36;
+  box-shadow: inset 0 1px 1px #fff3, inset 0 -2px 4px #fff1, 0 9px 28px #0003;
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   .floating {
-    background: linear-gradient(165deg, #ffffff24, transparent 45%, #ffffff0a),
-      color-mix(in srgb, var(--paper) 65%, transparent);
-    -webkit-backdrop-filter: blur(22px) saturate(155%);
-    backdrop-filter: blur(22px) saturate(155%);
+    background: linear-gradient(168deg, #ffffff24, transparent 45%, #ffffff08),
+      rgb(var(--glass) / .4);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
   }
+  .floating:where(.dark *) { background-color: rgb(var(--glass) / .68); }
 }
+.floating .left, .floating .right, .floating .brand {
+  flex-shrink: 0;
+  transition: opacity .22s .32s, transform .38s .24s, filter .2s .32s;
+}
+.floating .brand { width: clamp(126px, 16vw, 166px); }
+.floating .left, .floating .right {
+  position: absolute;
+  gap: 2px;
+}
+.floating .left { left: var(--inset); }
+.floating .right { right: var(--inset); }
+
 @media (max-width: 620px) {
-  .floating, .floating.scrolled {
-    width: min(440px, calc(100% - 16px));
+  .floating {
+    --inset: 6px;
     top: calc(env(safe-area-inset-top, 0px) + 10px);
     height: 54px;
-    padding-inline: 6px;
   }
   .floating .brand { width: min(34vw, 134px); }
 }
 
-@media (prefers-reduced-motion:reduce) {
-  .brand *, .floating {
-    transition: none;
-  }
-
+.floating.condensed {
+  width: 44px;
+  height: 44px;
+  translate: 0 calc(-100% - 60px - env(safe-area-inset-top, 0px));
+  pointer-events: none;
+  box-shadow: inset 1px 2px 3px #fffc, inset -2px -3px 5px #382b4e25,
+    inset 0 -2px 1px #ffffff8a, 0 6px 14px #241f1726;
+  transition: width .65s cubic-bezier(.65,0,.19,1), height .48s .17s cubic-bezier(.5,0,.27,1.4),
+    translate .42s .36s cubic-bezier(.55,0,.75,.45), box-shadow .45s;
+}
+.condensed :is(.left, .right, .brand) {
+  opacity: 0;
+  transform: scale(.5);
+  filter: blur(6px);
+  transition: opacity .16s, transform .31s, filter .2s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand *, .floating, .floating.condensed, .floating :is(.left, .right, .brand) { transition: none; }
 }
 </style>

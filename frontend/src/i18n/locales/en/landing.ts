@@ -6,6 +6,21 @@ export default {
   // Home Page
   home: {
     entry: {
+      story: {
+        pick: "Choose a model",
+        tools: "Tools",
+        restart: "Back to start",
+        brand: "{site} pairs every idea\nwith the intelligence\nit needs.",
+        models: "Leading models from\naround the world.\nOne API, more possibilities.",
+        code: "From your first line of code\nto your next release.",
+        chat: "Keep thinking in the tools\nyou already love.",
+        agents: "Some tasks are best\nleft to an agent.",
+        images: "Bring the pictures in\nyour head to life.",
+        routing: "A better route for\nevery request.",
+        usage: "See where every\ntoken goes.",
+        start: "Your next idea\nstarts here.",
+        begin: "Get started",
+      },
       title: "One API.",
       focus: "Many models.",
       description: "Use Claude, GPT, Gemini and more through {site}. Keep your SDK, compare routes and manage keys, usage and costs in one dashboard.",

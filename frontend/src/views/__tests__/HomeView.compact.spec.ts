@@ -154,51 +154,57 @@ describe('HomeView compact mode', () => {
     expect(wrapper.get('[data-testid="locale-switcher"]').attributes()).toHaveProperty('upward')
   })
 
-  it('shows the configured logo in both diagrams and links to the OpenCode guide', () => {
+  it('presents ten scenes with one heading and accessible actions', () => {
     const docs = 'https://blog.lorikein.com/docs/vanilla-api'
-    const wrapper = mountHome({ site_logo: '/brand.svg', doc_url: docs })
-    expect(wrapper.get('.hub').attributes('src')).toBe('/brand.svg')
-    expect(wrapper.get('.closing img').attributes('src')).toBe('/brand.svg')
-    expect(wrapper.get('a[href="' + docs + '/manual/opencode-manual"]').text()).toContain('OpenCode')
-    expect(wrapper.text()).not.toContain('Cherry Studio')
+    const wrapper = mountHome({ doc_url: docs, registration_enabled: true })
+    expect(wrapper.findAll('.story h1')).toHaveLength(1)
+    expect(wrapper.findAll('.story h2')).toHaveLength(9)
+    expect(wrapper.get('.story h1').text()).toContain('home.entry.story.brand')
+    expect(wrapper.get('.story a[href="' + docs + '"]').exists()).toBe(true)
+    expect(wrapper.get('.story canvas').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('video').exists()).toBe(false)
   })
 
-  it('opens directly on the scene with the configured logo and club signature', () => {
-    const intro = mountHome({ site_logo: '/brand.svg' }).get('.intro')
-    expect(intro.element.firstElementChild?.classList.contains('entry-scene')).toBe(true)
-    expect(intro.get('h1 svg').attributes('aria-label')).toBe('VanillaClub')
-    expect(intro.get('h1 image').attributes('href')).toBe('/brand.svg')
-  })
-
-  it('places the signature directly on the landscape without a card or actions', () => {
-    const scene = mountHome({ registration_enabled: true }).get('.entry-scene')
-    expect(scene.get('video').attributes('poster')).toContain('sky-cover.webp')
-    expect(scene.find('.sheet, .opening, .actions, a, button, svg[aria-hidden]').exists()).toBe(false)
-    expect(scene.findComponent(RouterLinkStub).exists()).toBe(false)
-  })
-
-  it('labels each orbiting model and keeps the orbit accessible', () => {
-    const wrapper = mountHome({})
-    expect(wrapper.get('.galaxy').attributes('aria-hidden')).not.toBe('true')
-    const planets = wrapper.findAll('.planet')
-    expect(planets.map(p => p.attributes('aria-label'))).toEqual([
-      'Claude', 'ChatGPT', 'Gemini', 'DeepSeek', 'Kimi', 'Grok'
-    ])
-    for (const planet of planets) {
-      expect(planet.attributes('tabindex')).toBe('0')
-      expect(planet.get('.model-name').text()).toBe(planet.attributes('aria-label'))
+  it('follows native scroll distance in both directions without intercepting the wheel', async () => {
+    const wrapper = mountHome()
+    await flushPromises()
+    const main = wrapper.get('main')
+    Object.defineProperty(main.element, 'clientHeight', { value: 800 })
+    const wheel = new WheelEvent('wheel', { deltaY: 16, bubbles: true, cancelable: true })
+    main.element.dispatchEvent(wheel)
+    expect(wheel.defaultPrevented).toBe(false)
+    for (const top of [16, 66, 16, 800, 1280, 6600, 6800, 6610, 6400]) {
+      main.element.scrollTop = top
+      await main.trigger('scroll')
+      const position = wrapper.getComponent({ name: 'GlassStory' }).props('position')
+      expect(position).toBe(top === 6800 || top === 6610 ? 9 : Math.min(8, top / 800))
     }
   })
 
-  it('separates navigation and guest actions and keeps support links in the footer', () => {
+  it('opens the final scene with End and resets the directory on restart', async () => {
+    const wrapper = mountHome({ model_plaza_enabled: true })
+    await flushPromises()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }))
+    await flushPromises()
+    expect(wrapper.get('.story').classes()).toContain('finale')
+    const catalog = wrapper.get('details.browse').element as HTMLDetailsElement
+    catalog.open = true
+    await wrapper.get('.credits > button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.story').classes()).not.toContain('finale')
+    expect(catalog.open).toBe(false)
+  })
+
+  it('separates navigation and guest actions and keeps support links in the final scene', () => {
     const docs = 'https://blog.lorikein.com/docs/vanilla-api'
     const wrapper = mountHome({ doc_url: docs, registration_enabled: true })
     expect(wrapper.get('header nav a').attributes('href')).toBe(docs)
     expect(wrapper.findAll('header nav a')).toHaveLength(1)
     expect(wrapper.get('header .right').findAllComponents(RouterLinkStub).map(l => l.props('to')))
       .toEqual(['/login', '/register'])
-    expect(wrapper.get('footer a[href="mailto:support@lorikein.com"]').text()).toBe('support@lorikein.com')
-    for (const column of wrapper.findAll('footer .footer-column')) {
+    expect(wrapper.find('.entry-home footer').exists()).toBe(false)
+    expect(wrapper.get('.story .resources a[href="mailto:support@lorikein.com"]').text()).toBe('support@lorikein.com')
+    for (const column of wrapper.findAll('.story .link-group')) {
       const lengths = column.findAll('a').map(link => link.text().length)
       expect(lengths).toEqual([...lengths].sort((a, b) => a - b))
     }
@@ -306,10 +312,7 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome({ model_plaza_enabled: true })
     await flushPromises()
     expect(wrapper.find('.catalog').exists()).toBe(false)
-    expect(wrapper.findAll('.chapter')).toHaveLength(4)
-    const toggle = wrapper.get('[role="switch"]')
-    await toggle.trigger('click')
-    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.findAll('.story h2')).toHaveLength(9)
   })
 
   it('shows the model plaza link on the default home', () => {
