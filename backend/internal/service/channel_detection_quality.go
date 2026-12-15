@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -303,7 +304,7 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, err e
 	if svg == "" {
 		return nil, errDetectionRaster
 	}
-	svg, transforms, err := prepareDetectionRasterInput(svg)
+	svg, steps, pathCount, err := prepareDetectionRasterInput(svg)
 	if err != nil {
 		return nil, errDetectionRaster
 	}
@@ -315,7 +316,7 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, err e
 		}
 	}()
 	icon, err := oksvg.ReadIconStream(strings.NewReader(svg), oksvg.StrictErrorMode)
-	if err != nil || len(icon.SVGPaths) == 0 || len(icon.SVGPaths) != len(transforms) {
+	if err != nil || pathCount == 0 || len(icon.SVGPaths) != pathCount {
 		return nil, errDetectionRaster
 	}
 	box := icon.ViewBox
@@ -324,22 +325,45 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, err e
 	height := min(detectionReviewImageSize, max(1, int(math.Ceil(box.H*scale))))
 	icon.Transform = rasterx.Identity.Scale(scale, scale).Translate(-box.X, -box.Y)
 
-	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(img, img.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	scanner := rasterx.NewScannerGV(width, height, img, img.Bounds())
-	raster := rasterx.NewDasher(width, height, scanner)
+	bounds := image.Rect(0, 0, width, height)
+	type layer struct {
+		image  *image.RGBA
+		raster *rasterx.Dasher
+		alpha  color.Alpha
+	}
+	newLayer := func(alpha uint8) layer {
+		img := image.NewRGBA(bounds)
+		scanner := rasterx.NewScannerGV(width, height, img, bounds)
+		return layer{img, rasterx.NewDasher(width, height, scanner), color.Alpha{A: alpha}}
+	}
+	layers := []layer{newLayer(255)}
+	img := layers[0].image
+	draw.Draw(img, bounds, image.NewUniform(color.White), image.Point{}, draw.Src)
 	// Check both the decoded geometry (including accumulated relative path
 	// coordinates) and the review deadline before rasterizing each shape.
-	for index, path := range icon.SVGPaths {
+	index := 0
+	for _, step := range steps {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		screen := icon.Transform.Mult(transforms[index])
-		if !boundedDetectionPath(path.Path, screen) || path.LineWidth*scale > 128 {
-			return nil, errDetectionRaster
+		switch step.kind {
+		case detectionRasterBeginLayer:
+			layers = append(layers, newLayer(step.alpha))
+		case detectionRasterEndLayer:
+			child := layers[len(layers)-1]
+			layers[len(layers)-1] = layer{}
+			layers = layers[:len(layers)-1]
+			draw.DrawMask(layers[len(layers)-1].image, bounds, child.image, image.Point{}, image.NewUniform(child.alpha), image.Point{}, draw.Over)
+		case detectionRasterDraw:
+			path := icon.SVGPaths[index]
+			index++
+			screen := icon.Transform.Mult(step.matrix)
+			if !boundedDetectionPath(path.Path, screen) || path.LineWidth*scale > 128 {
+				return nil, errDetectionRaster
+			}
+			path.LineWidth *= scale
+			path.DrawTransformed(layers[len(layers)-1].raster, 1, icon.Transform)
 		}
-		path.LineWidth *= scale
-		path.DrawTransformed(raster, 1, icon.Transform)
 	}
 	var data bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
@@ -386,24 +410,40 @@ func boundedDetectionPath(path rasterx.Path, matrix rasterx.Matrix2D) bool {
 	return true
 }
 
-func prepareDetectionRasterInput(svg string) (string, []rasterx.Matrix2D, error) {
+type detectionRasterStepKind uint8
+
+const (
+	detectionRasterDraw detectionRasterStepKind = iota
+	detectionRasterBeginLayer
+	detectionRasterEndLayer
+	detectionRasterMaxLayers = 24
+)
+
+type detectionRasterStep struct {
+	kind   detectionRasterStepKind
+	matrix rasterx.Matrix2D
+	alpha  uint8
+}
+
+func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int, error) {
 	decoder := xml.NewDecoder(strings.NewReader(svg))
 	var output strings.Builder
 	writer := xml.NewEncoder(&output)
 	type drawingState struct {
 		matrix rasterx.Matrix2D
 		stroke bool
+		layer  bool
 	}
 	states := []drawingState{{matrix: rasterx.Identity}}
-	var transforms []rasterx.Matrix2D
-	coordinates := 0
+	var steps []detectionRasterStep
+	coordinates, pathCount, layerCount := 0, 0, 0
 	for {
 		token, err := decoder.RawToken()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return "", nil, errDetectionRaster
+			return "", nil, 0, errDetectionRaster
 		}
 		switch element := token.(type) {
 		case xml.StartElement:
@@ -411,9 +451,12 @@ func prepareDetectionRasterInput(svg string) (string, []rasterx.Matrix2D, error)
 			case "defs", "linearGradient", "radialGradient", "stop":
 				// The pinned renderer can misplace transformed gradients,
 				// and gradient stops multiply the per-pixel work.
-				return "", nil, errDetectionRaster
+				return "", nil, 0, errDetectionRaster
 			}
 			state := states[len(states)-1]
+			state.layer = false
+			group := element.Name.Local == "g" || element.Name.Local == "svg"
+			groupOpacity := -1
 			for i := range element.Attr {
 				attr := &element.Attr[i]
 				switch attr.Name.Local {
@@ -421,11 +464,11 @@ func prepareDetectionRasterInput(svg string) (string, []rasterx.Matrix2D, error)
 					count := len(detectionSVGNum.FindAllString(attr.Value, 801))
 					coordinates += count
 					if count > 800 || coordinates > 6000 {
-						return "", nil, errDetectionRaster
+						return "", nil, 0, errDetectionRaster
 					}
 				case "fill", "stroke":
 					if strings.HasPrefix(attr.Value, "url(") {
-						return "", nil, errDetectionRaster
+						return "", nil, 0, errDetectionRaster
 					}
 					if attr.Name.Local == "stroke" {
 						state.stroke = attr.Value != "none" && attr.Value != "transparent"
@@ -433,7 +476,7 @@ func prepareDetectionRasterInput(svg string) (string, []rasterx.Matrix2D, error)
 				case "transform":
 					local, ok := detectionRasterTransform(attr.Value)
 					if !ok {
-						return "", nil, errDetectionRaster
+						return "", nil, 0, errDetectionRaster
 					}
 					state.matrix = state.matrix.Mult(local)
 					// Canonicalize the transform list so single-argument scale
@@ -447,48 +490,63 @@ func prepareDetectionRasterInput(svg string) (string, []rasterx.Matrix2D, error)
 				case "stroke-dasharray":
 					// Tiny or degenerate dash lengths amplify raster work
 					// without affecting the separately retained preview.
-					return "", nil, errDetectionRaster
+					return "", nil, 0, errDetectionRaster
 				case "fill-rule":
 					if attr.Value == "evenodd" {
 						// ScannerGV draws only the nonzero winding rule.
-						return "", nil, errDetectionRaster
+						return "", nil, 0, errDetectionRaster
 					}
 				case "opacity":
-					if (element.Name.Local == "g" || element.Name.Local == "svg") && detectionSVGOpacity(attr.Value) != 1 {
-						// An opacity layer cannot be emulated by changing each
-						// of its child shapes' colors independently.
-						return "", nil, errDetectionRaster
+					if group {
+						groupOpacity = i
 					}
 				case "stroke-width", "stroke-miterlimit":
 					value, err := strconv.ParseFloat(attr.Value, 64)
 					if err != nil || value > 64 {
-						return "", nil, errDetectionRaster
+						return "", nil, 0, errDetectionRaster
 					}
 				}
 			}
+			if groupOpacity >= 0 {
+				opacity := detectionSVGOpacity(element.Attr[groupOpacity].Value)
+				element.Attr = slices.Delete(element.Attr, groupOpacity, groupOpacity+1)
+				if opacity < 1 {
+					// Blend once after drawing all children, including overlaps.
+					layerCount++
+					if layerCount > detectionRasterMaxLayers {
+						return "", nil, 0, errDetectionRaster
+					}
+					state.layer = true
+					steps = append(steps, detectionRasterStep{kind: detectionRasterBeginLayer, alpha: uint8(math.Round(opacity * 255))})
+				}
+			}
 			if !boundedDetectionMatrix(state.matrix) {
-				return "", nil, errDetectionRaster
+				return "", nil, 0, errDetectionRaster
 			}
 			switch element.Name.Local {
 			case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
-				if len(transforms) >= 150 || (state.stroke && !detectionPreservesStroke(state.matrix)) {
-					return "", nil, errDetectionRaster
+				if pathCount >= 150 || (state.stroke && !detectionPreservesStroke(state.matrix)) {
+					return "", nil, 0, errDetectionRaster
 				}
-				transforms = append(transforms, state.matrix)
+				pathCount++
+				steps = append(steps, detectionRasterStep{kind: detectionRasterDraw, matrix: state.matrix})
 			}
 			states = append(states, state)
 			token = element
 		case xml.EndElement:
+			if states[len(states)-1].layer {
+				steps = append(steps, detectionRasterStep{kind: detectionRasterEndLayer})
+			}
 			states = states[:len(states)-1]
 		}
 		if err := writer.EncodeToken(token); err != nil {
-			return "", nil, errDetectionRaster
+			return "", nil, 0, errDetectionRaster
 		}
 	}
 	if err := writer.Flush(); err != nil {
-		return "", nil, errDetectionRaster
+		return "", nil, 0, errDetectionRaster
 	}
-	return output.String(), transforms, nil
+	return output.String(), steps, pathCount, nil
 }
 
 func detectionPreservesStroke(m rasterx.Matrix2D) bool {

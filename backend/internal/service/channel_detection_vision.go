@@ -10,7 +10,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -123,18 +125,35 @@ func (r channelDetectionVisionReviewer) request(ctx context.Context, target dete
 	if err != nil {
 		return "", err
 	}
+	return detectionVisionQuality(ctx, target.protocol, answer)
+}
+
+func detectionVisionQuality(ctx context.Context, protocol, answer string) (channelDetectionQuality, error) {
 	result := channelDetectionQuality(answer)
 	switch result {
 	case detectionQualityNormal, detectionQualitySuspected, detectionQualityObvious:
 		return result, nil
 	default:
-		return "", errDetectionVisionResponse
+		return "", invalidDetectionVisionResponse(ctx, protocol, "unexpected_verdict")
 	}
+}
+
+func invalidDetectionVisionResponse(ctx context.Context, protocol, stage string) error {
+	if protocol == "" {
+		protocol = detectionVisionOpenAI
+	}
+	slog.WarnContext(ctx, "channel_detection.invalid_vision_response", "protocol", protocol, "stage", stage)
+	return errDetectionVisionResponse
 }
 
 func temporaryVisionError(err error) bool {
 	var netErr net.Error
-	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+	// Windows sockets return Winsock codes instead of Go's synthetic POSIX values.
+	const wsaConnectionReset = syscall.Errno(10054)
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaConnectionReset)) ||
+		errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
 }
 
 func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target detectionVisionTarget, pngBytes []byte, prompt string) (string, error) {
@@ -191,8 +210,11 @@ func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target 
 	if temporaryVisionError(err) {
 		return "", errDetectionVisionTransient
 	}
-	if err != nil || len(body) > detectionVisionResponseLimit {
-		return "", errDetectionVisionResponse
+	if err != nil {
+		return "", invalidDetectionVisionResponse(ctx, target.protocol, "body_read_failed")
+	}
+	if len(body) > detectionVisionResponseLimit {
+		return "", invalidDetectionVisionResponse(ctx, target.protocol, "body_too_large")
 	}
 	var answer string
 	switch target.protocol {
@@ -204,7 +226,11 @@ func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target 
 		answer = detectionVisionOpenAIAnswer(body)
 	}
 	if answer = strings.TrimSpace(answer); answer == "" {
-		return "", errDetectionVisionResponse
+		stage := "unexpected_envelope_or_empty"
+		if !json.Valid(body) {
+			stage = "invalid_json"
+		}
+		return "", invalidDetectionVisionResponse(ctx, target.protocol, stage)
 	}
 	return answer, nil
 }
@@ -315,12 +341,11 @@ func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, se
 		if failure != "" {
 			return "", failure
 		}
-		switch quality := channelDetectionQuality(answer); quality {
-		case detectionQualityNormal, detectionQualitySuspected, detectionQualityObvious:
-			return quality, ""
-		default:
+		quality, err := detectionVisionQuality(ctx, target.protocol, answer)
+		if err != nil {
 			return "", detectionVisionResponse
 		}
+		return quality, ""
 	}
 	target, err := r.target(ctx, selection, groups)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {

@@ -776,6 +776,8 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 	if err != nil {
 		return "", err
 	}
+	var previousSlot, claimedSlot time.Time
+	var hadPreviousSlot bool
 	started, err := s.updateRunSnapshot(ctx, run, expected, false, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
 		if sample := latest.Samples[id]; sample != nil && sample.VisionJob != nil {
 			return false
@@ -789,7 +791,9 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 			if latest.LastSlot == nil {
 				latest.LastSlot = make(map[int64]time.Time)
 			}
-			latest.LastSlot[id] = channelDetectionSlot(*config.DailyAnchorTime, config.IntervalMinutes, now)
+			previousSlot, hadPreviousSlot = latest.LastSlot[id]
+			claimedSlot = channelDetectionSlot(*config.DailyAnchorTime, config.IntervalMinutes, now)
+			latest.LastSlot[id] = claimedSlot
 		}
 		if config.AllowsAccountSuspension() && *config.AutoConfirmMissingSVG {
 			run.SuspensionRevision = config.SuspensionRevision
@@ -828,6 +832,13 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 				delete(latest.AttemptedAt, id)
 			} else {
 				latest.AttemptedAt[id] = *marker.PreviousAttemptedAt
+			}
+			if !claimedSlot.IsZero() && latest.LastSlot[id].Equal(claimedSlot) {
+				if hadPreviousSlot {
+					latest.LastSlot[id] = previousSlot
+				} else {
+					delete(latest.LastSlot, id)
+				}
 			}
 			return true
 		})

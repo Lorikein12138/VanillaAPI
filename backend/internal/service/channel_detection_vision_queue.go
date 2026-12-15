@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -140,6 +141,9 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	wait, stop := context.WithTimeout(ctx, 25*time.Second)
 	release, err := s.vision.customBudget.Acquire(wait, detectionVisionLease, *config.VisionConcurrency, job.ReadyAt)
 	stop()
+	if err != nil && !errors.Is(err, ErrDetectionVisionBusy) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		slog.WarnContext(ctx, "channel_detection.vision_budget_failed", "group_id", id)
+	}
 	if err != nil || release == nil {
 		return
 	}
