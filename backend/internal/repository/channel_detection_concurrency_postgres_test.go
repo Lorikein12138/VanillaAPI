@@ -1,4 +1,4 @@
-//go:build unit
+//go:build unit && postgres
 
 package repository
 
@@ -82,7 +82,7 @@ func (c postgresDetectionCoordinator) PublishSnapshot(ctx context.Context, owner
 
 const postgresDetectionSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360"><circle cx="2" cy="2" r="1"/></svg>`
 
-func TestChannelDetectionPostgresLegacyConfigAndPolicy(t *testing.T) {
+func TestPostgresChannelDetectionLegacyConfigAndPolicy(t *testing.T) {
 	first, second := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -123,7 +123,7 @@ func TestChannelDetectionPostgresLegacyConfigAndPolicy(t *testing.T) {
 	require.Empty(t, *saved.DailyAnchorTime)
 }
 
-func TestChannelDetectionPostgresWorkersShareSlotsAndMergeResults(t *testing.T) {
+func TestPostgresChannelDetectionWorkersShareSlotsAndMergeResults(t *testing.T) {
 	first, second := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -264,7 +264,7 @@ func TestChannelDetectionPostgresWorkersShareSlotsAndMergeResults(t *testing.T) 
 	}
 }
 
-func TestChannelDetectionPostgresLeaseInteropAndConcurrentBudget(t *testing.T) {
+func TestPostgresChannelDetectionLeaseInteropAndConcurrentBudget(t *testing.T) {
 	first, second := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -358,7 +358,7 @@ func TestChannelDetectionPostgresLeaseInteropAndConcurrentBudget(t *testing.T) {
 	require.False(t, ok, "unknown formats must never be overwritten by v2")
 }
 
-func TestChannelDetectionPostgresFixedSlotAcrossWorkersAndRestart(t *testing.T) {
+func TestPostgresChannelDetectionFixedSlotAcrossWorkersAndRestart(t *testing.T) {
 	first, second := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()

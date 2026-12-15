@@ -1,4 +1,4 @@
-//go:build unit
+//go:build unit && postgres
 
 package repository
 
@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestChannelDetectionPostgresConfirmation(t *testing.T) {
+func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 	firstDB, secondDB := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -437,7 +437,7 @@ func TestChannelDetectionPostgresConfirmation(t *testing.T) {
 	})
 }
 
-func TestTempUnschedulablePostgresOrdersWritesAfterRecovery(t *testing.T) {
+func TestPostgresTempUnschedulableOrdersWritesAfterRecovery(t *testing.T) {
 	db, _ := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

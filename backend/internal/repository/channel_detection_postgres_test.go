@@ -1,4 +1,4 @@
-//go:build unit
+//go:build unit && postgres
 
 package repository
 
@@ -41,7 +41,7 @@ func openDetectionTestDatabases(t *testing.T) (*sql.DB, *sql.DB) {
 	return open(), open()
 }
 
-func TestChannelDetectionPostgresPlanCASPreservesConcurrentPublish(t *testing.T) {
+func TestPostgresChannelDetectionPlanCASPreservesConcurrentPublish(t *testing.T) {
 	editorDB, workerDB := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -106,7 +106,7 @@ func TestChannelDetectionPostgresPlanCASPreservesConcurrentPublish(t *testing.T)
 	require.False(t, ok)
 }
 
-func TestChannelDetectionPostgresFencesExpiredWriter(t *testing.T) {
+func TestPostgresChannelDetectionFencesExpiredWriter(t *testing.T) {
 	firstDB, secondDB := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -183,7 +183,7 @@ func TestChannelDetectionPostgresFencesExpiredWriter(t *testing.T) {
 	require.NoError(t, second.Release(ctx, 1, "instance-B"))
 }
 
-func TestChannelDetectionPostgresSendBudgetSurvivesLeaseAndConfig(t *testing.T) {
+func TestPostgresChannelDetectionSendBudgetSurvivesLeaseAndConfig(t *testing.T) {
 	firstDB, secondDB := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -227,7 +227,7 @@ func TestChannelDetectionPostgresSendBudgetSurvivesLeaseAndConfig(t *testing.T) 
 	reserve(second, "worker-two", next, false)
 }
 
-func TestChannelDetectionPostgresGroupRPMSharedAcrossLeases(t *testing.T) {
+func TestPostgresChannelDetectionGroupRPMSharedAcrossLeases(t *testing.T) {
 	firstDB, secondDB := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -272,7 +272,7 @@ func TestChannelDetectionPostgresGroupRPMSharedAcrossLeases(t *testing.T) {
 	require.False(t, ok, "three successful reservations exhausted the daily budget")
 }
 
-func TestChannelDetectionPostgresQuotaCrossingsPublishOutbox(t *testing.T) {
+func TestPostgresChannelDetectionQuotaCrossingsPublishOutbox(t *testing.T) {
 	db, observer := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

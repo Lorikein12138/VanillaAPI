@@ -1,4 +1,4 @@
-//go:build unit
+//go:build unit && postgres
 
 package repository
 
@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestChannelDetectionPostgresGroupLifecycle(t *testing.T) {
+func TestPostgresChannelDetectionGroupLifecycle(t *testing.T) {
 	for _, operation := range []string{"save-plan", "soft-delete", "upgrade"} {
 		t.Run(operation, func(t *testing.T) {
 			db, workerDB := openDetectionTestDatabases(t)
@@ -200,7 +200,7 @@ func TestChannelDetectionPostgresGroupLifecycle(t *testing.T) {
 	}
 }
 
-func TestChannelDetectionPostgresMigrationPrunesAlreadyDetachedOwners(t *testing.T) {
+func TestPostgresChannelDetectionMigrationPrunesAlreadyDetachedOwners(t *testing.T) {
 	db, _ := openDetectionTestDatabases(t)
 	ctx := t.Context()
 	_, err := db.ExecContext(ctx, `

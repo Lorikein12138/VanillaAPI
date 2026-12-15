@@ -1,4 +1,4 @@
-//go:build unit
+//go:build unit && postgres
 
 package repository
 
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestChannelDetectionPostgresConcurrentUserGroupRates(t *testing.T) {
+func TestPostgresChannelDetectionConcurrentUserGroupRates(t *testing.T) {
 	first, second := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()

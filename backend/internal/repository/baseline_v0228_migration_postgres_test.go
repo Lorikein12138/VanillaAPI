@@ -1,4 +1,4 @@
-//go:build unit || integration
+//go:build (unit && postgres) || integration
 
 package repository
 
@@ -30,7 +30,7 @@ type baselineV0228MigrationRecord struct {
 	AppliedAt time.Time
 }
 
-func TestBaselineV0228PostgresMigrations(t *testing.T) {
+func TestPostgresBaselineV0228Migrations(t *testing.T) {
 	for _, upgrade := range []bool{false, true} {
 		name := "fresh database"
 		if upgrade {
