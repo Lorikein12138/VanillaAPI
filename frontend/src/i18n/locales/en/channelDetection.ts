@@ -12,6 +12,7 @@ export default {
   dailyAnchorTime: 'Daily start time (UTC+8)',
   dailyAnchorHint: 'Enter HH:mm. Checks repeat at the chosen interval from this time and restart at the same time the next day. Leave blank to use the interval alone.',
   suspension: 'Account suspension',
+  suspensionHint: 'Channel detection and visual review continue when this is off. Existing suspensions expire as scheduled.',
   suspendMinutes: 'Duration (minutes)',
   autoSuspend: 'Automatically suspend when a valid SVG is missing',
   autoSuspendHint: 'Applies the selected duration when a new upstream response completes normally and can be traced to one account.',

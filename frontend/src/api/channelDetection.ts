@@ -28,6 +28,7 @@ export interface DetectionConfig {
   enabled: boolean
   interval_minutes: number
   vision_concurrency: number
+  suspension_enabled: boolean
   suspend_minutes: number
   auto_confirm_missing_svg: boolean
   daily_anchor_time: string

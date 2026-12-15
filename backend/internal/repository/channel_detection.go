@@ -516,7 +516,7 @@ func (r *channelDetectionCoordinator) PublishSnapshot(ctx context.Context, owner
 	}
 	proof := latest.Proofs[completedGroupID]
 	sample := latest.Samples[completedGroupID]
-	if plan.AutoConfirmMissingSVG == nil || !*plan.AutoConfirmMissingSVG || !plan.Enabled ||
+	if !plan.AllowsAccountSuspension() || plan.AutoConfirmMissingSVG == nil || !*plan.AutoConfirmMissingSVG || !plan.Enabled ||
 		plan.SuspensionRevision == "" || plan.SuspensionRevision != proof.SuspensionRevision ||
 		latest.Revision != plan.Revision || latest.Feature != expected.Feature || sample == nil ||
 		sample.Pelican != "error" || sample.SVG != "" || latest.NoSend[completedGroupID] {

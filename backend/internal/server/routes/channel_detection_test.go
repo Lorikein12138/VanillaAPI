@@ -161,6 +161,7 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	body := request(http.MethodGet, "", http.StatusOK)
 	require.Contains(t, body, `"suspend_minutes":1440`)
 	require.Contains(t, body, `"auto_confirm_missing_svg":false`)
+	require.Contains(t, body, `"suspension_enabled":false`)
 	require.Contains(t, body, `"daily_anchor_time":""`)
 	require.NotContains(t, body, "concurrent_groups")
 	base := `{"enabled":false,"interval_minutes":60,"groups":[]`
@@ -171,7 +172,7 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	for _, value := range []string{"0", "-1", "11", "1.5", `"3"`, "null"} {
 		request(http.MethodPut, base+`,"concurrent_groups":`+value+"}", http.StatusOK)
 	}
-	for _, field := range []string{`"suspend_minutes":0`, `"suspend_minutes":10081`, `"suspend_minutes":1.5`, `"suspend_minutes":"30"`, `"daily_anchor_time":"8:00"`, `"daily_anchor_time":"24:00"`, `"daily_anchor_time":"07:60"`, `"auto_confirm_missing_svg":"true"`} {
+	for _, field := range []string{`"suspend_minutes":0`, `"suspend_minutes":10081`, `"suspend_minutes":1.5`, `"suspend_minutes":"30"`, `"daily_anchor_time":"8:00"`, `"daily_anchor_time":"24:00"`, `"daily_anchor_time":"07:60"`, `"auto_confirm_missing_svg":"true"`, `"suspension_enabled":"true"`} {
 		request(http.MethodPut, base+","+field+"}", http.StatusBadRequest)
 	}
 }

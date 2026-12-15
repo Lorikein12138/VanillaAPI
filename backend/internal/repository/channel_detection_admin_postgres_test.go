@@ -44,12 +44,12 @@ func TestChannelDetectionPostgresConfirmation(t *testing.T) {
 		);
 		CREATE UNIQUE INDEX scheduler_outbox_test_dedup ON scheduler_outbox(dedup_key) WHERE dedup_key IS NOT NULL;
 		INSERT INTO settings (key,value,updated_at) VALUES
-			('channel_detection_enabled','on',now()), ('channel_detection_config','{"revision":"fixture"}',now());
+			('channel_detection_enabled','on',now()), ('channel_detection_config','{"revision":"fixture","suspension_enabled":true}',now());
 	`)
 	require.NoError(t, err)
 	first := NewChannelDetectionCoordinator(firstDB, firstClient, nil, nil).(*channelDetectionCoordinator)
 	second := NewChannelDetectionCoordinator(secondDB, secondClient, nil, nil).(*channelDetectionCoordinator)
-	guard := service.ChannelDetectionSnapshotGuard{Feature: "on", Config: `{"revision":"fixture"}`}
+	guard := service.ChannelDetectionSnapshotGuard{Feature: "on", Config: `{"revision":"fixture","suspension_enabled":true}`}
 	makeGroup := func(name string) int64 {
 		return firstClient.Group.Create().SetName(name).SetPlatform(service.PlatformOpenAI).
 			SetModelAllowlist(domain.GroupModelAllowlist{Models: []string{"fixture-model"}}).SaveX(ctx).ID
@@ -301,9 +301,9 @@ func TestChannelDetectionPostgresConfirmation(t *testing.T) {
 	t.Run("automatic publication and configurable manual confirmation", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		setPolicy := func(enabled bool, minutes int, version string) {
+		setPolicy := func(master, enabled bool, minutes int, version string) {
 			t.Helper()
-			guard.Config = fmt.Sprintf(`{"revision":"fixture","enabled":true,"suspend_minutes":%d,"auto_confirm_missing_svg":%t,"suspension_revision":%q,"groups":[{"group_id":%d,"model":"fixture-model"}]}`, minutes, enabled, version, groupID)
+			guard.Config = fmt.Sprintf(`{"revision":"fixture","enabled":true,"suspension_enabled":%t,"suspend_minutes":%d,"auto_confirm_missing_svg":%t,"suspension_revision":%q,"groups":[{"group_id":%d,"model":"fixture-model"}]}`, master, minutes, enabled, version, groupID)
 			_, err := firstDB.ExecContext(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, service.SettingKeyChannelDetectionConfig, guard.Config)
 			require.NoError(t, err)
 		}
@@ -340,22 +340,23 @@ func TestChannelDetectionPostgresConfirmation(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			name, runVersion, proofVersion string
-			enabled, attributable          bool
+			master, enabled, attributable  bool
 		}{
-			{"disabled", "policy", "policy", false, true},
-			{"old policy", "old", "old", true, true},
-			{"old admission", "old", "policy", true, true},
-			{"no attribution", "policy", "policy", true, false},
+			{"master disabled", "policy", "policy", false, true, true},
+			{"disabled", "policy", "policy", true, false, true},
+			{"old policy", "old", "old", true, true, true},
+			{"old admission", "old", "policy", true, true, true},
+			{"no attribution", "policy", "policy", true, true, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				setPolicy(tc.enabled, 35, "policy")
+				setPolicy(tc.master, tc.enabled, 35, "policy")
 				id, next := stage(tc.runVersion, tc.proofVersion, tc.attributable)
 				publish(next)
 				require.Contains(t, readLatest(), id)
 				require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
 			})
 		}
-		setPolicy(true, 35, "policy")
+		setPolicy(true, true, 35, "policy")
 		longer := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
 		require.NoError(t, first.accounts.SetTempUnschedulable(ctx, accountID, longer, "existing"))
 		prior := firstClient.Account.GetX(ctx, accountID)
@@ -414,7 +415,7 @@ func TestChannelDetectionPostgresConfirmation(t *testing.T) {
 		scope, err := first.ConfirmationScope(ctx, selection, input.Proof, guard.Config)
 		require.NoError(t, err)
 		require.Equal(t, 35, scope.SuspendMinutes)
-		setPolicy(true, 12, "revised-policy")
+		setPolicy(true, true, 12, "revised-policy")
 		input.Guard = guard
 		input.ScopeVersion = scope.Version
 		_, err = second.Confirm(ctx, input)

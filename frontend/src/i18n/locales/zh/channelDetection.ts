@@ -10,6 +10,7 @@ export default {
   dailyAnchorTime: '每日起始时间（北京时间）',
   dailyAnchorHint: '填写 HH:mm。每天从该时刻按间隔安排检测，到次日同一时刻重新开始。留空则按检测间隔运行。',
   suspension: '账号停调',
+  suspensionHint: '关闭后，渠道检测和视觉复核照常运行，已停调的账号按原定时间恢复。',
   suspendMinutes: '停调时长（分钟）',
   autoSuspend: '缺少有效 SVG 时自动停调',
   autoSuspendHint: '仅当新一轮上游响应正常完成且能唯一确认账号时，才按设定时长停调该账号。',

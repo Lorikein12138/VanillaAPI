@@ -51,6 +51,7 @@ type ChannelDetectionConfig struct {
 	Enabled               bool                          `json:"enabled"`
 	IntervalMinutes       int                           `json:"interval_minutes"`
 	SuspendMinutes        *int                          `json:"suspend_minutes"`
+	SuspensionEnabled     *bool                         `json:"suspension_enabled"`
 	AutoConfirmMissingSVG *bool                         `json:"auto_confirm_missing_svg"`
 	DailyAnchorTime       *string                       `json:"daily_anchor_time"`
 	Groups                []ChannelDetectionSelection   `json:"groups"`
@@ -209,6 +210,7 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 	}
 	config.applyDefaults(ChannelDetectionConfig{
 		SuspendMinutes:        new(ChannelDetectionDefaultSuspendMinutes),
+		SuspensionEnabled:     new(false),
 		AutoConfirmMissingSVG: new(false),
 		DailyAnchorTime:       new(""),
 		VisionReviewer:        new(ChannelDetectionVisionConfig),
@@ -227,6 +229,9 @@ func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) 
 	if c.SuspendMinutes == nil {
 		c.SuspendMinutes = previous.SuspendMinutes
 	}
+	if c.SuspensionEnabled == nil {
+		c.SuspensionEnabled = previous.SuspensionEnabled
+	}
 	if c.AutoConfirmMissingSVG == nil {
 		c.AutoConfirmMissingSVG = previous.AutoConfirmMissingSVG
 	}
@@ -236,6 +241,11 @@ func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) 
 	if c.VisionReviewer == nil {
 		c.VisionReviewer = previous.VisionReviewer
 	}
+}
+
+// AllowsAccountSuspension defaults to off for configurations saved before the master switch.
+func (c ChannelDetectionConfig) AllowsAccountSuspension() bool {
+	return c.SuspensionEnabled != nil && *c.SuspensionEnabled
 }
 
 func (c ChannelDetectionConfig) validPolicy() bool {
@@ -363,7 +373,8 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 	}
 	scheduleChanged := current.Enabled != input.Enabled || current.IntervalMinutes != input.IntervalMinutes ||
 		*current.DailyAnchorTime != *input.DailyAnchorTime
-	policyChanged := *current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG
+	policyChanged := current.AllowsAccountSuspension() != input.AllowsAccountSuspension() ||
+		*current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG
 	groupsChanged := !slices.Equal(current.Groups, input.Groups)
 	viewer, keyCiphertext, err := s.vision.prepareConfig(ctx, *input.VisionReviewer, input.VisionAPIKey, current, input.Groups, input.Enabled || groupsChanged)
 	if err != nil {
@@ -780,7 +791,7 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 			}
 			latest.LastSlot[id] = channelDetectionSlot(*config.DailyAnchorTime, config.IntervalMinutes, now)
 		}
-		if *config.AutoConfirmMissingSVG {
+		if config.AllowsAccountSuspension() && *config.AutoConfirmMissingSVG {
 			run.SuspensionRevision = config.SuspensionRevision
 			run.GroupPlatform = group.Platform
 		}
