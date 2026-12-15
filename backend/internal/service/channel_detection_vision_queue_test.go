@@ -4,8 +4,11 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
+	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,6 +34,20 @@ func TestChannelDetectionVisionConcurrency(t *testing.T) {
 }
 
 func TestChannelDetectionVisionQueueRecovery(t *testing.T) {
+	t.Run("rate limit", func(t *testing.T) {
+		testChannelDetectionVisionQueueRecovery(t, func() (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+		})
+	})
+	t.Run("connection closed before response", func(t *testing.T) {
+		testChannelDetectionVisionQueueRecovery(t, func() (*http.Response, error) {
+			return nil, &url.Error{Op: "Post", Err: io.EOF}
+		})
+	})
+}
+
+func testChannelDetectionVisionQueueRecovery(t *testing.T, firstReply func() (*http.Response, error)) {
+	t.Helper()
 	s := newDetectionFixture(t)
 	s.cfg.Groups = s.cfg.Groups[:1]
 	s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{BaseURL: "https://8.8.8.8", Protocol: detectionVisionOpenAI, Model: "review"}
@@ -39,11 +56,10 @@ func TestChannelDetectionVisionQueueRecovery(t *testing.T) {
 	s.vision = channelDetectionVisionReviewer{accounts: detectionTestVisionAccounts{}, encryptor: detectionTestVisionEncryptor{},
 		customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return nil, ErrDetectionVisionBusy }),
 		upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
-			code := 200
 			if calls.Add(1) == 1 {
-				code = 429
+				return firstReply()
 			}
-			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(t.Context(), s.cfg))
 	s.tickAndWait(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) }))
@@ -94,11 +110,22 @@ func TestChannelDetectionVisionTransport(t *testing.T) {
 	_, target, err := detectionVisionEndpoint(nil, ChannelDetectionVisionConfig{BaseURL: "https://8.8.8.8", Model: "vision"})
 	require.NoError(t, err)
 	require.Equal(t, 4, target.concurrency)
-	for _, networkErr := range []error{io.ErrUnexpectedEOF, context.DeadlineExceeded} {
-		reviewer := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, networkErr })}
+	networkErrors := []error{io.ErrUnexpectedEOF, io.EOF, syscall.ECONNRESET, syscall.EPIPE, context.DeadlineExceeded}
+	if runtime.GOOS == "windows" {
+		networkErrors = append(networkErrors, syscall.Errno(10054))
+	}
+	for _, networkErr := range networkErrors {
+		reviewer := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, &url.Error{Op: "Post", Err: networkErr}
+		})}
 		_, err := reviewer.requestText(t.Context(), target, []byte{1}, "prompt")
 		require.ErrorIs(t, err, errDetectionVisionTransient)
 	}
+	reviewer := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+	})}
+	_, err = reviewer.requestText(t.Context(), target, []byte{1}, "prompt")
+	require.ErrorIs(t, err, errDetectionVisionRequest)
 }
 
 func TestChannelDetectionVisionSharedSlot(t *testing.T) {

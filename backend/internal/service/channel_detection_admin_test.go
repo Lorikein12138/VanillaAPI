@@ -120,15 +120,22 @@ func (m *detectionShutdownCAS) CompareAndSetSnapshot(ctx context.Context, id int
 }
 
 func TestChannelDetectionShutdownRetractsCommittedAdmission(t *testing.T) {
-	for _, previouslyAttempted := range []bool{true, false} {
-		name := "first_attempt"
-		if previouslyAttempted {
-			name = "prior_attempt"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		automatic, previouslyAttempted bool
+	}{
+		{name: "first_manual_attempt"},
+		{name: "first_automatic_attempt", automatic: true},
+		{name: "prior_automatic_attempt", automatic: true, previouslyAttempted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx := context.Background()
 				s := newDetectionFixture(t)
+				if tc.automatic {
+					s.cfg.DailyAnchorTime = new("08:00")
+					s.cfg.IntervalMinutes = 1440
+				}
 				coord := &detectionShutdownCAS{
 					detectionMemorySettings: s.storage, committed: make(chan struct{}), resume: make(chan struct{}),
 				}
@@ -137,11 +144,15 @@ func TestChannelDetectionShutdownRetractsCommittedAdmission(t *testing.T) {
 				s.Start(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { gatewayCalls++ }))
 				synctest.Wait() // Let startup tick see the disabled plan.
 				require.NoError(t, s.Save(ctx, s.cfg))
-				_, _, latest, err := s.state(ctx, true)
+				_, plan, latest, err := s.state(ctx, true)
 				require.NoError(t, err)
 				prior := time.Now().UTC().Add(-time.Hour)
-				if previouslyAttempted {
+				if tc.previouslyAttempted {
 					latest.AttemptedAt[1] = prior
+					latest.LastSlot = map[int64]time.Time{1: time.Now().UTC().Add(-48 * time.Hour)}
+				}
+				if tc.automatic {
+					delete(latest.ScheduleSince, 1)
 				}
 				latest.Samples[1] = &ChannelDetectionSample{CheckedAt: prior, Pelican: "generated", SVG: testDetectionSVG}
 				latest.Proofs = map[int64]ChannelDetectionProof{1: {SampleID: "existing"}}
@@ -174,6 +185,16 @@ func TestChannelDetectionShutdownRetractsCommittedAdmission(t *testing.T) {
 				}
 				triggered := make(chan triggerResult, 1)
 				go func() {
+					if tc.automatic {
+						_, config, snapshot, err := s.state(ctx, true)
+						if err != nil {
+							triggered <- triggerResult{err: err}
+							return
+						}
+						id, err := s.admit(ctx, s.cfg.Groups[0], snapshot.guard(config), "automatic")
+						triggered <- triggerResult{id, err}
+						return
+					}
 					id, err := s.Trigger(ctx, 1)
 					triggered <- triggerResult{id, err}
 				}()
@@ -200,10 +221,15 @@ func TestChannelDetectionShutdownRetractsCommittedAdmission(t *testing.T) {
 				_, _, after, err := s.state(ctx, true)
 				require.NoError(t, err)
 				require.Empty(t, after.RunningByGroup)
-				if previouslyAttempted {
+				if tc.previouslyAttempted {
 					require.Equal(t, prior, after.AttemptedAt[1])
+					require.True(t, after.LastSlot[1].Equal(latest.LastSlot[1]))
 				} else {
 					require.NotContains(t, after.AttemptedAt, int64(1))
+					require.NotContains(t, after.LastSlot, int64(1))
+				}
+				if tc.automatic {
+					require.True(t, detectionGroupDue(plan, after, 1, active.Now, active.FeatureSince))
 				}
 				require.True(t, after.NoSend[1])
 				require.Equal(t, latest.Samples[1], after.Samples[1])

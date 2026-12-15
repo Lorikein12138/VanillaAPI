@@ -86,9 +86,27 @@ func TestChannelDetectionQualityRasterRejectsExternalResourcesAndExcessiveTransf
 		`<svg><defs><linearGradient id="fill"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect width="100" height="100" fill="url(#fill)"/></svg>`,
 		`<svg><g transform="scale(2)"><path stroke="#000" d="M1 1 L3 3"/></g></svg>`,
 		`<svg><path stroke="#000" d="M1 1 ` + strings.Repeat("L2 3 ", 500) + `"/></svg>`,
+		`<svg>` + strings.Repeat(`<g opacity=".5"><rect width="10" height="10"/></g>`, detectionRasterMaxLayers+1) + `</svg>`,
 	} {
 		_, err := renderDetectionPNG(context.Background(), svg)
 		require.Error(t, err)
+	}
+}
+
+func TestChannelDetectionQualityRasterCompositesGroupOpacity(t *testing.T) {
+	const svg = `<svg viewBox="0 0 100 100" opacity="0.5">
+<g opacity="0.7"><rect width="50" height="100"/><rect x="30" width="45" height="100"/></g>
+<rect x="60" width="20" height="100"/></svg>`
+	imageBytes, err := renderDetectionPNG(context.Background(), svg)
+	require.NoError(t, err)
+	img, err := png.Decode(bytes.NewReader(imageBytes))
+	require.NoError(t, err)
+	for _, pixel := range []struct{ x, gray int }{{15, 166}, {40, 166}, {65, 127}, {90, 255}} {
+		r, g, b, a := img.At(img.Bounds().Dx()*pixel.x/100, img.Bounds().Dy()/2).RGBA()
+		require.InDelta(t, pixel.gray, r>>8, 2, "x=%d", pixel.x)
+		require.Equal(t, r, g)
+		require.Equal(t, g, b)
+		require.Equal(t, uint32(65535), a)
 	}
 }
 
