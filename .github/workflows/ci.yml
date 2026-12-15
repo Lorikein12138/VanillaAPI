@@ -13,8 +13,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
-    name: Backend Checks
+  backend-static:
+    name: Backend Static Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOMAXPROCS: '3'
+      GOFLAGS: '-p=3'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.14.0
+          args: --concurrency=3 --timeout=10m
+          working-directory: backend
+      - name: Compile backend
+        run: go build ./...
+
+  backend-unit:
+    name: Backend Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOMAXPROCS: '3'
+      GOFLAGS: '-p=3'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: make test-unit
+
+  postgres-integration:
+    name: PostgreSQL Integration Tests
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -43,20 +89,13 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.14.0
-          args: --concurrency=3 --timeout=10m
-          working-directory: backend
-      - name: Compile backend
-        run: go build ./...
-      - name: Unit tests
+      - name: Run PostgreSQL integration tests
         env:
           CHANNEL_DETECTION_TEST_DSN: 'host=127.0.0.1 port=5432 user=postgres password=fixture dbname=postgres sslmode=disable'
-        run: make test-unit
+        run: make test-postgres
 
-  frontend:
-    name: Frontend Checks
+  frontend-static:
+    name: Frontend Static Checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -77,6 +116,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint:check
       - run: pnpm run typecheck
+
+  frontend-tests:
+    name: Frontend Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '10.34.6'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
       - run: pnpm run test:run --maxWorkers=2 --minWorkers=1
 
   docker-smoke:
