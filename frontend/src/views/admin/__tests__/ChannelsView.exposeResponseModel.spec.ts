@@ -42,7 +42,14 @@ function mountView() {
         }),
         DataTable: defineComponent({
           props: ['data'],
-          template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-actions" :row="row" /></div></div>'
+          template: `
+            <div>
+              <div v-for="row in data" :key="row.id">
+                <slot name="cell-description" :value="row.description" />
+                <slot name="cell-actions" :row="row" />
+              </div>
+            </div>
+          `
         }),
         Pagination: true,
         ConfirmDialog: true,
@@ -86,7 +93,7 @@ function exposeToggle(wrapper: View) {
   return wrapper.get('[role="switch"][data-testid="channel-expose-response-model"]')
 }
 
-describe('ChannelsView expose response model', () => {
+describe('ChannelsView channel form', () => {
   let stored: Channel[]
 
   beforeEach(() => {
@@ -105,7 +112,8 @@ describe('ChannelsView expose response model', () => {
       return channel
     })
     updateChannel.mockImplementation(async (_id: number, request: UpdateChannelRequest) => {
-      stored = [{ ...stored[0], ...request } as Channel]
+      const payload = JSON.parse(JSON.stringify(request)) as UpdateChannelRequest
+      stored = [{ ...stored[0], ...payload } as Channel]
       return stored[0]
     })
   })
@@ -149,5 +157,31 @@ describe('ChannelsView expose response model', () => {
     expect(features.expose_response_model).toBe(false)
     expect(features.future_feature).toEqual({ enabled: true })
     wrapper.unmount()
+  })
+
+  it.each(['', '  '])('clears an existing description after saving %j and reloading', async value => {
+    const previousDescription = 'Existing channel description'
+    stored = [{ ...makeChannel({}), description: previousDescription }]
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).toContain(previousDescription)
+    await clickButton(wrapper, 'common.edit')
+
+    const description = wrapper.get<HTMLTextAreaElement>('#channel-form textarea')
+    expect(description.element.value).toBe(previousDescription)
+    await description.setValue(value)
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+
+    expect(updateChannel).toHaveBeenCalledOnce()
+    expect(showError).not.toHaveBeenCalled()
+    wrapper.unmount()
+
+    const refreshed = mountView()
+    await flushPromises()
+    expect(refreshed.text()).not.toContain(previousDescription)
+    await clickButton(refreshed, 'common.edit')
+    expect(refreshed.get<HTMLTextAreaElement>('#channel-form textarea').element.value).toBe('')
+    refreshed.unmount()
   })
 })
