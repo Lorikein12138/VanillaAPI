@@ -19,7 +19,6 @@ import (
 
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
-	"golang.org/x/image/colornames"
 )
 
 type channelDetectionQuality string
@@ -67,126 +66,9 @@ type ChannelDetectionReview struct {
 }
 
 var (
-	detectionPathCommands       = regexp.MustCompile(`[MmZzLlHhVvCcSsQqTtAa]`)
 	detectionTransformOperation = regexp.MustCompile(`([A-Za-z]+)\(([^)]*)\)`)
 	errDetectionRaster          = errors.New("SVG cannot be rasterized safely for review")
 )
-
-func classifyDetectionStructure(svg string) channelDetectionQuality {
-	input := xml.NewDecoder(strings.NewReader(svg))
-	var commands, curves, coordinates, definitions int
-	lines := make(map[[4]int]struct{})
-	styles := []detectionLineStyle{{opacity: 1, strokeOpacity: 1, strokeWidth: 1, transform: rasterx.Identity, validTransform: true}}
-	viewBox := [4]float64{}
-	for {
-		token, err := input.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return detectionQualitySuspected
-		}
-		switch element := token.(type) {
-		case xml.StartElement:
-			style := styles[len(styles)-1].apply(element.Attr)
-			styles = append(styles, style)
-			switch element.Name.Local {
-			case "svg":
-				for _, attr := range element.Attr {
-					if attr.Name.Local == "viewBox" {
-						for i, value := range detectionSVGNum.FindAllString(attr.Value, len(viewBox)) {
-							viewBox[i], _ = strconv.ParseFloat(value, 64)
-						}
-					}
-				}
-			case "defs":
-				definitions++
-			case "line":
-				if definitions == 0 {
-					if line, visible := style.visibleLine(element.Attr, viewBox); visible {
-						lines[line] = struct{}{}
-					}
-				}
-			case "path":
-				if definitions != 0 {
-					continue
-				}
-				for _, attr := range element.Attr {
-					if attr.Name.Local == "d" {
-						coordinates += len(detectionSVGNum.FindAllString(attr.Value, -1))
-						for _, command := range detectionPathCommands.FindAllString(attr.Value, -1) {
-							commands++
-							if strings.Contains("CcSsQqTtAa", command) {
-								curves++
-							}
-						}
-					}
-				}
-			}
-		case xml.EndElement:
-			styles = styles[:len(styles)-1]
-			if element.Name.Local == "defs" {
-				definitions--
-			}
-		}
-	}
-	switch {
-	// The development replay found visibly crude combinations of sparse
-	// path detail and many individually drawn lines. Conflicting signals,
-	// including a short SVG with no such lines, still get visual review.
-	case commands <= 75 && coordinates <= 190 && len(lines) >= 8:
-		return detectionQualityObvious
-	case commands >= 98 && curves >= 15 && len(lines) == 0:
-		return detectionQualityNormal
-	default:
-		return detectionQualitySuspected
-	}
-}
-
-type detectionLineStyle struct {
-	opacity, strokeOpacity, strokeWidth float64
-	stroke                              bool
-	transform                           rasterx.Matrix2D
-	validTransform                      bool
-}
-
-func (style detectionLineStyle) apply(attributes []xml.Attr) detectionLineStyle {
-	for _, attr := range attributes {
-		switch attr.Name.Local {
-		case "stroke":
-			style.stroke = visibleDetectionStroke(attr.Value)
-		case "opacity":
-			style.opacity *= detectionSVGOpacity(attr.Value)
-		case "stroke-opacity":
-			style.strokeOpacity = detectionSVGOpacity(attr.Value)
-		case "stroke-width":
-			style.strokeWidth, _ = strconv.ParseFloat(attr.Value, 64)
-		case "transform":
-			m, valid := detectionRasterTransform(attr.Value)
-			style.transform = style.transform.Mult(m)
-			style.validTransform = style.validTransform && valid && boundedDetectionMatrix(style.transform)
-		}
-	}
-	return style
-}
-
-func visibleDetectionStroke(value string) bool {
-	if value, hex := strings.CutPrefix(value, "#"); hex {
-		switch len(value) {
-		case 3, 6:
-			return true
-		case 4:
-			return value[3] != '0'
-		case 8:
-			return value[6:] != "00"
-		default:
-			return false
-		}
-	}
-	// Only use recognized opaque paints as evidence. An uncertain paint still
-	// goes through visual review if other evidence is insufficient.
-	return colornames.Map[strings.ToLower(value)].A > 0
-}
 
 func detectionSVGOpacity(value string) float64 {
 	number, percent := strings.CutSuffix(value, "%")
@@ -195,71 +77,6 @@ func detectionSVGOpacity(value string) float64 {
 		opacity /= 100
 	}
 	return math.Min(1, math.Max(0, opacity))
-}
-
-func (style detectionLineStyle) visibleLine(attributes []xml.Attr, viewBox [4]float64) ([4]int, bool) {
-	if !style.stroke || !style.validTransform || style.opacity*style.strokeOpacity < 0.05 || style.strokeWidth <= 0 {
-		return [4]int{}, false
-	}
-	var x1, y1, x2, y2 float64
-	for _, attr := range attributes {
-		var coordinate *float64
-		switch attr.Name.Local {
-		case "x1":
-			coordinate = &x1
-		case "y1":
-			coordinate = &y1
-		case "x2":
-			coordinate = &x2
-		case "y2":
-			coordinate = &y2
-		default:
-			continue
-		}
-		value, err := strconv.ParseFloat(attr.Value, 64)
-		if err != nil {
-			return [4]int{}, false
-		}
-		*coordinate = value
-	}
-	x1, y1 = style.transform.Transform(x1, y1)
-	x2, y2 = style.transform.Transform(x2, y2)
-	return detectionViewportLine(x1-viewBox[0], y1-viewBox[1], x2-viewBox[0], y2-viewBox[1], viewBox[2], viewBox[3])
-}
-
-func detectionViewportLine(x1, y1, x2, y2, width, height float64) ([4]int, bool) {
-	if width <= 0 || height <= 0 {
-		return [4]int{}, false
-	}
-	dx, dy := x2-x1, y2-y1
-	// Clip the centerline to the review viewport before counting visible
-	// pixels. Coordinates outside the viewport cannot add visible length.
-	start, end := 0.0, 1.0
-	for _, axis := range [][3]float64{{x1, dx, width}, {y1, dy, height}} {
-		origin, delta, extent := axis[0], axis[1], axis[2]
-		if delta == 0 {
-			if origin < 0 || origin > extent {
-				return [4]int{}, false
-			}
-			continue
-		}
-		a, b := -origin/delta, (extent-origin)/delta
-		start = math.Max(start, math.Min(a, b))
-		end = math.Min(end, math.Max(a, b))
-	}
-	scale := float64(detectionReviewImageSize) / math.Max(width, height)
-	if end <= start || math.Hypot(dx, dy)*(end-start)*scale < 1 {
-		return [4]int{}, false
-	}
-	// Use the same subpixel precision as the renderer and canonicalize the
-	// direction for coincident lines with reversed endpoint order.
-	point := func(v float64) int { return int(math.Round(v * scale * 64)) }
-	x0, y0 := point(x1+dx*start), point(y1+dy*start)
-	xn, yn := point(x1+dx*end), point(y1+dy*end)
-	if x0 > xn || (x0 == xn && y0 > yn) {
-		x0, y0, xn, yn = xn, yn, x0, y0
-	}
-	return [4]int{x0, y0, xn, yn}, true
 }
 
 func (latest channelDetectionSnapshot) groupReview(id int64, preview *ChannelDetectionSample, active ChannelDetectionActiveLeases) (*ChannelDetectionReview, channelDetectionVisionFailure) {
@@ -296,28 +113,28 @@ func (latest channelDetectionSnapshot) groupReview(id int64, preview *ChannelDet
 	return nil, ""
 }
 
-func renderDetectionPNG(ctx context.Context, input string) (result []byte, err error) {
+func renderDetectionPNG(ctx context.Context, input string) (result []byte, uniform bool, err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	svg := sanitizeDetectionSVG(input)
 	if svg == "" {
-		return nil, errDetectionRaster
+		return nil, false, errDetectionRaster
 	}
 	svg, steps, pathCount, err := prepareDetectionRasterInput(svg)
 	if err != nil {
-		return nil, errDetectionRaster
+		return nil, false, errDetectionRaster
 	}
 	// The rendering library uses fixed-point arithmetic. Treat an unexpected
 	// parser or drawing panic as a failed review while keeping the SVG preview.
 	defer func() {
 		if recover() != nil {
-			result, err = nil, errDetectionRaster
+			result, uniform, err = nil, false, errDetectionRaster
 		}
 	}()
 	icon, err := oksvg.ReadIconStream(strings.NewReader(svg), oksvg.StrictErrorMode)
 	if err != nil || pathCount == 0 || len(icon.SVGPaths) != pathCount {
-		return nil, errDetectionRaster
+		return nil, false, errDetectionRaster
 	}
 	box := icon.ViewBox
 	scale := float64(detectionReviewImageSize) / math.Max(box.W, box.H)
@@ -344,7 +161,7 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, err e
 	index := 0
 	for _, step := range steps {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		switch step.kind {
 		case detectionRasterBeginLayer:
@@ -359,21 +176,27 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, err e
 			index++
 			screen := icon.Transform.Mult(step.matrix)
 			if !boundedDetectionPath(path.Path, screen) || path.LineWidth*scale > 128 {
-				return nil, errDetectionRaster
+				return nil, false, errDetectionRaster
 			}
+			// oksvg multiplies inherited paint opacity by each override.
+			// SVG inherits the nearest value, independently of group compositing.
+			path.FillOpacity, path.LineOpacity = step.fillOpacity, step.strokeOpacity
 			path.LineWidth *= scale
 			path.DrawTransformed(layers[len(layers)-1].raster, 1, icon.Transform)
 		}
 	}
+	// The root is a tightly packed, non-empty RGBA image on a white base.
+	// Compare adjacent pixels across every row, including the last pixel.
+	uniform = bytes.Equal(img.Pix[4:], img.Pix[:len(img.Pix)-4])
 	var data bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
 	if err := encoder.Encode(&data, img); err != nil || data.Len() > detectionReviewImageMaxBytes {
-		return nil, errDetectionRaster
+		return nil, false, errDetectionRaster
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return data.Bytes(), nil
+	return data.Bytes(), uniform, nil
 }
 
 func boundedDetectionPath(path rasterx.Path, matrix rasterx.Matrix2D) bool {
@@ -420,9 +243,10 @@ const (
 )
 
 type detectionRasterStep struct {
-	kind   detectionRasterStepKind
-	matrix rasterx.Matrix2D
-	alpha  uint8
+	kind                       detectionRasterStepKind
+	matrix                     rasterx.Matrix2D
+	alpha                      uint8
+	fillOpacity, strokeOpacity float64
 }
 
 func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int, error) {
@@ -430,11 +254,12 @@ func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int
 	var output strings.Builder
 	writer := xml.NewEncoder(&output)
 	type drawingState struct {
-		matrix rasterx.Matrix2D
-		stroke bool
-		layer  bool
+		matrix                     rasterx.Matrix2D
+		stroke                     bool
+		layer                      bool
+		fillOpacity, strokeOpacity float64
 	}
-	states := []drawingState{{matrix: rasterx.Identity}}
+	states := []drawingState{{matrix: rasterx.Identity, fillOpacity: 1, strokeOpacity: 1}}
 	var steps []detectionRasterStep
 	coordinates, pathCount, layerCount := 0, 0, 0
 	for {
@@ -457,6 +282,7 @@ func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int
 			state.layer = false
 			group := element.Name.Local == "g" || element.Name.Local == "svg"
 			groupOpacity := -1
+			opacity := 1.0
 			for i := range element.Attr {
 				attr := &element.Attr[i]
 				switch attr.Name.Local {
@@ -496,9 +322,15 @@ func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int
 						// ScannerGV draws only the nonzero winding rule.
 						return "", nil, 0, errDetectionRaster
 					}
+				case "fill-opacity":
+					state.fillOpacity = detectionSVGOpacity(attr.Value)
+				case "stroke-opacity":
+					state.strokeOpacity = detectionSVGOpacity(attr.Value)
 				case "opacity":
 					if group {
 						groupOpacity = i
+					} else {
+						opacity = detectionSVGOpacity(attr.Value)
 					}
 				case "stroke-width", "stroke-miterlimit":
 					value, err := strconv.ParseFloat(attr.Value, 64)
@@ -529,7 +361,10 @@ func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int
 					return "", nil, 0, errDetectionRaster
 				}
 				pathCount++
-				steps = append(steps, detectionRasterStep{kind: detectionRasterDraw, matrix: state.matrix})
+				steps = append(steps, detectionRasterStep{
+					kind: detectionRasterDraw, matrix: state.matrix,
+					fillOpacity: state.fillOpacity * opacity, strokeOpacity: state.strokeOpacity * opacity,
+				})
 			}
 			states = append(states, state)
 			token = element

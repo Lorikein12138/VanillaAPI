@@ -149,15 +149,15 @@ func TestChannelDetectionCustomVisionProtocols(t *testing.T) {
 		reply    string
 	}{
 		{detectionVisionOpenAI, "https://EXAMPLE.net.:443/relay/v4/chat/completions", "/relay/v4/chat/completions", "Authorization", "messages.0.content.1.image_url.url",
-			`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`},
+			`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`},
 		{detectionVisionOpenAI, "https://example.net/chat/completions", "/chat/completions", "Authorization", "messages.0.content.1.image_url.url",
-			`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`},
+			`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`},
 		{detectionVisionGemini, "https://example.net/relay/v1beta/models/vision:generateContent", "/relay/v1beta/models/vision:generateContent", "x-goog-api-key", "contents.0.parts.1.inlineData.data",
-			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"draft"},{"text":"normal"}]}}]}`},
+			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"draft"},{"text":"clear,clear,clear"}]}}]}`},
 		{detectionVisionGemini, "https://example.net/v1", "/v1/models/vision:generateContent", "x-goog-api-key", "contents.0.parts.1.inlineData.data",
-			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"normal"}]}}]}`},
+			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"clear,clear,clear"}]}}]}`},
 		{detectionVisionAnthropic, "https://example.net/relay/v1/messages", "/relay/v1/messages", "x-api-key", "messages.0.content.1.source.data",
-			`{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"normal"}]}`},
+			`{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"clear,clear,clear"}]}`},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			_, target, err := detectionVisionEndpoint(nil, ChannelDetectionVisionConfig{BaseURL: tc.endpoint, Protocol: tc.protocol, Model: "vision"})

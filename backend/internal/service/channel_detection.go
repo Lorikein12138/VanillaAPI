@@ -912,7 +912,6 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		return false, nil
 	}}
 	sample := s.runSample(roundCtx, gateway, selection, current, budget)
-	obvious := sample.Pelican == "generated" && classifyDetectionStructure(sample.SVG) == detectionQualityObvious
 
 	// A question timeout can be published. Shutdown and superseded rounds
 	// cannot write, even if an upstream ignores cancellation.
@@ -949,7 +948,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		if sample.Pelican != "generated" {
 			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewDetectionFailed}
 		} else {
-			queued = latest.Samples[id].prepareReview(config, run.SampleID, obvious)
+			queued = latest.Samples[id].prepareReview(config, run.SampleID)
 		}
 		if latest.Proofs == nil {
 			latest.Proofs = make(map[int64]ChannelDetectionProof)
