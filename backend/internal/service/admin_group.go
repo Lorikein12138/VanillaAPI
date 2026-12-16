@@ -540,9 +540,13 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	imagePrice1K := normalizePrice(input.ImagePrice1K)
 	imagePrice2K := normalizePrice(input.ImagePrice2K)
 	imagePrice4K := normalizePrice(input.ImagePrice4K)
+	imagePrice8K := normalizePrice(input.ImagePrice8K)
 	videoPrice480P := normalizePrice(input.VideoPrice480P)
 	videoPrice720P := normalizePrice(input.VideoPrice720P)
 	videoPrice1080P := normalizePrice(input.VideoPrice1080P)
+	videoPrice1440P := normalizePrice(input.VideoPrice1440P)
+	videoPrice960P := normalizePrice(input.VideoPrice960P)
+	videoPrice768P := normalizePrice(input.VideoPrice768P)
 	webSearchPricePerCall := normalizePrice(input.WebSearchPricePerCall)
 	searchPricePer1k := normalizePrice(input.SearchPricePer1k)
 	audioRealtimePricePerMin := normalizePrice(input.AudioRealtimePricePerMin)
@@ -705,9 +709,13 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ImagePrice1K:                    imagePrice1K,
 		ImagePrice2K:                    imagePrice2K,
 		ImagePrice4K:                    imagePrice4K,
+		ImagePrice8K:                    imagePrice8K,
 		VideoPrice480P:                  videoPrice480P,
 		VideoPrice720P:                  videoPrice720P,
 		VideoPrice1080P:                 videoPrice1080P,
+		VideoPrice1440P:                 videoPrice1440P,
+		VideoPrice960P:                  videoPrice960P,
+		VideoPrice768P:                  videoPrice768P,
 		VideoModelPrices:                NormalizeVideoModelPrices(input.VideoModelPrices),
 		WebSearchPricePerCall:           webSearchPricePerCall,
 		SearchPricePer1k:                searchPricePer1k,
@@ -1035,6 +1043,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.ImagePrice4K != nil {
 		group.ImagePrice4K = normalizePrice(input.ImagePrice4K)
 	}
+	if input.ImagePrice8K != nil {
+		group.ImagePrice8K = normalizePrice(input.ImagePrice8K)
+	}
 	if input.VideoPrice480P != nil {
 		group.VideoPrice480P = normalizePrice(input.VideoPrice480P)
 	}
@@ -1043,6 +1054,15 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.VideoPrice1080P != nil {
 		group.VideoPrice1080P = normalizePrice(input.VideoPrice1080P)
+	}
+	if input.VideoPrice1440P != nil {
+		group.VideoPrice1440P = normalizePrice(input.VideoPrice1440P)
+	}
+	if input.VideoPrice960P != nil {
+		group.VideoPrice960P = normalizePrice(input.VideoPrice960P)
+	}
+	if input.VideoPrice768P != nil {
+		group.VideoPrice768P = normalizePrice(input.VideoPrice768P)
 	}
 	// nil = leave unchanged; empty map = clear per-model prices.
 	if input.VideoModelPrices != nil {

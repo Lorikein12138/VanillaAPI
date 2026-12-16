@@ -50,6 +50,7 @@ type Group struct {
 	ImagePrice1K                 *float64
 	ImagePrice2K                 *float64
 	ImagePrice4K                 *float64
+	ImagePrice8K                 *float64
 	BatchImageDiscountMultiplier float64
 	BatchImageHoldMultiplier     float64
 	VideoRateIndependent         bool
@@ -57,6 +58,9 @@ type Group struct {
 	VideoPrice480P               *float64
 	VideoPrice720P               *float64
 	VideoPrice1080P              *float64
+	VideoPrice768P               *float64
+	VideoPrice960P               *float64
+	VideoPrice1440P              *float64
 	// VideoModelPrices is optional per-model-family per-second pricing
 	// (groups.video_model_prices JSONB). Shape: family → resolution → USD/s.
 	// When set for a model, overrides VideoPrice* for that model only.
@@ -178,13 +182,15 @@ func (g *Group) HasMonthlyLimit() bool {
 // GetImagePrice 根据 image_size 返回对应的图片生成价格
 // 如果分组未配置价格，返回 nil（调用方应使用默认值）
 func (g *Group) GetImagePrice(imageSize string) *float64 {
-	switch imageSize {
+	switch NormalizeImageBillingTierOrDefault(imageSize) {
 	case "1K":
 		return g.ImagePrice1K
 	case "2K":
 		return g.ImagePrice2K
 	case "4K":
 		return g.ImagePrice4K
+	case "8K":
+		return g.ImagePrice8K
 	default:
 		// 未知尺寸默认按 2K 计费
 		return g.ImagePrice2K
@@ -199,8 +205,14 @@ func (g *Group) GetVideoPrice(resolution string) *float64 {
 		return g.VideoPrice480P
 	case VideoBillingResolution720P:
 		return g.VideoPrice720P
+	case VideoBillingResolution768P:
+		return g.VideoPrice768P
+	case VideoBillingResolution960P:
+		return g.VideoPrice960P
 	case VideoBillingResolution1080P:
 		return g.VideoPrice1080P
+	case VideoBillingResolution1440P:
+		return g.VideoPrice1440P
 	default:
 		return g.VideoPrice480P
 	}
@@ -226,6 +238,9 @@ func (g *Group) VideoPriceConfig() *VideoPriceConfig {
 		Price480P:   g.VideoPrice480P,
 		Price720P:   g.VideoPrice720P,
 		Price1080P:  g.VideoPrice1080P,
+		Price768P:   g.VideoPrice768P,
+		Price960P:   g.VideoPrice960P,
+		Price1440P:  g.VideoPrice1440P,
 		ModelPrices: NormalizeVideoModelPrices(g.VideoModelPrices),
 	}
 }

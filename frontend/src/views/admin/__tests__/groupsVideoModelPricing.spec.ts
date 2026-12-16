@@ -34,14 +34,14 @@ describe('Grok video model pricing form', () => {
 
   it('round-trips unknown model families so editing does not discard them', () => {
     const form = createVideoModelPricesForm({
-      'grok-imagine-video-2': { '480p': 0.2 }
+      'grok-imagine-video-2': { '480p': 0.2, '768p': 0.23, '960p': 0.3, '1440p': 0.51 }
     })
 
     expect(videoModelPriceFamilyRows(form).map(({ key }) => key)).toContain(
       'grok-imagine-video-2'
     )
     expect(serializeVideoModelPrices(form)).toMatchObject({
-      'grok-imagine-video-2': { '480p': 0.2 }
+      'grok-imagine-video-2': { '480p': 0.2, '768p': 0.23, '960p': 0.3, '1440p': 0.51 }
     })
   })
 })

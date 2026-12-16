@@ -503,6 +503,33 @@ func (_u *GroupUpdate) ClearImagePrice4k() *GroupUpdate {
 	return _u
 }
 
+// SetImagePrice8k sets the "image_price_8k" field.
+func (_u *GroupUpdate) SetImagePrice8k(v float64) *GroupUpdate {
+	_u.mutation.ResetImagePrice8k()
+	_u.mutation.SetImagePrice8k(v)
+	return _u
+}
+
+// SetNillableImagePrice8k sets the "image_price_8k" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableImagePrice8k(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetImagePrice8k(*v)
+	}
+	return _u
+}
+
+// AddImagePrice8k adds value to the "image_price_8k" field.
+func (_u *GroupUpdate) AddImagePrice8k(v float64) *GroupUpdate {
+	_u.mutation.AddImagePrice8k(v)
+	return _u
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (_u *GroupUpdate) ClearImagePrice8k() *GroupUpdate {
+	_u.mutation.ClearImagePrice8k()
+	return _u
+}
+
 // SetBatchImageDiscountMultiplier sets the "batch_image_discount_multiplier" field.
 func (_u *GroupUpdate) SetBatchImageDiscountMultiplier(v float64) *GroupUpdate {
 	_u.mutation.ResetBatchImageDiscountMultiplier()
@@ -658,6 +685,87 @@ func (_u *GroupUpdate) AddVideoPrice1080p(v float64) *GroupUpdate {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (_u *GroupUpdate) ClearVideoPrice1080p() *GroupUpdate {
 	_u.mutation.ClearVideoPrice1080p()
+	return _u
+}
+
+// SetVideoPrice1440p sets the "video_price_1440p" field.
+func (_u *GroupUpdate) SetVideoPrice1440p(v float64) *GroupUpdate {
+	_u.mutation.ResetVideoPrice1440p()
+	_u.mutation.SetVideoPrice1440p(v)
+	return _u
+}
+
+// SetNillableVideoPrice1440p sets the "video_price_1440p" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableVideoPrice1440p(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetVideoPrice1440p(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice1440p adds value to the "video_price_1440p" field.
+func (_u *GroupUpdate) AddVideoPrice1440p(v float64) *GroupUpdate {
+	_u.mutation.AddVideoPrice1440p(v)
+	return _u
+}
+
+// ClearVideoPrice1440p clears the value of the "video_price_1440p" field.
+func (_u *GroupUpdate) ClearVideoPrice1440p() *GroupUpdate {
+	_u.mutation.ClearVideoPrice1440p()
+	return _u
+}
+
+// SetVideoPrice960p sets the "video_price_960p" field.
+func (_u *GroupUpdate) SetVideoPrice960p(v float64) *GroupUpdate {
+	_u.mutation.ResetVideoPrice960p()
+	_u.mutation.SetVideoPrice960p(v)
+	return _u
+}
+
+// SetNillableVideoPrice960p sets the "video_price_960p" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableVideoPrice960p(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetVideoPrice960p(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice960p adds value to the "video_price_960p" field.
+func (_u *GroupUpdate) AddVideoPrice960p(v float64) *GroupUpdate {
+	_u.mutation.AddVideoPrice960p(v)
+	return _u
+}
+
+// ClearVideoPrice960p clears the value of the "video_price_960p" field.
+func (_u *GroupUpdate) ClearVideoPrice960p() *GroupUpdate {
+	_u.mutation.ClearVideoPrice960p()
+	return _u
+}
+
+// SetVideoPrice768p sets the "video_price_768p" field.
+func (_u *GroupUpdate) SetVideoPrice768p(v float64) *GroupUpdate {
+	_u.mutation.ResetVideoPrice768p()
+	_u.mutation.SetVideoPrice768p(v)
+	return _u
+}
+
+// SetNillableVideoPrice768p sets the "video_price_768p" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableVideoPrice768p(v *float64) *GroupUpdate {
+	if v != nil {
+		_u.SetVideoPrice768p(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice768p adds value to the "video_price_768p" field.
+func (_u *GroupUpdate) AddVideoPrice768p(v float64) *GroupUpdate {
+	_u.mutation.AddVideoPrice768p(v)
+	return _u
+}
+
+// ClearVideoPrice768p clears the value of the "video_price_768p" field.
+func (_u *GroupUpdate) ClearVideoPrice768p() *GroupUpdate {
+	_u.mutation.ClearVideoPrice768p()
 	return _u
 }
 
@@ -1751,6 +1859,15 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ImagePrice4kCleared() {
 		_spec.ClearField(group.FieldImagePrice4k, field.TypeFloat64)
 	}
+	if value, ok := _u.mutation.ImagePrice8k(); ok {
+		_spec.SetField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedImagePrice8k(); ok {
+		_spec.AddField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if _u.mutation.ImagePrice8kCleared() {
+		_spec.ClearField(group.FieldImagePrice8k, field.TypeFloat64)
+	}
 	if value, ok := _u.mutation.BatchImageDiscountMultiplier(); ok {
 		_spec.SetField(group.FieldBatchImageDiscountMultiplier, field.TypeFloat64, value)
 	}
@@ -1798,6 +1915,33 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VideoPrice1080pCleared() {
 		_spec.ClearField(group.FieldVideoPrice1080p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice1440p(); ok {
+		_spec.SetField(group.FieldVideoPrice1440p, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice1440p(); ok {
+		_spec.AddField(group.FieldVideoPrice1440p, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice1440pCleared() {
+		_spec.ClearField(group.FieldVideoPrice1440p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice960p(); ok {
+		_spec.SetField(group.FieldVideoPrice960p, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice960p(); ok {
+		_spec.AddField(group.FieldVideoPrice960p, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice960pCleared() {
+		_spec.ClearField(group.FieldVideoPrice960p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice768p(); ok {
+		_spec.SetField(group.FieldVideoPrice768p, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice768p(); ok {
+		_spec.AddField(group.FieldVideoPrice768p, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice768pCleared() {
+		_spec.ClearField(group.FieldVideoPrice768p, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)
@@ -2762,6 +2906,33 @@ func (_u *GroupUpdateOne) ClearImagePrice4k() *GroupUpdateOne {
 	return _u
 }
 
+// SetImagePrice8k sets the "image_price_8k" field.
+func (_u *GroupUpdateOne) SetImagePrice8k(v float64) *GroupUpdateOne {
+	_u.mutation.ResetImagePrice8k()
+	_u.mutation.SetImagePrice8k(v)
+	return _u
+}
+
+// SetNillableImagePrice8k sets the "image_price_8k" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableImagePrice8k(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetImagePrice8k(*v)
+	}
+	return _u
+}
+
+// AddImagePrice8k adds value to the "image_price_8k" field.
+func (_u *GroupUpdateOne) AddImagePrice8k(v float64) *GroupUpdateOne {
+	_u.mutation.AddImagePrice8k(v)
+	return _u
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (_u *GroupUpdateOne) ClearImagePrice8k() *GroupUpdateOne {
+	_u.mutation.ClearImagePrice8k()
+	return _u
+}
+
 // SetBatchImageDiscountMultiplier sets the "batch_image_discount_multiplier" field.
 func (_u *GroupUpdateOne) SetBatchImageDiscountMultiplier(v float64) *GroupUpdateOne {
 	_u.mutation.ResetBatchImageDiscountMultiplier()
@@ -2917,6 +3088,87 @@ func (_u *GroupUpdateOne) AddVideoPrice1080p(v float64) *GroupUpdateOne {
 // ClearVideoPrice1080p clears the value of the "video_price_1080p" field.
 func (_u *GroupUpdateOne) ClearVideoPrice1080p() *GroupUpdateOne {
 	_u.mutation.ClearVideoPrice1080p()
+	return _u
+}
+
+// SetVideoPrice1440p sets the "video_price_1440p" field.
+func (_u *GroupUpdateOne) SetVideoPrice1440p(v float64) *GroupUpdateOne {
+	_u.mutation.ResetVideoPrice1440p()
+	_u.mutation.SetVideoPrice1440p(v)
+	return _u
+}
+
+// SetNillableVideoPrice1440p sets the "video_price_1440p" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableVideoPrice1440p(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetVideoPrice1440p(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice1440p adds value to the "video_price_1440p" field.
+func (_u *GroupUpdateOne) AddVideoPrice1440p(v float64) *GroupUpdateOne {
+	_u.mutation.AddVideoPrice1440p(v)
+	return _u
+}
+
+// ClearVideoPrice1440p clears the value of the "video_price_1440p" field.
+func (_u *GroupUpdateOne) ClearVideoPrice1440p() *GroupUpdateOne {
+	_u.mutation.ClearVideoPrice1440p()
+	return _u
+}
+
+// SetVideoPrice960p sets the "video_price_960p" field.
+func (_u *GroupUpdateOne) SetVideoPrice960p(v float64) *GroupUpdateOne {
+	_u.mutation.ResetVideoPrice960p()
+	_u.mutation.SetVideoPrice960p(v)
+	return _u
+}
+
+// SetNillableVideoPrice960p sets the "video_price_960p" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableVideoPrice960p(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetVideoPrice960p(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice960p adds value to the "video_price_960p" field.
+func (_u *GroupUpdateOne) AddVideoPrice960p(v float64) *GroupUpdateOne {
+	_u.mutation.AddVideoPrice960p(v)
+	return _u
+}
+
+// ClearVideoPrice960p clears the value of the "video_price_960p" field.
+func (_u *GroupUpdateOne) ClearVideoPrice960p() *GroupUpdateOne {
+	_u.mutation.ClearVideoPrice960p()
+	return _u
+}
+
+// SetVideoPrice768p sets the "video_price_768p" field.
+func (_u *GroupUpdateOne) SetVideoPrice768p(v float64) *GroupUpdateOne {
+	_u.mutation.ResetVideoPrice768p()
+	_u.mutation.SetVideoPrice768p(v)
+	return _u
+}
+
+// SetNillableVideoPrice768p sets the "video_price_768p" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableVideoPrice768p(v *float64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetVideoPrice768p(*v)
+	}
+	return _u
+}
+
+// AddVideoPrice768p adds value to the "video_price_768p" field.
+func (_u *GroupUpdateOne) AddVideoPrice768p(v float64) *GroupUpdateOne {
+	_u.mutation.AddVideoPrice768p(v)
+	return _u
+}
+
+// ClearVideoPrice768p clears the value of the "video_price_768p" field.
+func (_u *GroupUpdateOne) ClearVideoPrice768p() *GroupUpdateOne {
+	_u.mutation.ClearVideoPrice768p()
 	return _u
 }
 
@@ -4040,6 +4292,15 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	if _u.mutation.ImagePrice4kCleared() {
 		_spec.ClearField(group.FieldImagePrice4k, field.TypeFloat64)
 	}
+	if value, ok := _u.mutation.ImagePrice8k(); ok {
+		_spec.SetField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedImagePrice8k(); ok {
+		_spec.AddField(group.FieldImagePrice8k, field.TypeFloat64, value)
+	}
+	if _u.mutation.ImagePrice8kCleared() {
+		_spec.ClearField(group.FieldImagePrice8k, field.TypeFloat64)
+	}
 	if value, ok := _u.mutation.BatchImageDiscountMultiplier(); ok {
 		_spec.SetField(group.FieldBatchImageDiscountMultiplier, field.TypeFloat64, value)
 	}
@@ -4087,6 +4348,33 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.VideoPrice1080pCleared() {
 		_spec.ClearField(group.FieldVideoPrice1080p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice1440p(); ok {
+		_spec.SetField(group.FieldVideoPrice1440p, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice1440p(); ok {
+		_spec.AddField(group.FieldVideoPrice1440p, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice1440pCleared() {
+		_spec.ClearField(group.FieldVideoPrice1440p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice960p(); ok {
+		_spec.SetField(group.FieldVideoPrice960p, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice960p(); ok {
+		_spec.AddField(group.FieldVideoPrice960p, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice960pCleared() {
+		_spec.ClearField(group.FieldVideoPrice960p, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.VideoPrice768p(); ok {
+		_spec.SetField(group.FieldVideoPrice768p, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedVideoPrice768p(); ok {
+		_spec.AddField(group.FieldVideoPrice768p, field.TypeFloat64, value)
+	}
+	if _u.mutation.VideoPrice768pCleared() {
+		_spec.ClearField(group.FieldVideoPrice768p, field.TypeFloat64)
 	}
 	if value, ok := _u.mutation.VideoModelPrices(); ok {
 		_spec.SetField(group.FieldVideoModelPrices, field.TypeJSON, value)

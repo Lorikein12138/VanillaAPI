@@ -122,9 +122,16 @@ func TestExtractImageSize_InvalidSize(t *testing.T) {
 	body := []byte(`{"generationConfig":{"imageConfig":{"imageSize":"3K"}}}`)
 	require.Equal(t, "2K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
 
-	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"8K"}}}`)
-	require.Equal(t, "2K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
-
 	body = []byte(`{"generationConfig":{"imageConfig":{"imageSize":"invalid"}}}`)
 	require.Equal(t, "2K", NormalizeImageBillingTierOrDefault(svc.extractImageInputSize(body)))
+}
+
+func TestExtractImageSize_8K(t *testing.T) {
+	svc := &AntigravityGatewayService{}
+	for _, body := range []string{
+		`{"generationConfig":{"imageConfig":{"imageSize":"8K"}}}`,
+		`{"generation_config":{"image_config":{"image_size":"8K"}}}`,
+	} {
+		require.Equal(t, ImageBillingSize8K, svc.extractImageInputSize([]byte(body)))
+	}
 }

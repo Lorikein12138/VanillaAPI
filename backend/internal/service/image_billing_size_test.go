@@ -21,6 +21,10 @@ func TestClassifyImageBillingTier(t *testing.T) {
 		{name: "long edge 2k", size: "1280x768", wantTier: "2K", wantOK: true},
 		{name: "long edge 4k", size: "2560x1600", wantTier: "4K", wantOK: true},
 		{name: "tier string 1k", size: "1k", wantTier: "1K", wantOK: true},
+		{name: "tier string 8k", size: " 8k ", wantTier: "8K", wantOK: true},
+		{name: "UHD 8k", size: "4320x7680", wantTier: "8K", wantOK: true},
+		{name: "Nano Banana 3 widescreen 8k", size: "10880x6120", wantTier: "8K", wantOK: true},
+		{name: "Nano Banana 3 panoramic 4k", size: "1408x11264", wantTier: "4K", wantOK: true},
 		{name: "empty", size: "", wantOK: false},
 		{name: "auto", size: "auto", wantOK: false},
 		{name: "invalid", size: "not-a-size", wantOK: false},
@@ -45,6 +49,15 @@ func TestResolveImageBillingSize(t *testing.T) {
 		wantSource    string
 		wantBreakdown map[string]int
 	}{
+		{
+			name:          "mixed 4k and 8k output",
+			inputSize:     "4K",
+			outputSizes:   []string{"4096x4096", "8192x8192"},
+			wantBilling:   "8K",
+			wantOutput:    "4096x4096",
+			wantSource:    ImageSizeSourceOutput,
+			wantBreakdown: map[string]int{"4K": 1, "8K": 1},
+		},
 		{
 			name:          "output wins over input",
 			inputSize:     "1024x1024",

@@ -5,7 +5,10 @@ import "strings"
 const (
 	VideoBillingResolution480P  = "480p"
 	VideoBillingResolution720P  = "720p"
+	VideoBillingResolution768P  = "768p"
+	VideoBillingResolution960P  = "960p"
 	VideoBillingResolution1080P = "1080p"
+	VideoBillingResolution1440P = "1440p"
 )
 
 // xAI 视频生成按秒计费，duration 请求参数允许 1-15 秒；未指定时上游默认生成 8 秒。
@@ -40,8 +43,14 @@ func LookupVideoBillingResolution(resolution string) (string, bool) {
 		return VideoBillingResolution480P, true
 	case "720", "720p", "hd":
 		return VideoBillingResolution720P, true
+	case "768", "768p":
+		return VideoBillingResolution768P, true
+	case "960", "960p":
+		return VideoBillingResolution960P, true
 	case "1080", "1080p", "full_hd", "full-hd", "fhd":
 		return VideoBillingResolution1080P, true
+	case "1440", "1440p", "qhd":
+		return VideoBillingResolution1440P, true
 	default:
 		return "", false
 	}

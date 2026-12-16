@@ -2237,19 +2237,14 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 	}
 
 	var unitPrice float64
-
-	if input.SizeTier != "" {
-		unitPrice = input.Resolver.GetRequestTierPrice(resolved, input.SizeTier)
-	}
-
-	if unitPrice == 0 {
+	if tierPrice := input.Resolver.GetRequestTierPrice(resolved, input.SizeTier); input.SizeTier != "" && tierPrice != nil {
+		unitPrice = *tierPrice
+	} else {
 		totalContext := input.Tokens.InputTokens + input.Tokens.CacheCreationTokens + input.Tokens.CacheReadTokens
 		unitPrice = input.Resolver.GetRequestTierPriceByContext(resolved, totalContext)
-	}
-
-	// 回退到默认按次价格
-	if unitPrice == 0 {
-		unitPrice = resolved.DefaultPerRequestPrice
+		if unitPrice == 0 {
+			unitPrice = resolved.DefaultPerRequestPrice
+		}
 	}
 
 	totalCost := unitPrice * units
@@ -2506,13 +2501,17 @@ type ImagePriceConfig struct {
 	Price1K *float64 // 1K 尺寸价格（nil 表示使用默认值）
 	Price2K *float64 // 2K 尺寸价格（nil 表示使用默认值）
 	Price4K *float64 // 4K 尺寸价格（nil 表示使用默认值）
+	Price8K *float64 // 8K 尺寸价格（nil 表示使用默认值）
 }
 
 // VideoPriceConfig 视频生成计费配置。所有价格均为**每秒**单价（USD/s），与 xAI 官方计费口径一致。
 type VideoPriceConfig struct {
 	Price480P  *float64 // 480p 每秒价格（nil 表示使用默认值）
 	Price720P  *float64 // 720p 每秒价格（nil 表示使用默认值）
+	Price768P  *float64 // 768p 每秒价格（nil 表示使用默认值）
+	Price960P  *float64 // 960p 每秒价格（nil 表示使用默认值）
 	Price1080P *float64 // 1080p 每秒价格（nil 表示使用默认值）
+	Price1440P *float64 // 1440p 每秒价格（nil 表示使用默认值）
 	// ModelPrices is optional per-model-family override: family → resolution → USD/s.
 	// When set for a model, it wins over Price* flat columns for that model only.
 	ModelPrices map[string]map[string]float64
@@ -2649,7 +2648,7 @@ func (s *BillingService) CalculateAudioCost(mode string, durationOrUnits float64
 
 // CalculateImageCost 计算图片生成费用
 // model: 请求的模型名称（用于获取 LiteLLM 默认价格）
-// imageSize: 图片尺寸 "1K", "2K", "4K"
+// imageSize: 图片尺寸 "1K", "2K", "4K", "8K"
 // imageCount: 生成的图片数量
 // groupConfig: 分组配置的价格（可能为 nil，表示使用默认值）
 // rateMultiplier: 费率倍数
@@ -2680,7 +2679,7 @@ func (s *BillingService) CalculateImageCost(model string, imageSize string, imag
 
 // CalculateVideoCost 计算视频生成费用（按秒计费，与 xAI 口径一致）。
 // model: 请求的模型名称（用于获取默认价格）
-// resolution: 视频分辨率 "480p", "720p", "1080p"
+// resolution: 视频分辨率，见 LookupVideoBillingResolution。
 // videoCount: 生成的视频数量
 // durationSeconds: 单个视频时长（秒），<=0 时按上游默认时长计
 // groupConfig: 分组配置的每秒价格（可能为 nil，表示使用默认值）
@@ -2724,6 +2723,10 @@ func (s *BillingService) getImageUnitPrice(model string, imageSize string, group
 			if groupConfig.Price4K != nil {
 				return *groupConfig.Price4K
 			}
+		case "8K":
+			if groupConfig.Price8K != nil {
+				return *groupConfig.Price8K
+			}
 		}
 	}
 
@@ -2746,9 +2749,21 @@ func (s *BillingService) getVideoUnitPrice(model string, resolution string, grou
 			if groupConfig.Price720P != nil {
 				return *groupConfig.Price720P
 			}
+		case VideoBillingResolution768P:
+			if groupConfig.Price768P != nil {
+				return *groupConfig.Price768P
+			}
+		case VideoBillingResolution960P:
+			if groupConfig.Price960P != nil {
+				return *groupConfig.Price960P
+			}
 		case VideoBillingResolution1080P:
 			if groupConfig.Price1080P != nil {
 				return *groupConfig.Price1080P
+			}
+		case VideoBillingResolution1440P:
+			if groupConfig.Price1440P != nil {
+				return *groupConfig.Price1440P
 			}
 		}
 	}
@@ -2760,6 +2775,10 @@ func (s *BillingService) getVideoUnitPrice(model string, resolution string, grou
 func (s *BillingService) getDefaultImagePrice(model string, imageSize string) float64 {
 	if price, ok := getDefaultGrokImagineImagePrice(model, imageSize); ok {
 		return price
+	}
+	if imageSize == ImageBillingSize8K && isGeminiNanoBanana3(model) {
+		// Google AI Studio standard image output: 11,340 tokens at $30 per million.
+		return 0.3402
 	}
 
 	basePrice := 0.0
@@ -2777,11 +2796,11 @@ func (s *BillingService) getDefaultImagePrice(model string, imageSize string) fl
 		basePrice = defaultImageGenerationPrice
 	}
 
-	// 2K 尺寸 1.5 倍，4K 尺寸翻倍
+	// 2K 尺寸 1.5 倍。没有专用 8K 价卡时沿用原先最高档的价格。
 	if imageSize == "2K" {
 		return basePrice * 1.5
 	}
-	if imageSize == "4K" {
+	if imageSize == ImageBillingSize4K || imageSize == ImageBillingSize8K {
 		return basePrice * 2
 	}
 
@@ -2844,9 +2863,9 @@ func getDefaultGrokImagineVideoPrice(model string, resolution string) (float64, 
 		switch NormalizeVideoBillingResolutionOrDefault(resolution) {
 		case VideoBillingResolution480P:
 			return defaultGrokImagineVideo15Price480P, true
-		case VideoBillingResolution720P:
+		case VideoBillingResolution720P, VideoBillingResolution768P, VideoBillingResolution960P:
 			return defaultGrokImagineVideo15Price720P, true
-		case VideoBillingResolution1080P:
+		case VideoBillingResolution1080P, VideoBillingResolution1440P:
 			return defaultGrokImagineVideo15Price1080P, true
 		default:
 			return defaultGrokImagineVideo15Price480P, true
@@ -2855,7 +2874,8 @@ func getDefaultGrokImagineVideoPrice(model string, resolution string) (float64, 
 		switch NormalizeVideoBillingResolutionOrDefault(resolution) {
 		case VideoBillingResolution480P:
 			return defaultGrokImagineVideoPrice480P, true
-		case VideoBillingResolution720P, VideoBillingResolution1080P:
+		case VideoBillingResolution720P, VideoBillingResolution768P, VideoBillingResolution960P,
+			VideoBillingResolution1080P, VideoBillingResolution1440P:
 			return defaultGrokImagineVideoPrice720P, true
 		default:
 			return defaultGrokImagineVideoPrice480P, true

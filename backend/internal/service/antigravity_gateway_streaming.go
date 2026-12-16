@@ -40,7 +40,11 @@ func (s *AntigravityGatewayService) observeAntigravityGeminiSSELine(c *gin.Conte
 	// wrapper and direct Gemini response shapes. The main stream handler will
 	// unwrap the same line for business processing, so unwrapping here would be
 	// duplicate work on every SSE event.
-	observer.ObserveGemini([]byte(payload))
+	payloadBytes := []byte(payload)
+	observer.ObserveGemini(payloadBytes)
+	if observation := geminiImageOutputCounterFromContext(c); observation != nil && observation.readSizes {
+		observeGeminiImageOutputs(c, payloadBytes)
+	}
 }
 
 // antigravityClientWriter 封装流式响应的客户端写入，自动检测断开并标记。
@@ -1208,16 +1212,7 @@ func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time
 }
 
 func (s *AntigravityGatewayService) extractImageInputSize(body []byte) string {
-	var req antigravity.GeminiRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return ""
-	}
-
-	if req.GenerationConfig != nil && req.GenerationConfig.ImageConfig != nil {
-		return strings.TrimSpace(req.GenerationConfig.ImageConfig.ImageSize)
-	}
-
-	return ""
+	return geminiRequestedImageSize(body)
 }
 
 // isImageGenerationModel 判断模型是否为图片生成模型
@@ -1228,7 +1223,8 @@ func isImageGenerationModel(model string) bool {
 	modelLower = strings.TrimPrefix(modelLower, "models/")
 
 	// 精确匹配或前缀匹配
-	return modelLower == "gemini-3.1-flash-image" ||
+	return isGeminiNanoBanana3(modelLower) ||
+		modelLower == "gemini-3.1-flash-image" ||
 		modelLower == "gemini-3.1-flash-image-preview" ||
 		strings.HasPrefix(modelLower, "gemini-3.1-flash-image-") ||
 		modelLower == "gemini-3.1-flash-lite-image" ||

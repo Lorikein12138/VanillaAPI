@@ -126,6 +126,10 @@ func TestSelectAccountWithSchedulerForImages_ExplicitSizeFiltersByTier(t *testin
 			require.NoError(t, err)
 			require.Equal(t, int64(81002), selection.Account.ID)
 
+			selection, err = selectOpenAIImageSizeTestAccount(t, svc, groupID, "", "7680x4320")
+			require.NoError(t, err)
+			require.Equal(t, int64(81002), selection.Account.ID)
+
 			selection, err = selectOpenAIImageSizeTestAccount(t, svc, groupID, "", "1536x1024")
 			require.NoError(t, err)
 			require.Equal(t, int64(81001), selection.Account.ID)

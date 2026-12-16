@@ -668,17 +668,17 @@ describe('admin UsageTable tooltip', () => {
       expected: ['2K', 'Default billing tier', 'auto', 'unknown'],
     },
     {
-      name: 'output-sourced row',
+      name: '8K output-sourced row',
       row: {
         ...baseImageRow,
         request_id: 'req-admin-output-image',
-        image_size: '4K',
+        image_size: '8K',
         image_input_size: '1024x1024',
-        image_output_size: '3840x2160',
+        image_output_size: '10880x6120',
         image_size_source: 'output',
-        image_size_breakdown: { '4K': 1 },
+        image_size_breakdown: { '8K': 1 },
       },
-      expected: ['4K', 'Upstream output', '1024x1024', '3840x2160', '4K x 1'],
+      expected: ['8K', 'Upstream output', '1024x1024', '10880x6120', '8K x 1'],
     },
     {
       name: 'input-sourced row',

@@ -24,15 +24,18 @@ export const imagePricingI18nKey = (_platform: string, key: string): string =>
 export const videoPricingI18nKey = (key: string): string =>
   `admin.groups.videoPricing.${key}`;
 
-type ImagePricingTierKey = "image_price_1k" | "image_price_2k" | "image_price_4k";
+type ImagePricingTierKey = "image_price_1k" | "image_price_2k" | "image_price_4k" | "image_price_8k";
 type VideoPricingTierKey =
   | "video_price_480p"
   | "video_price_720p"
-  | "video_price_1080p";
+  | "video_price_768p"
+  | "video_price_960p"
+  | "video_price_1080p"
+  | "video_price_1440p";
 
 const defaultImagePricePlaceholders: Record<
   string,
-  Record<ImagePricingTierKey, string>
+  Partial<Record<ImagePricingTierKey, string>>
 > = {
   default: {
     image_price_1k: "0.134",
@@ -50,7 +53,7 @@ const defaultImagePricePlaceholders: Record<
 // 官方每秒价；1080p 仅 grok-imagine-video-1.5 图生视频支持，取 1.5 的每秒价。
 const defaultVideoPricePlaceholders: Record<
   string,
-  Record<VideoPricingTierKey, string>
+  Partial<Record<VideoPricingTierKey, string>>
 > = {
   grok: {
     video_price_480p: "0.05",
@@ -64,7 +67,7 @@ export const getImagePricePlaceholder = (
   tier: ImagePricingTierKey,
 ): string => {
   const card = defaultImagePricePlaceholders[platform] ?? defaultImagePricePlaceholders.default;
-  return card[tier];
+  return card[tier] ?? "";
 };
 
 export const getVideoPricePlaceholder = (

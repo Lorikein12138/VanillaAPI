@@ -21,7 +21,31 @@ const geminiImageOutputCounterKey = "gemini_image_output_counter"
 //   - 增量式流且多图分散在不同 chunk：会低估到 1，与改动前的模型名启发式同值，
 //     不构成回退。
 type geminiImageOutputCounter struct {
-	count int
+	count     int
+	sizes     []string
+	readSizes bool
+}
+
+func (counter *geminiImageOutputCounter) observe8KSizes(requestedModel, mappedModel, size string) {
+	if counter != nil {
+		counter.readSizes = isGeminiNanoBanana3(requestedModel) || isGeminiNanoBanana3(mappedModel) ||
+			NormalizeImageBillingTierOrDefault(size) == ImageBillingSize8K
+	}
+}
+
+func geminiRequestedImageSize(body []byte) string {
+	for _, configKey := range []string{"generationConfig", "generation_config"} {
+		config := gjson.GetBytes(body, configKey)
+		for _, imageKey := range []string{"imageConfig", "image_config"} {
+			image := config.Get(imageKey)
+			for _, sizeKey := range []string{"imageSize", "image_size"} {
+				if size := strings.TrimSpace(image.Get(sizeKey).String()); size != "" {
+					return size
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // beginGeminiImageOutputObservation 在每次 Forward 开头重置计数器。
@@ -55,9 +79,33 @@ func observeGeminiImageOutputs(c *gin.Context, payload []byte) {
 	if counter == nil {
 		return
 	}
-	if count := countGeminiImageOutputs(payload); count > counter.count {
-		counter.count = count
+	if !counter.readSizes {
+		counter.count = max(counter.count, countGeminiImageOutputs(payload))
+		return
 	}
+	count, sizes := scanGeminiImageOutputs(payload, true)
+	if count > counter.count || (count == counter.count && len(sizes) > len(counter.sizes)) {
+		counter.count = count
+		counter.sizes = sizes
+	}
+}
+
+// Only reconcile the new tier here. Other Gemini image sizes keep their existing
+// request-based accounting. A partial observation cannot price the entire output.
+func observedGemini8KOutputSizes(c *gin.Context, inputTier string) []string {
+	counter := geminiImageOutputCounterFromContext(c)
+	if counter == nil || len(counter.sizes) != counter.count {
+		return nil
+	}
+	if inputTier == ImageBillingSize8K {
+		return counter.sizes
+	}
+	for _, size := range counter.sizes {
+		if tier, ok := ClassifyImageBillingTier(size); ok && tier == ImageBillingSize8K {
+			return counter.sizes
+		}
+	}
+	return nil
 }
 
 func observedGeminiImageOutputs(c *gin.Context) int {
@@ -92,20 +140,39 @@ func resolveGeminiImageCount(c *gin.Context, originalModel, mappedModel string) 
 // countGeminiImageOutputs 统计一段 Gemini 响应 JSON 里的图片 part。
 // 同时识别 inlineData、fileData 及 SDK/中转使用的 snake_case 字段。
 func countGeminiImageOutputs(payload []byte) int {
+	count, _ := scanGeminiImageOutputs(payload, false)
+	return count
+}
+
+func scanGeminiImageOutputs(payload []byte, readSizes bool) (int, []string) {
 	if len(payload) == 0 || !gjson.ValidBytes(payload) {
-		return 0
+		return 0, nil
 	}
 	count := 0
-	gjson.GetBytes(payload, "candidates").ForEach(func(_, candidate gjson.Result) bool {
+	var sizes []string
+	candidates := gjson.GetBytes(payload, "candidates")
+	if !candidates.Exists() {
+		candidates = gjson.GetBytes(payload, "response.candidates")
+	}
+	candidates.ForEach(func(_, candidate gjson.Result) bool {
 		candidate.Get("content.parts").ForEach(func(_, part gjson.Result) bool {
 			if geminiPartIsImage(part) {
 				count++
+				if readSizes {
+					data := part.Get("inlineData.data").String()
+					if data == "" {
+						data = part.Get("inline_data.data").String()
+					}
+					if size := detectOpenAIImageResultSize(data); size != "" {
+						sizes = append(sizes, size)
+					}
+				}
 			}
 			return true
 		})
 		return true
 	})
-	return count
+	return count, sizes
 }
 
 func geminiPartIsImage(part gjson.Result) bool {

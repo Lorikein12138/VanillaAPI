@@ -114,11 +114,13 @@ describe('GroupsView image_count_billing', () => {
     await flushPromises()
     await checkboxByLabel(wrapper, 'admin.groups.imagePricing.allowImageGeneration').setValue(true)
     await checkboxByLabel(wrapper, 'admin.groups.imagePricing.perImageBilling').setValue(true)
+    const price8K = wrapper.findAll('label').find(label => label.text().startsWith('8K ('))!
+    await price8K.get('input').setValue('0.3402')
     expect(wrapper.findAll('label').some(label => label.text().includes('admin.groups.imagePricing.perImageBilling'))).toBe(true)
     await wrapper.get('#create-group-form').trigger('submit')
     await flushPromises()
     expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({
-      platform: 'openai', allow_image_generation: true, image_count_billing: true,
+      platform: 'openai', allow_image_generation: true, image_count_billing: true, image_price_8k: 0.3402,
     }))
 
     await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
