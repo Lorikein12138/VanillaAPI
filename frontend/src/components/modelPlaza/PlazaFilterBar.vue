@@ -13,7 +13,7 @@
       </button>
       <nav
         :aria-label="t('modelPlaza.filters.catalog')"
-        class="catalog-scroll space-y-3 rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800/60 lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain"
+        class="catalog-scroll space-y-1 rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800/60 lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain"
         :class="sidebarOpen ? 'mt-2 lg:mt-0' : 'hidden lg:block'"
       >
         <button
@@ -26,28 +26,49 @@
         </button>
 
         <div v-for="{ value, label, items } in platforms" :key="value" role="group" :aria-label="label">
+          <button
+            type="button"
+            class="catalog-option"
+            :class="{ 'catalog-platform-active': platform === value }"
+            :aria-expanded="expandedPlatforms.has(value)"
+            :aria-controls="platformGroupsId(value)"
+            @click="togglePlatform(value)"
+          >
+            <PlatformIcon v-if="!value.startsWith('custom:')" :platform="value" size="xs" />
+            <span class="min-w-0 flex-1 break-words">{{ label }}</span>
+            <Icon
+              name="chevronDown"
+              size="xs"
+              aria-hidden="true"
+              class="shrink-0 transition-transform motion-reduce:transition-none"
+              :class="{ 'rotate-180': expandedPlatforms.has(value) }"
+            />
+          </button>
+          <div
+            :id="platformGroupsId(value)"
+            v-show="expandedPlatforms.has(value)"
+            class="my-1 ml-3 border-l border-gray-200 pl-2 dark:border-dark-700"
+          >
             <button
               type="button"
               class="catalog-option"
               :aria-pressed="platform === value && groupId === 'all'"
               @click="selectPlatform(value)"
             >
-              <PlatformIcon v-if="!value.startsWith('custom:')" :platform="value" size="xs" />
-              <span class="min-w-0 break-words">{{ label }}</span>
+              {{ t('modelPlaza.filters.allPlatformGroups') }}
             </button>
-            <div class="ml-3 border-l border-gray-200 pl-2 dark:border-dark-700">
-              <button
-                v-for="g in items"
-                :key="g.id"
-                type="button"
-                class="catalog-option"
-                :aria-pressed="groupId === g.id"
-                @click="selectGroup(g.id)"
-              >
-                <span class="min-w-0 flex-1 break-words">{{ g.name }}</span>
-                <span class="shrink-0 font-mono text-xs opacity-75">{{ g.rate }}×</span>
-              </button>
-            </div>
+            <button
+              v-for="g in items"
+              :key="g.id"
+              type="button"
+              class="catalog-option"
+              :aria-pressed="groupId === g.id"
+              @click="selectGroup(g.id)"
+            >
+              <span class="min-w-0 flex-1 break-words">{{ g.name }}</span>
+              <span class="shrink-0 font-mono text-xs opacity-75">{{ g.rate }}×</span>
+            </button>
+          </div>
         </div>
       </nav>
     </aside>
@@ -94,13 +115,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 
 type GroupOption = { id: number; name: string; platform: string; platformLabel?: string; rate: number }
+const expandedPlatformsStorageKey = 'model-plaza-expanded-platforms'
 
 const props = defineProps<{
   groups: GroupOption[]
@@ -119,6 +141,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const sidebarOpen = ref(false)
+const expandedPlatforms = ref(readExpandedPlatforms())
+const catalogId = useId()
 const catalogTrigger = ref<HTMLButtonElement | null>(null)
 const selectionLabel = computed(() => {
   const selected = props.groups.find(group => group.id === props.groupId)
@@ -145,6 +169,36 @@ const platforms = computed(() => {
     return [{ ...option, items: items.sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name)) }]
   })
 })
+
+function platformGroupsId(platform: string) {
+  return `${catalogId}-${encodeURIComponent(platform)}`
+}
+
+function readExpandedPlatforms(): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(expandedPlatformsStorageKey) ?? '[]')
+    if (Array.isArray(stored)) {
+      return new Set(stored.filter((key): key is string => typeof key === 'string'))
+    }
+  } catch {
+    // Use the default when browser storage is unavailable or unreadable.
+  }
+  return new Set()
+}
+
+function togglePlatform(platform: string) {
+  const expanded = expandedPlatforms.value
+  if (expanded.has(platform)) {
+    expanded.delete(platform)
+  } else {
+    expanded.add(platform)
+  }
+  try {
+    window.localStorage.setItem(expandedPlatformsStorageKey, JSON.stringify([...expanded]))
+  } catch {
+    // Expand and collapse still work for this visit when storage is blocked.
+  }
+}
 
 function selectPlatform(platform: string) {
   emit('update:platform', platform)
@@ -178,7 +232,8 @@ function closeCatalog() {
 .catalog-option {
   @apply flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-100 focus-visible:outline-primary-500 dark:text-dark-200 dark:hover:bg-dark-700;
 }
-.catalog-option[aria-pressed="true"] {
+.catalog-option[aria-pressed="true"],
+.catalog-platform-active {
   @apply bg-primary-50 font-semibold text-primary-800 dark:bg-primary-900/35 dark:text-primary-300;
 }
 .rate-option {

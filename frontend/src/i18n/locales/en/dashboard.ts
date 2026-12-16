@@ -674,6 +674,7 @@ export default {
     filters: {
       catalog: 'Group catalog',
       allGroups: 'All groups',
+      allPlatformGroups: 'All platform groups',
       modelType: 'Model type',
       platformLabel: 'Platform',
       groupLabel: 'Group',

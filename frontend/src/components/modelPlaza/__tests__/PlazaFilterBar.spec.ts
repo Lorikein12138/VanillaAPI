@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import PlazaFilterBar from '../PlazaFilterBar.vue'
 import { plazaPlatformKey } from '../plazaPlatform'
+
+const storageKey = 'model-plaza-expanded-platforms'
 
 function mountFilterBar() {
   const groups = [
@@ -25,11 +27,61 @@ function mountFilterBar() {
 }
 
 describe('PlazaFilterBar catalog', () => {
+  beforeEach(() => window.localStorage.removeItem(storageKey))
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.localStorage.removeItem(storageKey)
+  })
+
+  it('restores each platform after revisiting the plaza and remembers a later collapse', async () => {
+    const first = mountFilterBar().wrapper
+    await first.get('[aria-label="OpenAI"] button').trigger('click')
+    await first.get('[aria-label="Kimi"] button').trigger('click')
+    first.unmount()
+
+    const second = mountFilterBar().wrapper
+    const openAI = second.get('[aria-label="OpenAI"] button')
+    expect(openAI.attributes('aria-expanded')).toBe('true')
+    expect(second.get('[aria-label="Kimi"] button').attributes('aria-expanded')).toBe('true')
+    expect(second.get('[aria-label="DeepSeek"] button').attributes('aria-expanded')).toBe('false')
+    await openAI.trigger('click')
+    second.unmount()
+
+    const third = mountFilterBar().wrapper
+    expect(third.get('[aria-label="OpenAI"] button').attributes('aria-expanded')).toBe('false')
+    expect(third.get('[aria-label="Kimi"] button').attributes('aria-expanded')).toBe('true')
+    third.unmount()
+  })
+
+  it('falls back to collapsed for invalid storage and still toggles if writes are blocked', async () => {
+    window.localStorage.setItem(storageKey, '{"openai":')
+    const { wrapper } = mountFilterBar()
+    const openAI = wrapper.get('[aria-label="OpenAI"] button')
+    expect(openAI.attributes('aria-expanded')).toBe('false')
+    const storage = window.localStorage
+    const storageMethods: Storage = Object.hasOwn(storage, 'setItem') ? storage : Object.getPrototypeOf(storage)
+    const setItem = vi.spyOn(storageMethods, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage disabled', 'SecurityError')
+    })
+    await openAI.trigger('click')
+    expect(setItem).toHaveBeenCalledWith(storageKey, '["openai"]')
+    expect(openAI.attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('uses explicit display categories and groups automatic entries by their actual platform', async () => {
     const { wrapper, i18n } = mountFilterBar()
     const openAI = wrapper.get('[aria-label="OpenAI"]')
+    const header = openAI.get('button')
+    const panel = openAI.get<HTMLDivElement>('div[id]')
+    expect(header.attributes('aria-expanded')).toBe('false')
+    expect(header.attributes('aria-controls')).toBe(panel.attributes('id'))
+    expect(panel.element.style.display).toBe('none')
+    await header.trigger('click')
+    expect(header.attributes('aria-expanded')).toBe('true')
+    expect(panel.element.style.display).not.toBe('none')
     expect(openAI.findAll('button').map(button => button.text())).toEqual([
-      'OpenAI', 'Other GPT0.4×', 'Budget GPT0.6×', 'Standard GPT1×', 'Cross-platform GPT5×'
+      'OpenAI', 'All platform groups', 'Other GPT0.4×', 'Budget GPT0.6×', 'Standard GPT1×', 'Cross-platform GPT5×'
     ])
     expect(wrapper.findAll('[role="group"]').map(section => section.attributes('aria-label'))).toEqual([
       'OpenAI', 'Kimi', 'DeepSeek', 'Composite'
@@ -37,6 +89,13 @@ describe('PlazaFilterBar catalog', () => {
     expect(wrapper.get('[aria-label="DeepSeek"]').text()).toContain('Legacy DeepSeek')
     expect(wrapper.get('[aria-label="Composite"]').text()).toContain('Ambiguous legacy')
     expect(wrapper.get('[aria-label="Kimi"]').text()).toContain('Kimi0.5×')
+    const kimiHeader = wrapper.get('[aria-label="Kimi"] button')
+    expect(kimiHeader.attributes('aria-expanded')).toBe('false')
+    await kimiHeader.trigger('click')
+    await header.trigger('click')
+    expect(header.attributes('aria-expanded')).toBe('false')
+    expect(kimiHeader.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.emitted('update:platform')).toBeUndefined()
     i18n.global.locale.value = 'zh'
     await wrapper.vm.$nextTick()
     expect(wrapper.get('[aria-label="DeepSeek"]').text()).toContain('Legacy DeepSeek')
@@ -50,7 +109,9 @@ describe('PlazaFilterBar catalog', () => {
       platform: 'custom:xiaomi mimo'
     })
     expect(wrapper.get('aside > button').text()).toContain('Xiaomi MiMo')
-    await wrapper.get('[aria-label="Xiaomi MiMo"] button').trigger('click')
+    const custom = wrapper.get('[aria-label="Xiaomi MiMo"]')
+    await custom.get('button').trigger('click')
+    await custom.get('button[aria-pressed]').trigger('click')
     expect(wrapper.emitted('update:platform')).toEqual([['custom:xiaomi mimo']])
     wrapper.unmount()
   })
@@ -66,12 +127,18 @@ describe('PlazaFilterBar catalog', () => {
 
     const deepseek = wrapper.get('[aria-label="DeepSeek"]')
     await deepseek.get('button').trigger('click')
+    expect(wrapper.emitted('update:platform')).toBeUndefined()
+    expect(disclosure.attributes('aria-expanded')).toBe('true')
+    expect(focus).not.toHaveBeenCalled()
+    await deepseek.get('button[aria-pressed]').trigger('click')
     expect(wrapper.emitted('update:platform')).toEqual([['deepseek']])
     expect(disclosure.attributes('aria-expanded')).toBe('false')
     expect(focus).toHaveBeenCalledTimes(1)
-    await deepseek.findAll('button')[1].trigger('click')
+    await disclosure.trigger('click')
+    await deepseek.findAll('button[aria-pressed]')[1].trigger('click')
     expect(wrapper.emitted('update:groupId')).toEqual([[3]])
-    expect(focus).toHaveBeenCalledTimes(1)
+    expect(disclosure.attributes('aria-expanded')).toBe('false')
+    expect(focus).toHaveBeenCalledTimes(2)
 
     const rate = wrapper.findAll('button').find(button => button.text() === '0.3×')!
     await rate.trigger('click')
