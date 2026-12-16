@@ -147,6 +147,33 @@ func TestObserveGeminiImageOutputs_CumulativeChunksDoNotDoubleCount(t *testing.T
 	require.Equal(t, 1, observedGeminiImageOutputs(c))
 }
 
+func TestObserveGeminiImageOutputs_Reconciles8KWithOutputDimensions(t *testing.T) {
+	// Minimal VP8X headers for a landscape 8K and a panoramic 4K output.
+	const landscape8K = "UklGRhYAAABXRUJQVlA4WAoAAAAAAAAAfyoA5xcA"
+	const panorama4K = "UklGRhYAAABXRUJQVlA4WAoAAAAAAAAA/ysAfwUA"
+	for _, tc := range []struct {
+		name, requestTier, header, want string
+	}{
+		{"actual 8K", ImageBillingSize4K, landscape8K, ImageBillingSize8K},
+		{"actual panoramic 4K", ImageBillingSize8K, panorama4K, ImageBillingSize4K},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newGeminiImageTestContext(t)
+			beginGeminiImageOutputObservation(c).readSizes = true
+			payload := geminiImageResponse(`{"inlineData":{"mimeType":"image/webp","data":"` + tc.header + `"}}`)
+			observeGeminiImageOutputs(c, []byte(payload))
+			result := &ForwardResult{
+				ImageCount:       observedGeminiImageOutputs(c),
+				ImageInputSize:   tc.requestTier,
+				ImageOutputSizes: observedGemini8KOutputSizes(c, tc.requestTier),
+			}
+			require.Len(t, result.ImageOutputSizes, 1)
+			ApplyForwardImageBillingResolution(result)
+			require.Equal(t, tc.want, result.ImageSize)
+		})
+	}
+}
+
 func TestObserveGeminiImageOutputs_KeepsLargestChunk(t *testing.T) {
 	c := newGeminiImageTestContext(t)
 	beginGeminiImageOutputObservation(c)
@@ -244,6 +271,20 @@ func TestHandleNativeNonStreamingResponse_FeedsImageCounter(t *testing.T) {
 
 	require.Equal(t, 1, observedGeminiImageOutputs(c))
 	require.Equal(t, 1, resolveGeminiImageCount(c, "nana-banana-2", "nana-banana-2"))
+}
+
+func TestHandleNonStreamingResponse_NanoBanana3AllowsLargerImage(t *testing.T) {
+	c := newGeminiImageTestContext(t)
+	observation := beginGeminiImageOutputObservation(c)
+	observation.observe8KSizes(geminiNanoBanana3Model, geminiNanoBanana3Model, "")
+	image := `{"inlineData":{"mimeType":"image/png","data":"` + geminiTestPNG + `"}}`
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(io.MultiReader(strings.NewReader(strings.Repeat(" ", 8<<20)), strings.NewReader(geminiImageResponse(image)))),
+	}
+	_, err := (&GeminiMessagesCompatService{}).handleNonStreamingResponse(c, resp, geminiNanoBanana3Model, false)
+	require.NoError(t, err)
+	require.Equal(t, 1, observedGeminiImageOutputs(c))
 }
 
 // fileData from a custom native model must reach per-image billing without

@@ -115,6 +115,7 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetNillableImagePrice1k(groupIn.ImagePrice1K).
 		SetNillableImagePrice2k(groupIn.ImagePrice2K).
 		SetNillableImagePrice4k(groupIn.ImagePrice4K).
+		SetNillableImagePrice8k(groupIn.ImagePrice8K).
 		SetBatchImageDiscountMultiplier(groupIn.BatchImageDiscountMultiplier).
 		SetBatchImageHoldMultiplier(groupIn.BatchImageHoldMultiplier).
 		SetVideoRateIndependent(groupIn.VideoRateIndependent).
@@ -122,6 +123,9 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetNillableVideoPrice480p(groupIn.VideoPrice480P).
 		SetNillableVideoPrice720p(groupIn.VideoPrice720P).
 		SetNillableVideoPrice1080p(groupIn.VideoPrice1080P).
+		SetNillableVideoPrice1440p(groupIn.VideoPrice1440P).
+		SetNillableVideoPrice960p(groupIn.VideoPrice960P).
+		SetNillableVideoPrice768p(groupIn.VideoPrice768P).
 		SetVideoModelPrices(service.NormalizeVideoModelPrices(groupIn.VideoModelPrices)).
 		SetNillableWebSearchPricePerCall(groupIn.WebSearchPricePerCall).
 		SetNillableSearchPricePer1k(groupIn.SearchPricePer1k).
@@ -309,6 +313,7 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetNillableImagePrice1k(groupIn.ImagePrice1K).
 		SetNillableImagePrice2k(groupIn.ImagePrice2K).
 		SetNillableImagePrice4k(groupIn.ImagePrice4K).
+		SetNillableImagePrice8k(groupIn.ImagePrice8K).
 		SetBatchImageDiscountMultiplier(groupIn.BatchImageDiscountMultiplier).
 		SetBatchImageHoldMultiplier(groupIn.BatchImageHoldMultiplier).
 		SetVideoRateIndependent(groupIn.VideoRateIndependent).
@@ -316,6 +321,9 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetNillableVideoPrice480p(groupIn.VideoPrice480P).
 		SetNillableVideoPrice720p(groupIn.VideoPrice720P).
 		SetNillableVideoPrice1080p(groupIn.VideoPrice1080P).
+		SetNillableVideoPrice1440p(groupIn.VideoPrice1440P).
+		SetNillableVideoPrice960p(groupIn.VideoPrice960P).
+		SetNillableVideoPrice768p(groupIn.VideoPrice768P).
 		SetVideoModelPrices(service.NormalizeVideoModelPrices(groupIn.VideoModelPrices)).
 		SetLongContextPricingEnabled(groupIn.LongContextPricingEnabled).
 		SetModelPricing(modelPricing).
@@ -377,6 +385,11 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 	} else {
 		builder = builder.ClearImagePrice4k()
 	}
+	if groupIn.ImagePrice8K != nil {
+		builder = builder.SetImagePrice8k(*groupIn.ImagePrice8K)
+	} else {
+		builder = builder.ClearImagePrice8k()
+	}
 	if groupIn.VideoPrice480P != nil {
 		builder = builder.SetVideoPrice480p(*groupIn.VideoPrice480P)
 	} else {
@@ -391,6 +404,21 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		builder = builder.SetVideoPrice1080p(*groupIn.VideoPrice1080P)
 	} else {
 		builder = builder.ClearVideoPrice1080p()
+	}
+	if groupIn.VideoPrice1440P != nil {
+		builder = builder.SetVideoPrice1440p(*groupIn.VideoPrice1440P)
+	} else {
+		builder = builder.ClearVideoPrice1440p()
+	}
+	if groupIn.VideoPrice960P != nil {
+		builder = builder.SetVideoPrice960p(*groupIn.VideoPrice960P)
+	} else {
+		builder = builder.ClearVideoPrice960p()
+	}
+	if groupIn.VideoPrice768P != nil {
+		builder = builder.SetVideoPrice768p(*groupIn.VideoPrice768P)
+	} else {
+		builder = builder.ClearVideoPrice768p()
 	}
 	if groupIn.WebSearchPricePerCall != nil {
 		builder = builder.SetWebSearchPricePerCall(*groupIn.WebSearchPricePerCall)

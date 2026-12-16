@@ -106,6 +106,8 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 	if geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
 	}
+	imageObservation := beginGeminiImageOutputObservation(c)
+	imageObservation.observe8KSizes(originalModel, mappedModel, imageInputSize)
 	forwardedModel := mappedModel
 
 	// 获取 access_token
@@ -449,6 +451,9 @@ handleSuccess:
 		// Gemini 图片生成 API 每次请求只生成一张图片（API 限制）
 		imageCount = 1
 	}
+	if observed := observedGeminiImageOutputs(c); observed > 0 {
+		imageCount = observed
+	}
 
 	return &ForwardResult{
 		RequestID:                     requestID,
@@ -467,6 +472,7 @@ handleSuccess:
 		ImageCount:                    imageCount,
 		ImageSize:                     imageSize,
 		ImageInputSize:                imageInputSize,
+		ImageOutputSizes:              observedGemini8KOutputSizes(c, imageSize),
 	}, nil
 }
 

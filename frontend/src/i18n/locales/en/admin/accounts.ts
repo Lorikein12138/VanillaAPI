@@ -733,7 +733,7 @@ export default {
           'Only applies to image edits (/v1/images/edits) of OpenAI API Key accounts; off by default. For upstreams that reject multipart files and base64 references: the gateway first uploads reference images and masks via the upstream /v1/images/upload-url, then forwards JSON with image URLs; public image URLs are kept as-is. Do not enable it if the upstream lacks this endpoint.',
         imageSizeTiers: 'Image size tiers',
         imageSizeTiersDesc:
-          'Limits the image size tiers this account serves, using the billing tiers: longest edge ≤1024 is 1K, ≤2048 is 2K, larger is 4K (2560x1440 is 4K). Requests with an explicit size are only scheduled to accounts allowing that tier; requests without a size or with auto prefer accounts without a tier limit, then accounts allowing 4K, 2K and 1K in that order. Selecting all tiers means no limit. Applies to the Images API and the Responses image generation tool.',
+          'Limits the image size tiers this account serves. A longest edge of ≤1024 routes as 1K, ≤2048 as 2K, and larger sizes as 4K. Requests with an explicit size only go to accounts allowing that tier. Missing or auto sizes prefer unrestricted accounts, then accounts allowing 4K, 2K and 1K in that order. Selecting all tiers means no limit. Applies to the Images API and the Responses image generation tool.',
         imageSizeTiersAtLeastOne: 'Keep at least one tier',
         endpointCapabilities: 'Endpoint capabilities',
         endpointCapabilitiesDesc:

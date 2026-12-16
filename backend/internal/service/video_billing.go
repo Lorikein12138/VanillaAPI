@@ -53,7 +53,7 @@ func CanonicalGrokImagineVideoPriceFamily(model string) string {
 }
 
 // NormalizeVideoModelPrices cleans and canonicalizes a per-model resolution map.
-// Keys become price families; tiers use 480p/720p/1080p. Negative prices dropped.
+// Keys become price families, and each tier uses its canonical resolution. Negative prices are dropped.
 //
 // Model keys are walked in sorted order rather than in Go map order: several
 // aliases can canonicalize onto the same family, and an unordered walk would

@@ -52,7 +52,7 @@ func TestBaselineV0223MigrationsUpgrade(t *testing.T) {
 	require.NoError(t, ApplyMigrations(ctx, db))
 	after, err := baselineV0216ReadMigrationRecords(ctx, db)
 	require.NoError(t, err)
-	require.Len(t, after, baselineV0228MigrationCount)
+	require.Len(t, after, currentMigrationCount)
 	for name, entry := range before {
 		require.Equal(t, entry, after[name], "%s checksum/applied_at", name)
 	}

@@ -8,6 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCalculateImageCost_NanoBanana38K(t *testing.T) {
+	svc := &BillingService{}
+	cost := svc.CalculateImageCost("gemini-nano-banana-3", "8K", 2, nil, 1.0)
+	require.InDelta(t, 0.6804, cost.TotalCost, 1e-9)
+}
+
 // TestCalculateImageCost_DefaultPricing 测试无分组配置时使用默认价格
 func TestCalculateImageCost_DefaultPricing(t *testing.T) {
 	svc := &BillingService{} // pricingService 为 nil，使用硬编码默认值

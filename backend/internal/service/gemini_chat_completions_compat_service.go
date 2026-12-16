@@ -318,7 +318,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsOpenAI(
 	}
 
 	imageCount := 0
-	imageInputSize := s.extractImageInputSize(claudeBody)
+	imageInputSize := geminiRequestedImageSize(claudeBody)
 	imageSize := normalizeOpenAIImageSizeTier(imageInputSize)
 	if isImageGenerationModel(originalModel) {
 		imageCount = 1

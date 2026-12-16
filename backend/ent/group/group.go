@@ -72,6 +72,8 @@ const (
 	FieldImagePrice2k = "image_price_2k"
 	// FieldImagePrice4k holds the string denoting the image_price_4k field in the database.
 	FieldImagePrice4k = "image_price_4k"
+	// FieldImagePrice8k holds the string denoting the image_price_8k field in the database.
+	FieldImagePrice8k = "image_price_8k"
 	// FieldBatchImageDiscountMultiplier holds the string denoting the batch_image_discount_multiplier field in the database.
 	FieldBatchImageDiscountMultiplier = "batch_image_discount_multiplier"
 	// FieldBatchImageHoldMultiplier holds the string denoting the batch_image_hold_multiplier field in the database.
@@ -86,6 +88,12 @@ const (
 	FieldVideoPrice720p = "video_price_720p"
 	// FieldVideoPrice1080p holds the string denoting the video_price_1080p field in the database.
 	FieldVideoPrice1080p = "video_price_1080p"
+	// FieldVideoPrice1440p holds the string denoting the video_price_1440p field in the database.
+	FieldVideoPrice1440p = "video_price_1440p"
+	// FieldVideoPrice960p holds the string denoting the video_price_960p field in the database.
+	FieldVideoPrice960p = "video_price_960p"
+	// FieldVideoPrice768p holds the string denoting the video_price_768p field in the database.
+	FieldVideoPrice768p = "video_price_768p"
 	// FieldVideoModelPrices holds the string denoting the video_model_prices field in the database.
 	FieldVideoModelPrices = "video_model_prices"
 	// FieldWebSearchPricePerCall holds the string denoting the web_search_price_per_call field in the database.
@@ -259,6 +267,7 @@ var Columns = []string{
 	FieldImagePrice1k,
 	FieldImagePrice2k,
 	FieldImagePrice4k,
+	FieldImagePrice8k,
 	FieldBatchImageDiscountMultiplier,
 	FieldBatchImageHoldMultiplier,
 	FieldVideoRateIndependent,
@@ -266,6 +275,9 @@ var Columns = []string{
 	FieldVideoPrice480p,
 	FieldVideoPrice720p,
 	FieldVideoPrice1080p,
+	FieldVideoPrice1440p,
+	FieldVideoPrice960p,
+	FieldVideoPrice768p,
 	FieldVideoModelPrices,
 	FieldWebSearchPricePerCall,
 	FieldSearchPricePer1k,
@@ -601,6 +613,11 @@ func ByImagePrice4k(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldImagePrice4k, opts...).ToFunc()
 }
 
+// ByImagePrice8k orders the results by the image_price_8k field.
+func ByImagePrice8k(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldImagePrice8k, opts...).ToFunc()
+}
+
 // ByBatchImageDiscountMultiplier orders the results by the batch_image_discount_multiplier field.
 func ByBatchImageDiscountMultiplier(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBatchImageDiscountMultiplier, opts...).ToFunc()
@@ -634,6 +651,21 @@ func ByVideoPrice720p(opts ...sql.OrderTermOption) OrderOption {
 // ByVideoPrice1080p orders the results by the video_price_1080p field.
 func ByVideoPrice1080p(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldVideoPrice1080p, opts...).ToFunc()
+}
+
+// ByVideoPrice1440p orders the results by the video_price_1440p field.
+func ByVideoPrice1440p(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoPrice1440p, opts...).ToFunc()
+}
+
+// ByVideoPrice960p orders the results by the video_price_960p field.
+func ByVideoPrice960p(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoPrice960p, opts...).ToFunc()
+}
+
+// ByVideoPrice768p orders the results by the video_price_768p field.
+func ByVideoPrice768p(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoPrice768p, opts...).ToFunc()
 }
 
 // ByWebSearchPricePerCall orders the results by the web_search_price_per_call field.

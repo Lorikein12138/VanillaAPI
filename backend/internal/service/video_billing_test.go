@@ -6,6 +6,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestExtendedVideoBillingTiers(t *testing.T) {
+	const model = "grok-imagine-video-2"
+	prices := NormalizeVideoModelPrices(map[string]map[string]float64{
+		model: {"768": 0.12, "960P": 0.18, "1440p": 0.40},
+	})
+	require.Equal(t, map[string]float64{"768p": 0.12, "960p": 0.18, "1440p": 0.40}, prices[model])
+	svc := &BillingService{}
+	for tier, price := range prices[model] {
+		cost := svc.CalculateVideoCost(model, tier, 1, 5, &VideoPriceConfig{ModelPrices: prices}, 1.0)
+		require.InDelta(t, price*5, cost.TotalCost, 1e-9)
+	}
+}
+
 func TestCanonicalGrokImagineVideoPriceFamily(t *testing.T) {
 	t.Parallel()
 	require.Equal(t, VideoPriceFamilyGrokImagineVideo, CanonicalGrokImagineVideoPriceFamily("grok-imagine-video"))

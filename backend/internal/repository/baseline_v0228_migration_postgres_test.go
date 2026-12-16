@@ -23,6 +23,8 @@ import (
 const (
 	baselineV0228OllamaCloudMonitorMigration = "243_ollama_cloud_channel_monitor_provider.sql"
 	baselineV0228MigrationCount              = 316
+	extendedMediaResolutionMigration         = "256_group_extended_media_resolution_pricing.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 1
 )
 
 type baselineV0228MigrationRecord struct {
@@ -101,7 +103,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, err)
 				prior := make(fstest.MapFS)
 				for _, name := range names {
-					if name != baselineV0228OllamaCloudMonitorMigration {
+					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -125,7 +127,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 
 			require.NoError(t, ApplyMigrations(ctx, db))
 			after := readLedger()
-			require.Len(t, after, baselineV0228MigrationCount)
+			require.Len(t, after, currentMigrationCount)
 			for name, entry := range oldLedger {
 				require.Equal(t, entry, after[name], "Preserve checksum and applied_at for %s", name)
 			}
@@ -135,6 +137,18 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			entry := after[baselineV0228OllamaCloudMonitorMigration]
 			require.Equal(t, hex.EncodeToString(sum[:]), entry.Checksum)
 			require.False(t, entry.AppliedAt.IsZero())
+			mediaMigration, err := dbmigrations.FS.ReadFile(extendedMediaResolutionMigration)
+			require.NoError(t, err)
+			mediaSum := sha256.Sum256([]byte(strings.TrimSpace(string(mediaMigration))))
+			require.Equal(t, hex.EncodeToString(mediaSum[:]), after[extendedMediaResolutionMigration].Checksum)
+			var mediaColumns int
+			require.NoError(t, db.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'groups' AND is_nullable = 'YES'
+				  AND data_type = 'numeric' AND numeric_precision = 20 AND numeric_scale = 8
+				  AND column_name IN ('image_price_8k', 'video_price_768p', 'video_price_960p', 'video_price_1440p')
+			`).Scan(&mediaColumns))
+			require.Equal(t, 4, mediaColumns)
 
 			config := readConfig()
 			for _, platform := range []string{"typesafe", "command_code", "cline", "composite"} {

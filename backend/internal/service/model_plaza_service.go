@@ -327,14 +327,14 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 }
 
 // plazaImageDisplayPricing 为图片计费模型合成展示定价，使档位价与实收口径一致：
-// 每档（1K/2K/4K）单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价，无价的档不展示。
+// 各分辨率单价优先取分组图片价，其次为渠道同档位价和渠道默认按次价。
 // 分组未配任何图片价、或定价非图片模式时原样返回。返回克隆，不修改入参
 // （渠道定价指针指向缓存共享数据）。
 func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPricing {
 	if p == nil || g == nil || p.BillingMode != BillingModeImage {
 		return p
 	}
-	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil {
+	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil {
 		return p
 	}
 	channelTierPrice := func(label string) *float64 {
@@ -342,6 +342,10 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
 				return p.Intervals[i].PerRequestPrice
 			}
+		}
+		// Only advertise an 8K tier when it has a configured price.
+		if label == ImageBillingSize8K {
+			return nil
 		}
 		return p.PerRequestPrice
 	}
@@ -352,6 +356,7 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 		{"1K", g.ImagePrice1K},
 		{"2K", g.ImagePrice2K},
 		{"4K", g.ImagePrice4K},
+		{"8K", g.ImagePrice8K},
 	}
 	clone := *p
 	clone.Intervals = make([]PricingInterval, 0, len(tiers))

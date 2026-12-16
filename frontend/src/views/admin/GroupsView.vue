@@ -1022,40 +1022,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">1K ({{ getSiteCurrencySymbol() }})</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <label v-for="tier in imagePricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ({{ getSiteCurrencySymbol() }})</span>
               <input
-                v-model.number="createForm.image_price_1k"
+                v-model.number="createForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="any"
                 min="0"
                 class="input"
-                :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_1k')"
+                :placeholder="getImagePricePlaceholder(createForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">2K ({{ getSiteCurrencySymbol() }})</label>
-              <input
-                v-model.number="createForm.image_price_2k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_2k')"
-              />
-            </div>
-            <div>
-              <label class="input-label">4K ({{ getSiteCurrencySymbol() }})</label>
-              <input
-                v-model.number="createForm.image_price_4k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(createForm.platform, 'image_price_4k')"
-              />
-            </div>
+            </label>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             {{ t(imagePricingI18nKey(createForm.platform, "modeHint")) }}
@@ -1166,40 +1144,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">480p ({{ getSiteCurrencySymbol() }}/s)</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <label v-for="tier in videoPricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ({{ getSiteCurrencySymbol() }}/s)</span>
               <input
-                v-model.number="createForm.video_price_480p"
+                v-model.number="createForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="any"
                 min="0"
                 class="input"
-                :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_480p')"
+                :placeholder="getVideoPricePlaceholder(createForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">720p ({{ getSiteCurrencySymbol() }}/s)</label>
-              <input
-                v-model.number="createForm.video_price_720p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_720p')"
-              />
-            </div>
-            <div>
-              <label class="input-label">1080p ({{ getSiteCurrencySymbol() }}/s)</label>
-              <input
-                v-model.number="createForm.video_price_1080p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(createForm.platform, 'video_price_1080p')"
-              />
-            </div>
+            </label>
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
@@ -1215,9 +1171,9 @@
               <div
                 v-for="family in videoModelPriceFamilyRows(createForm.video_model_prices)"
                 :key="family.key"
-                class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,7rem))] sm:items-end"
+                class="grid gap-2 grid-cols-2 sm:grid-cols-3"
               >
-                <div class="min-w-0 pb-1 font-mono text-xs text-gray-700 dark:text-gray-300">
+                <div class="col-span-full min-w-0 pb-1 font-mono text-xs text-gray-700 dark:text-gray-300">
                   {{ family.label }}
                 </div>
                 <label
@@ -2656,40 +2612,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">1K ({{ getSiteCurrencySymbol() }})</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <label v-for="tier in imagePricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ({{ getSiteCurrencySymbol() }})</span>
               <input
-                v-model.number="editForm.image_price_1k"
+                v-model.number="editForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="any"
                 min="0"
                 class="input"
-                :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_1k')"
+                :placeholder="getImagePricePlaceholder(editForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">2K ({{ getSiteCurrencySymbol() }})</label>
-              <input
-                v-model.number="editForm.image_price_2k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_2k')"
-              />
-            </div>
-            <div>
-              <label class="input-label">4K ({{ getSiteCurrencySymbol() }})</label>
-              <input
-                v-model.number="editForm.image_price_4k"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getImagePricePlaceholder(editForm.platform, 'image_price_4k')"
-              />
-            </div>
+            </label>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             {{ t(imagePricingI18nKey(editForm.platform, "modeHint")) }}
@@ -2800,40 +2734,18 @@
               placeholder="1"
             />
           </div>
-          <div class="grid grid-cols-3 gap-3">
-            <div>
-              <label class="input-label">480p ({{ getSiteCurrencySymbol() }}/s)</label>
+          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <label v-for="tier in videoPricingTiers" :key="tier.key">
+              <span class="input-label">{{ tier.label }} ({{ getSiteCurrencySymbol() }}/s)</span>
               <input
-                v-model.number="editForm.video_price_480p"
+                v-model.number="editForm[tier.key]"
                 type="number"
-                step="0.001"
+                step="any"
                 min="0"
                 class="input"
-                :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_480p')"
+                :placeholder="getVideoPricePlaceholder(editForm.platform, tier.key)"
               />
-            </div>
-            <div>
-              <label class="input-label">720p ({{ getSiteCurrencySymbol() }}/s)</label>
-              <input
-                v-model.number="editForm.video_price_720p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_720p')"
-              />
-            </div>
-            <div>
-              <label class="input-label">1080p ({{ getSiteCurrencySymbol() }}/s)</label>
-              <input
-                v-model.number="editForm.video_price_1080p"
-                type="number"
-                step="0.001"
-                min="0"
-                class="input"
-                :placeholder="getVideoPricePlaceholder(editForm.platform, 'video_price_1080p')"
-              />
-            </div>
+            </label>
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
@@ -2849,9 +2761,9 @@
               <div
                 v-for="family in videoModelPriceFamilyRows(editForm.video_model_prices)"
                 :key="family.key"
-                class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,7rem))] sm:items-end"
+                class="grid gap-2 grid-cols-2 sm:grid-cols-3"
               >
-                <div class="min-w-0 pb-1 font-mono text-xs text-gray-700 dark:text-gray-300">
+                <div class="col-span-full min-w-0 pb-1 font-mono text-xs text-gray-700 dark:text-gray-300">
                   {{ family.label }}
                 </div>
                 <label
@@ -5107,12 +5019,16 @@ const createForm = reactive({
   image_price_1k: null as number | null,
   image_price_2k: null as number | null,
   image_price_4k: null as number | null,
+  image_price_8k: null as number | null,
   // 视频生成计费配置（仅 Grok 平台）
   video_rate_independent: false,
   video_rate_multiplier: 1,
   video_price_480p: null as number | null,
   video_price_720p: null as number | null,
+  video_price_768p: null as number | null,
+  video_price_960p: null as number | null,
   video_price_1080p: null as number | null,
+  video_price_1440p: null as number | null,
   video_model_prices: createVideoModelPricesForm(),
   // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
   web_search_price_per_call: null as number | null,
@@ -5486,12 +5402,16 @@ const editForm = reactive({
   image_price_1k: null as number | null,
   image_price_2k: null as number | null,
   image_price_4k: null as number | null,
+  image_price_8k: null as number | null,
   // 视频生成计费配置（仅 Grok 平台）
   video_rate_independent: false,
   video_rate_multiplier: 1,
   video_price_480p: null as number | null,
   video_price_720p: null as number | null,
+  video_price_768p: null as number | null,
+  video_price_960p: null as number | null,
   video_price_1080p: null as number | null,
+  video_price_1440p: null as number | null,
   video_model_prices: createVideoModelPricesForm(),
   // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
   web_search_price_per_call: null as number | null,
@@ -5552,6 +5472,7 @@ type ImagePricingFormState = {
   image_price_1k: number | string | null;
   image_price_2k: number | string | null;
   image_price_4k: number | string | null;
+  image_price_8k: number | string | null;
   peak_rate_enabled: boolean;
   peak_start: string;
   peak_end: string;
@@ -5565,19 +5486,26 @@ type VideoPricingFormState = {
   video_rate_multiplier: number;
   video_price_480p: number | string | null;
   video_price_720p: number | string | null;
+  video_price_768p: number | string | null;
+  video_price_960p: number | string | null;
   video_price_1080p: number | string | null;
+  video_price_1440p: number | string | null;
 };
 
 const imagePricingTiers = [
   { key: "image_price_1k", label: "1K" },
   { key: "image_price_2k", label: "2K" },
   { key: "image_price_4k", label: "4K" },
+  { key: "image_price_8k", label: "8K" },
 ] as const;
 
 const videoPricingTiers = [
   { key: "video_price_480p", label: "480p" },
   { key: "video_price_720p", label: "720p" },
+  { key: "video_price_768p", label: "768p" },
+  { key: "video_price_960p", label: "960p" },
   { key: "video_price_1080p", label: "1080p" },
+  { key: "video_price_1440p", label: "1440p" },
 ] as const;
 
 const normalizePreviewNumber = (value: number | string | null | undefined, fallback = 0) => {
@@ -5990,11 +5918,15 @@ const closeCreateModal = () => {
   createForm.image_price_1k = null;
   createForm.image_price_2k = null;
   createForm.image_price_4k = null;
+  createForm.image_price_8k = null;
   createForm.video_rate_independent = false;
   createForm.video_rate_multiplier = 1;
   createForm.video_price_480p = null;
   createForm.video_price_720p = null;
+  createForm.video_price_768p = null;
+  createForm.video_price_960p = null;
   createForm.video_price_1080p = null;
+  createForm.video_price_1440p = null;
   createForm.video_model_prices = createVideoModelPricesForm();
   createForm.long_context_pricing_enabled = true;
   createForm.force_openai_fast = false;
@@ -6199,9 +6131,13 @@ const handleCreateGroup = async () => {
     requestData.image_price_1k = emptyToNull(requestData.image_price_1k);
     requestData.image_price_2k = emptyToNull(requestData.image_price_2k);
     requestData.image_price_4k = emptyToNull(requestData.image_price_4k);
+    requestData.image_price_8k = emptyToNull(requestData.image_price_8k);
     requestData.video_price_480p = emptyToNull(requestData.video_price_480p);
     requestData.video_price_720p = emptyToNull(requestData.video_price_720p);
+    requestData.video_price_768p = emptyToNull(requestData.video_price_768p);
+    requestData.video_price_960p = emptyToNull(requestData.video_price_960p);
     requestData.video_price_1080p = emptyToNull(requestData.video_price_1080p);
+    requestData.video_price_1440p = emptyToNull(requestData.video_price_1440p);
     requestData.search_price_per_1k = emptyToNull(
       requestData.search_price_per_1k,
     );
@@ -6286,11 +6222,15 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.image_price_1k = group.image_price_1k;
   editForm.image_price_2k = group.image_price_2k;
   editForm.image_price_4k = group.image_price_4k;
+  editForm.image_price_8k = group.image_price_8k ?? null;
   editForm.video_rate_independent = group.video_rate_independent ?? false;
   editForm.video_rate_multiplier = group.video_rate_multiplier ?? 1;
   editForm.video_price_480p = group.video_price_480p;
   editForm.video_price_720p = group.video_price_720p;
+  editForm.video_price_768p = group.video_price_768p ?? null;
+  editForm.video_price_960p = group.video_price_960p ?? null;
   editForm.video_price_1080p = group.video_price_1080p;
+  editForm.video_price_1440p = group.video_price_1440p ?? null;
   editForm.video_model_prices = createVideoModelPricesForm(
     group.video_model_prices,
   );
@@ -6409,7 +6349,10 @@ const closeEditModal = () => {
   editForm.video_rate_multiplier = 1;
   editForm.video_price_480p = null;
   editForm.video_price_720p = null;
+  editForm.video_price_768p = null;
+  editForm.video_price_960p = null;
   editForm.video_price_1080p = null;
+  editForm.video_price_1440p = null;
   editForm.video_model_prices = createVideoModelPricesForm();
   editForm.long_context_pricing_enabled = true;
   editForm.force_openai_fast = false;
@@ -6563,9 +6506,13 @@ const handleUpdateGroup = async () => {
     payload.image_price_1k = emptyPriceToClear(payload.image_price_1k);
     payload.image_price_2k = emptyPriceToClear(payload.image_price_2k);
     payload.image_price_4k = emptyPriceToClear(payload.image_price_4k);
+    payload.image_price_8k = emptyPriceToClear(payload.image_price_8k);
     payload.video_price_480p = emptyPriceToClear(payload.video_price_480p);
     payload.video_price_720p = emptyPriceToClear(payload.video_price_720p);
+    payload.video_price_768p = emptyPriceToClear(payload.video_price_768p);
+    payload.video_price_960p = emptyPriceToClear(payload.video_price_960p);
     payload.video_price_1080p = emptyPriceToClear(payload.video_price_1080p);
+    payload.video_price_1440p = emptyPriceToClear(payload.video_price_1440p);
     payload.search_price_per_1k = emptyPriceToClear(
       payload.search_price_per_1k,
     );

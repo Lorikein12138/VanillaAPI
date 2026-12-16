@@ -131,6 +131,7 @@ func TestCalculateCostUnified_ImageMode(t *testing.T) {
 			{groupID: 2, model: "gemini-image"}: {
 				BillingMode:     BillingModeImage,
 				PerRequestPrice: testPtrFloat64(0.10),
+				Intervals:       []PricingInterval{{TierLabel: ImageBillingSize8K, PerRequestPrice: testPtrFloat64(0)}},
 			},
 		},
 		channelByGroupID: map[int64]*Channel{
@@ -167,6 +168,11 @@ func TestCalculateCostUnified_ImageMode(t *testing.T) {
 	require.InDelta(t, 0.20, cost.TotalCost, 1e-10)
 	require.InDelta(t, 0.20, cost.ActualCost, 1e-10)
 	require.Equal(t, string(BillingModeImage), cost.BillingMode)
+
+	input.SizeTier = ImageBillingSize8K
+	cost, err = bs.CalculateCostUnified(input)
+	require.NoError(t, err)
+	require.Zero(t, cost.ActualCost)
 }
 
 func channelTimeResolvedForTest(base *ModelPricing, intervals []PricingInterval) *ResolvedPricing {

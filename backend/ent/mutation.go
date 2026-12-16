@@ -22279,6 +22279,8 @@ type GroupMutation struct {
 	addimage_price_2k                       *float64
 	image_price_4k                          *float64
 	addimage_price_4k                       *float64
+	image_price_8k                          *float64
+	addimage_price_8k                       *float64
 	batch_image_discount_multiplier         *float64
 	addbatch_image_discount_multiplier      *float64
 	batch_image_hold_multiplier             *float64
@@ -22292,6 +22294,12 @@ type GroupMutation struct {
 	addvideo_price_720p                     *float64
 	video_price_1080p                       *float64
 	addvideo_price_1080p                    *float64
+	video_price_1440p                       *float64
+	addvideo_price_1440p                    *float64
+	video_price_960p                        *float64
+	addvideo_price_960p                     *float64
+	video_price_768p                        *float64
+	addvideo_price_768p                     *float64
 	video_model_prices                      *map[string]map[string]float64
 	web_search_price_per_call               *float64
 	addweb_search_price_per_call            *float64
@@ -23794,6 +23802,76 @@ func (m *GroupMutation) ResetImagePrice4k() {
 	delete(m.clearedFields, group.FieldImagePrice4k)
 }
 
+// SetImagePrice8k sets the "image_price_8k" field.
+func (m *GroupMutation) SetImagePrice8k(f float64) {
+	m.image_price_8k = &f
+	m.addimage_price_8k = nil
+}
+
+// ImagePrice8k returns the value of the "image_price_8k" field in the mutation.
+func (m *GroupMutation) ImagePrice8k() (r float64, exists bool) {
+	v := m.image_price_8k
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldImagePrice8k returns the old "image_price_8k" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldImagePrice8k(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldImagePrice8k is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldImagePrice8k requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldImagePrice8k: %w", err)
+	}
+	return oldValue.ImagePrice8k, nil
+}
+
+// AddImagePrice8k adds f to the "image_price_8k" field.
+func (m *GroupMutation) AddImagePrice8k(f float64) {
+	if m.addimage_price_8k != nil {
+		*m.addimage_price_8k += f
+	} else {
+		m.addimage_price_8k = &f
+	}
+}
+
+// AddedImagePrice8k returns the value that was added to the "image_price_8k" field in this mutation.
+func (m *GroupMutation) AddedImagePrice8k() (r float64, exists bool) {
+	v := m.addimage_price_8k
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearImagePrice8k clears the value of the "image_price_8k" field.
+func (m *GroupMutation) ClearImagePrice8k() {
+	m.image_price_8k = nil
+	m.addimage_price_8k = nil
+	m.clearedFields[group.FieldImagePrice8k] = struct{}{}
+}
+
+// ImagePrice8kCleared returns if the "image_price_8k" field was cleared in this mutation.
+func (m *GroupMutation) ImagePrice8kCleared() bool {
+	_, ok := m.clearedFields[group.FieldImagePrice8k]
+	return ok
+}
+
+// ResetImagePrice8k resets all changes to the "image_price_8k" field.
+func (m *GroupMutation) ResetImagePrice8k() {
+	m.image_price_8k = nil
+	m.addimage_price_8k = nil
+	delete(m.clearedFields, group.FieldImagePrice8k)
+}
+
 // SetBatchImageDiscountMultiplier sets the "batch_image_discount_multiplier" field.
 func (m *GroupMutation) SetBatchImageDiscountMultiplier(f float64) {
 	m.batch_image_discount_multiplier = &f
@@ -24206,6 +24284,216 @@ func (m *GroupMutation) ResetVideoPrice1080p() {
 	m.video_price_1080p = nil
 	m.addvideo_price_1080p = nil
 	delete(m.clearedFields, group.FieldVideoPrice1080p)
+}
+
+// SetVideoPrice1440p sets the "video_price_1440p" field.
+func (m *GroupMutation) SetVideoPrice1440p(f float64) {
+	m.video_price_1440p = &f
+	m.addvideo_price_1440p = nil
+}
+
+// VideoPrice1440p returns the value of the "video_price_1440p" field in the mutation.
+func (m *GroupMutation) VideoPrice1440p() (r float64, exists bool) {
+	v := m.video_price_1440p
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoPrice1440p returns the old "video_price_1440p" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldVideoPrice1440p(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoPrice1440p is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoPrice1440p requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoPrice1440p: %w", err)
+	}
+	return oldValue.VideoPrice1440p, nil
+}
+
+// AddVideoPrice1440p adds f to the "video_price_1440p" field.
+func (m *GroupMutation) AddVideoPrice1440p(f float64) {
+	if m.addvideo_price_1440p != nil {
+		*m.addvideo_price_1440p += f
+	} else {
+		m.addvideo_price_1440p = &f
+	}
+}
+
+// AddedVideoPrice1440p returns the value that was added to the "video_price_1440p" field in this mutation.
+func (m *GroupMutation) AddedVideoPrice1440p() (r float64, exists bool) {
+	v := m.addvideo_price_1440p
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearVideoPrice1440p clears the value of the "video_price_1440p" field.
+func (m *GroupMutation) ClearVideoPrice1440p() {
+	m.video_price_1440p = nil
+	m.addvideo_price_1440p = nil
+	m.clearedFields[group.FieldVideoPrice1440p] = struct{}{}
+}
+
+// VideoPrice1440pCleared returns if the "video_price_1440p" field was cleared in this mutation.
+func (m *GroupMutation) VideoPrice1440pCleared() bool {
+	_, ok := m.clearedFields[group.FieldVideoPrice1440p]
+	return ok
+}
+
+// ResetVideoPrice1440p resets all changes to the "video_price_1440p" field.
+func (m *GroupMutation) ResetVideoPrice1440p() {
+	m.video_price_1440p = nil
+	m.addvideo_price_1440p = nil
+	delete(m.clearedFields, group.FieldVideoPrice1440p)
+}
+
+// SetVideoPrice960p sets the "video_price_960p" field.
+func (m *GroupMutation) SetVideoPrice960p(f float64) {
+	m.video_price_960p = &f
+	m.addvideo_price_960p = nil
+}
+
+// VideoPrice960p returns the value of the "video_price_960p" field in the mutation.
+func (m *GroupMutation) VideoPrice960p() (r float64, exists bool) {
+	v := m.video_price_960p
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoPrice960p returns the old "video_price_960p" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldVideoPrice960p(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoPrice960p is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoPrice960p requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoPrice960p: %w", err)
+	}
+	return oldValue.VideoPrice960p, nil
+}
+
+// AddVideoPrice960p adds f to the "video_price_960p" field.
+func (m *GroupMutation) AddVideoPrice960p(f float64) {
+	if m.addvideo_price_960p != nil {
+		*m.addvideo_price_960p += f
+	} else {
+		m.addvideo_price_960p = &f
+	}
+}
+
+// AddedVideoPrice960p returns the value that was added to the "video_price_960p" field in this mutation.
+func (m *GroupMutation) AddedVideoPrice960p() (r float64, exists bool) {
+	v := m.addvideo_price_960p
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearVideoPrice960p clears the value of the "video_price_960p" field.
+func (m *GroupMutation) ClearVideoPrice960p() {
+	m.video_price_960p = nil
+	m.addvideo_price_960p = nil
+	m.clearedFields[group.FieldVideoPrice960p] = struct{}{}
+}
+
+// VideoPrice960pCleared returns if the "video_price_960p" field was cleared in this mutation.
+func (m *GroupMutation) VideoPrice960pCleared() bool {
+	_, ok := m.clearedFields[group.FieldVideoPrice960p]
+	return ok
+}
+
+// ResetVideoPrice960p resets all changes to the "video_price_960p" field.
+func (m *GroupMutation) ResetVideoPrice960p() {
+	m.video_price_960p = nil
+	m.addvideo_price_960p = nil
+	delete(m.clearedFields, group.FieldVideoPrice960p)
+}
+
+// SetVideoPrice768p sets the "video_price_768p" field.
+func (m *GroupMutation) SetVideoPrice768p(f float64) {
+	m.video_price_768p = &f
+	m.addvideo_price_768p = nil
+}
+
+// VideoPrice768p returns the value of the "video_price_768p" field in the mutation.
+func (m *GroupMutation) VideoPrice768p() (r float64, exists bool) {
+	v := m.video_price_768p
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoPrice768p returns the old "video_price_768p" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldVideoPrice768p(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoPrice768p is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoPrice768p requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoPrice768p: %w", err)
+	}
+	return oldValue.VideoPrice768p, nil
+}
+
+// AddVideoPrice768p adds f to the "video_price_768p" field.
+func (m *GroupMutation) AddVideoPrice768p(f float64) {
+	if m.addvideo_price_768p != nil {
+		*m.addvideo_price_768p += f
+	} else {
+		m.addvideo_price_768p = &f
+	}
+}
+
+// AddedVideoPrice768p returns the value that was added to the "video_price_768p" field in this mutation.
+func (m *GroupMutation) AddedVideoPrice768p() (r float64, exists bool) {
+	v := m.addvideo_price_768p
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearVideoPrice768p clears the value of the "video_price_768p" field.
+func (m *GroupMutation) ClearVideoPrice768p() {
+	m.video_price_768p = nil
+	m.addvideo_price_768p = nil
+	m.clearedFields[group.FieldVideoPrice768p] = struct{}{}
+}
+
+// VideoPrice768pCleared returns if the "video_price_768p" field was cleared in this mutation.
+func (m *GroupMutation) VideoPrice768pCleared() bool {
+	_, ok := m.clearedFields[group.FieldVideoPrice768p]
+	return ok
+}
+
+// ResetVideoPrice768p resets all changes to the "video_price_768p" field.
+func (m *GroupMutation) ResetVideoPrice768p() {
+	m.video_price_768p = nil
+	m.addvideo_price_768p = nil
+	delete(m.clearedFields, group.FieldVideoPrice768p)
 }
 
 // SetVideoModelPrices sets the "video_model_prices" field.
@@ -26229,7 +26517,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 70)
+	fields := make([]string, 0, 74)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26314,6 +26602,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.image_price_4k != nil {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.image_price_8k != nil {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.batch_image_discount_multiplier != nil {
 		fields = append(fields, group.FieldBatchImageDiscountMultiplier)
 	}
@@ -26334,6 +26625,15 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.video_price_1080p != nil {
 		fields = append(fields, group.FieldVideoPrice1080p)
+	}
+	if m.video_price_1440p != nil {
+		fields = append(fields, group.FieldVideoPrice1440p)
+	}
+	if m.video_price_960p != nil {
+		fields = append(fields, group.FieldVideoPrice960p)
+	}
+	if m.video_price_768p != nil {
+		fields = append(fields, group.FieldVideoPrice768p)
 	}
 	if m.video_model_prices != nil {
 		fields = append(fields, group.FieldVideoModelPrices)
@@ -26504,6 +26804,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ImagePrice2k()
 	case group.FieldImagePrice4k:
 		return m.ImagePrice4k()
+	case group.FieldImagePrice8k:
+		return m.ImagePrice8k()
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.BatchImageDiscountMultiplier()
 	case group.FieldBatchImageHoldMultiplier:
@@ -26518,6 +26820,12 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.VideoPrice720p()
 	case group.FieldVideoPrice1080p:
 		return m.VideoPrice1080p()
+	case group.FieldVideoPrice1440p:
+		return m.VideoPrice1440p()
+	case group.FieldVideoPrice960p:
+		return m.VideoPrice960p()
+	case group.FieldVideoPrice768p:
+		return m.VideoPrice768p()
 	case group.FieldVideoModelPrices:
 		return m.VideoModelPrices()
 	case group.FieldWebSearchPricePerCall:
@@ -26653,6 +26961,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldImagePrice2k(ctx)
 	case group.FieldImagePrice4k:
 		return m.OldImagePrice4k(ctx)
+	case group.FieldImagePrice8k:
+		return m.OldImagePrice8k(ctx)
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.OldBatchImageDiscountMultiplier(ctx)
 	case group.FieldBatchImageHoldMultiplier:
@@ -26667,6 +26977,12 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldVideoPrice720p(ctx)
 	case group.FieldVideoPrice1080p:
 		return m.OldVideoPrice1080p(ctx)
+	case group.FieldVideoPrice1440p:
+		return m.OldVideoPrice1440p(ctx)
+	case group.FieldVideoPrice960p:
+		return m.OldVideoPrice960p(ctx)
+	case group.FieldVideoPrice768p:
+		return m.OldVideoPrice768p(ctx)
 	case group.FieldVideoModelPrices:
 		return m.OldVideoModelPrices(ctx)
 	case group.FieldWebSearchPricePerCall:
@@ -26942,6 +27258,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetImagePrice4k(v)
 		return nil
+	case group.FieldImagePrice8k:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetImagePrice8k(v)
+		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		v, ok := value.(float64)
 		if !ok {
@@ -26990,6 +27313,27 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetVideoPrice1080p(v)
+		return nil
+	case group.FieldVideoPrice1440p:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoPrice1440p(v)
+		return nil
+	case group.FieldVideoPrice960p:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoPrice960p(v)
+		return nil
+	case group.FieldVideoPrice768p:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoPrice768p(v)
 		return nil
 	case group.FieldVideoModelPrices:
 		v, ok := value.(map[string]map[string]float64)
@@ -27274,6 +27618,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addimage_price_4k != nil {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.addimage_price_8k != nil {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.addbatch_image_discount_multiplier != nil {
 		fields = append(fields, group.FieldBatchImageDiscountMultiplier)
 	}
@@ -27291,6 +27638,15 @@ func (m *GroupMutation) AddedFields() []string {
 	}
 	if m.addvideo_price_1080p != nil {
 		fields = append(fields, group.FieldVideoPrice1080p)
+	}
+	if m.addvideo_price_1440p != nil {
+		fields = append(fields, group.FieldVideoPrice1440p)
+	}
+	if m.addvideo_price_960p != nil {
+		fields = append(fields, group.FieldVideoPrice960p)
+	}
+	if m.addvideo_price_768p != nil {
+		fields = append(fields, group.FieldVideoPrice768p)
 	}
 	if m.addweb_search_price_per_call != nil {
 		fields = append(fields, group.FieldWebSearchPricePerCall)
@@ -27353,6 +27709,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedImagePrice2k()
 	case group.FieldImagePrice4k:
 		return m.AddedImagePrice4k()
+	case group.FieldImagePrice8k:
+		return m.AddedImagePrice8k()
 	case group.FieldBatchImageDiscountMultiplier:
 		return m.AddedBatchImageDiscountMultiplier()
 	case group.FieldBatchImageHoldMultiplier:
@@ -27365,6 +27723,12 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedVideoPrice720p()
 	case group.FieldVideoPrice1080p:
 		return m.AddedVideoPrice1080p()
+	case group.FieldVideoPrice1440p:
+		return m.AddedVideoPrice1440p()
+	case group.FieldVideoPrice960p:
+		return m.AddedVideoPrice960p()
+	case group.FieldVideoPrice768p:
+		return m.AddedVideoPrice768p()
 	case group.FieldWebSearchPricePerCall:
 		return m.AddedWebSearchPricePerCall()
 	case group.FieldSearchPricePer1k:
@@ -27466,6 +27830,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddImagePrice4k(v)
 		return nil
+	case group.FieldImagePrice8k:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddImagePrice8k(v)
+		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		v, ok := value.(float64)
 		if !ok {
@@ -27507,6 +27878,27 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddVideoPrice1080p(v)
+		return nil
+	case group.FieldVideoPrice1440p:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVideoPrice1440p(v)
+		return nil
+	case group.FieldVideoPrice960p:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVideoPrice960p(v)
+		return nil
+	case group.FieldVideoPrice768p:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVideoPrice768p(v)
 		return nil
 	case group.FieldWebSearchPricePerCall:
 		v, ok := value.(float64)
@@ -27620,6 +28012,9 @@ func (m *GroupMutation) ClearedFields() []string {
 	if m.FieldCleared(group.FieldImagePrice4k) {
 		fields = append(fields, group.FieldImagePrice4k)
 	}
+	if m.FieldCleared(group.FieldImagePrice8k) {
+		fields = append(fields, group.FieldImagePrice8k)
+	}
 	if m.FieldCleared(group.FieldVideoPrice480p) {
 		fields = append(fields, group.FieldVideoPrice480p)
 	}
@@ -27628,6 +28023,15 @@ func (m *GroupMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(group.FieldVideoPrice1080p) {
 		fields = append(fields, group.FieldVideoPrice1080p)
+	}
+	if m.FieldCleared(group.FieldVideoPrice1440p) {
+		fields = append(fields, group.FieldVideoPrice1440p)
+	}
+	if m.FieldCleared(group.FieldVideoPrice960p) {
+		fields = append(fields, group.FieldVideoPrice960p)
+	}
+	if m.FieldCleared(group.FieldVideoPrice768p) {
+		fields = append(fields, group.FieldVideoPrice768p)
 	}
 	if m.FieldCleared(group.FieldVideoModelPrices) {
 		fields = append(fields, group.FieldVideoModelPrices)
@@ -27700,6 +28104,9 @@ func (m *GroupMutation) ClearField(name string) error {
 	case group.FieldImagePrice4k:
 		m.ClearImagePrice4k()
 		return nil
+	case group.FieldImagePrice8k:
+		m.ClearImagePrice8k()
+		return nil
 	case group.FieldVideoPrice480p:
 		m.ClearVideoPrice480p()
 		return nil
@@ -27708,6 +28115,15 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldVideoPrice1080p:
 		m.ClearVideoPrice1080p()
+		return nil
+	case group.FieldVideoPrice1440p:
+		m.ClearVideoPrice1440p()
+		return nil
+	case group.FieldVideoPrice960p:
+		m.ClearVideoPrice960p()
+		return nil
+	case group.FieldVideoPrice768p:
+		m.ClearVideoPrice768p()
 		return nil
 	case group.FieldVideoModelPrices:
 		m.ClearVideoModelPrices()
@@ -27831,6 +28247,9 @@ func (m *GroupMutation) ResetField(name string) error {
 	case group.FieldImagePrice4k:
 		m.ResetImagePrice4k()
 		return nil
+	case group.FieldImagePrice8k:
+		m.ResetImagePrice8k()
+		return nil
 	case group.FieldBatchImageDiscountMultiplier:
 		m.ResetBatchImageDiscountMultiplier()
 		return nil
@@ -27851,6 +28270,15 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldVideoPrice1080p:
 		m.ResetVideoPrice1080p()
+		return nil
+	case group.FieldVideoPrice1440p:
+		m.ResetVideoPrice1440p()
+		return nil
+	case group.FieldVideoPrice960p:
+		m.ResetVideoPrice960p()
+		return nil
+	case group.FieldVideoPrice768p:
+		m.ResetVideoPrice768p()
 		return nil
 	case group.FieldVideoModelPrices:
 		m.ResetVideoModelPrices()

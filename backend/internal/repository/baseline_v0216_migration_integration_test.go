@@ -43,6 +43,7 @@ var baselineV0216CurrentMigrationNames = []string{
 	advisorRequestIDMigration,
 	baselineV0222UltrafastMigration,
 	baselineV0222NonblockingRollupMigration,
+	extendedMediaResolutionMigration,
 }
 
 type baselineV0216MigrationRecord struct {
@@ -83,7 +84,7 @@ func baselineV0216RequireCurrentMigrationHistory(t *testing.T, ctx context.Conte
 	t.Helper()
 	current, err := baselineV0216ReadMigrationRecords(ctx, db)
 	require.NoError(t, err)
-	require.Len(t, current, baselineV0228MigrationCount)
+	require.Len(t, current, currentMigrationCount)
 	for name, before := range historical {
 		require.Equal(t, before, current[name], "historical checksum/applied_at must remain unchanged for %s", name)
 	}
