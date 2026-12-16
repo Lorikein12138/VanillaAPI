@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"image/png"
 	"io"
 	"net/http"
@@ -23,47 +22,76 @@ import (
 const detectionQualityReviewSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
 <g transform="translate(25 0)"><path fill="#e32119" d="M0 0 H40 V50 H0 Z"/></g></svg>`
 
-func detectionQualityTestLines(count int) string {
-	var lines strings.Builder
-	for i := 1; i <= count; i++ {
-		_, _ = fmt.Fprintf(&lines, `<line x1="1" y1="%d" x2="3" y2="%d" stroke="#000"/>`, i, i)
+const detectionWheelSVG = `<svg viewBox="0 0 100 50"><g fill="none" stroke="black">
+<circle cx="25" cy="30" r="15"/><circle cx="75" cy="30" r="15"/>
+<path d="M25 30 L40 10 L50 30 Z M40 10 H65 L75 30"/>
+<line x1="10" y1="30" x2="40" y2="30"/><line x1="25" y1="15" x2="25" y2="45"/>
+<line x1="15" y1="20" x2="35" y2="40"/><line x1="15" y1="40" x2="35" y2="20"/>
+<line x1="60" y1="30" x2="90" y2="30"/><line x1="75" y1="15" x2="75" y2="45"/>
+<line x1="65" y1="20" x2="85" y2="40"/><line x1="65" y1="40" x2="85" y2="20"/>
+</g></svg>`
+
+func TestChannelDetectionQualityEvidence(t *testing.T) {
+	// Each row fixes pelican and bicycle. Columns vary the riding evidence.
+	for _, row := range []struct {
+		pair, clear, uncertain, missing string
+	}{
+		{"clear,clear", "normal", "suspected", "obvious"},
+		{"clear,uncertain", "suspected", "suspected", "obvious"},
+		{"clear,missing", "obvious", "obvious", "obvious"},
+		{"uncertain,clear", "suspected", "suspected", "obvious"},
+		{"uncertain,uncertain", "suspected", "suspected", "obvious"},
+		{"uncertain,missing", "obvious", "obvious", "obvious"},
+		{"missing,clear", "obvious", "obvious", "obvious"},
+		{"missing,uncertain", "obvious", "obvious", "obvious"},
+		{"missing,missing", "obvious", "obvious", "obvious"},
+	} {
+		for third, want := range map[string]string{"clear": row.clear, "uncertain": row.uncertain, "missing": row.missing} {
+			answer := row.pair + "," + third
+			quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, answer)
+			require.NoError(t, err, answer)
+			require.Equal(t, want, string(quality), answer)
+		}
 	}
-	return lines.String()
 }
 
-func TestChannelDetectionQualityStructureRequiresIndependentSignals(t *testing.T) {
-	short := `<path d="M1 1 H2"/>`
-	lines := detectionQualityTestLines(13)
-	long := `<path d="M1 1 ` + strings.Repeat("C1 1 2 2 3 3 ", 100) + `"/>`
-	repeated := `<path d="M1 1 ` + strings.Repeat("2 2 3 3 ", 100) + `"/>`
-	for _, tt := range []struct {
-		name, contents, want string
-	}{
-		{"short path alone", short, "suspected"},
-		{"short path and standalone line construction", short + lines, "obvious"},
-		{"unstroked lines", short + strings.ReplaceAll(lines, ` stroke="#000"`, ""), "suspected"},
-		{"lines with stroke none", short + strings.ReplaceAll(lines, "#000", "none"), "suspected"},
-		{"degenerate lines", short + strings.ReplaceAll(lines, `x2="3"`, `x2="1"`), "suspected"},
-		{"overlaid reversed lines", short + detectionQualityTestLines(7) + `<line stroke="#f00" x1="3" y1="1" x2="1" y2="1"/>`, "suspected"},
-		{"source coordinates become subpixel", short + `<g transform="scale(.1)">` + lines + `</g>`, "suspected"},
-		{"transparent line group", short + `<g opacity="0">` + lines + `</g>`, "suspected"},
-		{"lines under defs", short + `<defs>` + lines + `</defs>`, "suspected"},
-		{"detailed path and standalone line construction", long + lines, "suspected"},
-		{"implicit path segments and standalone lines", repeated + lines, "suspected"},
-		{"detailed path with curves", long, "normal"},
+func TestChannelDetectionQualityAcceptsWhitespaceAroundEvidence(t *testing.T) {
+	quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, "clear, clear, clear")
+	require.NoError(t, err)
+	require.Equal(t, detectionQualityNormal, quality)
+}
+
+func TestChannelDetectionQualityRejectsMalformedEvidence(t *testing.T) {
+	for _, answer := range []string{
+		"", "normal", "suspected", "obvious", "clear,clear", "clear,clear,clear,clear", "clear,,clear",
+		"Clear,clear,clear", "clear, un certain,clear", "clear, ,clear", "missing,bad,clear", "clear,clear,missing.", "clear,clear,clear\nExplanation",
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			svg := sanitizeDetectionSVG(`<svg>` + tt.contents + `</svg>`)
-			require.NotEmpty(t, svg)
-			require.Equal(t, tt.want, string(classifyDetectionStructure(svg)))
-		})
+		quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, answer)
+		require.ErrorIs(t, err, errDetectionVisionResponse, answer)
+		require.Empty(t, quality)
 	}
-	huge := sanitizeDetectionSVG(`<svg viewBox="0 0 4800 3600">` + short + lines + `</svg>`)
-	require.Equal(t, detectionQualitySuspected, classifyDetectionStructure(huge))
+}
+
+func TestChannelDetectionQualityBlankRequiresCurrentConfiguredJob(t *testing.T) {
+	var reviewer channelDetectionVisionReviewer
+	blank := `<svg><rect width="80" height="80" fill="none"/></svg>`
+	configured := ChannelDetectionVisionConfig{AccountID: 99, Model: "vision"}
+	for _, tt := range []struct {
+		selection ChannelDetectionVisionConfig
+		current   bool
+		want      channelDetectionVisionFailure
+	}{
+		{ChannelDetectionVisionConfig{}, true, detectionVisionNotConfigured},
+		{configured, false, detectionVisionInterrupted},
+	} {
+		quality, failure := reviewer.review(t.Context(), tt.selection, nil, blank, func(context.Context) bool { return tt.current })
+		require.Empty(t, quality)
+		require.Equal(t, tt.want, failure)
+	}
 }
 
 func TestChannelDetectionQualityRasterRespectsPathTransformAndAspectRatio(t *testing.T) {
-	imageBytes, err := renderDetectionPNG(context.Background(), detectionQualityReviewSVG)
+	imageBytes, _, err := renderDetectionPNG(context.Background(), detectionQualityReviewSVG)
 	require.NoError(t, err)
 	img, err := png.Decode(bytes.NewReader(imageBytes))
 	require.NoError(t, err)
@@ -82,14 +110,35 @@ func TestChannelDetectionQualityRasterRespectsPathTransformAndAspectRatio(t *tes
 func TestChannelDetectionQualityRasterRejectsExternalResourcesAndExcessiveTransform(t *testing.T) {
 	for _, svg := range []string{
 		`<svg><image href="https://example.com/picture.png"/></svg>`,
+		`<svg><rect width="50%" height="100%"/></svg>`,
+		`<svg><rect width="80" height="80" color="red" fill="currentColor"/></svg>`,
 		`<svg><g transform="scale(10000)"><g transform="scale(10000)"><path d="M1 1 A1 1 0 0 1 2 2"/></g></g></svg>`,
 		`<svg><defs><linearGradient id="fill"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect width="100" height="100" fill="url(#fill)"/></svg>`,
 		`<svg><g transform="scale(2)"><path stroke="#000" d="M1 1 L3 3"/></g></svg>`,
 		`<svg><path stroke="#000" d="M1 1 ` + strings.Repeat("L2 3 ", 500) + `"/></svg>`,
 		`<svg>` + strings.Repeat(`<g opacity=".5"><rect width="10" height="10"/></g>`, detectionRasterMaxLayers+1) + `</svg>`,
 	} {
-		_, err := renderDetectionPNG(context.Background(), svg)
+		_, _, err := renderDetectionPNG(context.Background(), svg)
 		require.Error(t, err)
+	}
+}
+
+func TestChannelDetectionQualityRasterOverridesInheritedPaintOpacity(t *testing.T) {
+	const svg = `<svg><g fill-opacity="0" stroke-opacity="0">
+<rect x="10" y="10" width="100" height="100" fill-opacity="1"/>
+<line x1="20" y1="160" x2="120" y2="160" stroke="black" stroke-width="8" stroke-opacity="1"/>
+<rect x="200" y="10" width="100" height="100"/>
+</g></svg>`
+	imageBytes, _, err := renderDetectionPNG(t.Context(), svg)
+	require.NoError(t, err)
+	img, err := png.Decode(bytes.NewReader(imageBytes))
+	require.NoError(t, err)
+	for _, pixel := range []struct {
+		x, y int
+		want uint32
+	}{{50, 50, 0}, {80, 160, 0}, {250, 50, 65535}} {
+		r, _, _, _ := img.At(pixel.x, pixel.y).RGBA()
+		require.Equal(t, pixel.want, r, "pixel at (%d,%d)", pixel.x, pixel.y)
 	}
 }
 
@@ -97,7 +146,7 @@ func TestChannelDetectionQualityRasterCompositesGroupOpacity(t *testing.T) {
 	const svg = `<svg viewBox="0 0 100 100" opacity="0.5">
 <g opacity="0.7"><rect width="50" height="100"/><rect x="30" width="45" height="100"/></g>
 <rect x="60" width="20" height="100"/></svg>`
-	imageBytes, err := renderDetectionPNG(context.Background(), svg)
+	imageBytes, _, err := renderDetectionPNG(context.Background(), svg)
 	require.NoError(t, err)
 	img, err := png.Decode(bytes.NewReader(imageBytes))
 	require.NoError(t, err)
@@ -143,7 +192,7 @@ func TestChannelDetectionQualityRejectsReviewerWithSchedulingRestrictions(t *tes
 
 func TestChannelDetectionQualityRasterAppliesSingleArgumentScaleToBothAxes(t *testing.T) {
 	svg := `<svg viewBox="0 0 100 100"><g transform="translate(10 10), scale(2)"><path fill="#e32119" d="M0 0 H20 V20 H0 Z"/></g></svg>`
-	imageBytes, err := renderDetectionPNG(context.Background(), svg)
+	imageBytes, _, err := renderDetectionPNG(context.Background(), svg)
 	require.NoError(t, err)
 	img, err := png.Decode(bytes.NewReader(imageBytes))
 	require.NoError(t, err)
@@ -154,12 +203,12 @@ func TestChannelDetectionQualityRasterAppliesSingleArgumentScaleToBothAxes(t *te
 }
 
 func TestChannelDetectionQualityReviewerSendsOneBoundedImageAndAcceptsOnlyEnums(t *testing.T) {
-	pngBytes, err := renderDetectionPNG(context.Background(), detectionQualityReviewSVG)
+	pngBytes, _, err := renderDetectionPNG(context.Background(), detectionQualityReviewSVG)
 	require.NoError(t, err)
 	for _, tt := range []struct {
 		name, reply, want string
 	}{
-		{"valid", `{"choices":[{"finish_reason":"stop","message":{"content":"suspected"}}]}`, "suspected"},
+		{"valid", `{"choices":[{"finish_reason":"stop","message":{"content":" clear,clear,uncertain\n"}}]}`, "suspected"},
 		{"markup", `{"choices":[{"finish_reason":"stop","message":{"content":"**normal**"}}]}`, ""},
 		{"too large", strings.Repeat(" ", 65537), ""},
 	} {
@@ -203,7 +252,9 @@ func assertReviewRequest(t *testing.T, r *http.Request, pngBytes []byte) {
 	}
 	data, err := json.Marshal(messages)
 	if err != nil || !bytes.Contains(data, []byte("data:image/png;base64,"+base64.StdEncoding.EncodeToString(pngBytes))) ||
-		!bytes.Contains(data, []byte("pelican")) || bytes.Contains(data, []byte("<svg")) {
+		!bytes.Contains(data, []byte("pelican")) || !bytes.Contains(data, []byte("bicycle")) || !bytes.Contains(data, []byte("riding")) ||
+		!bytes.Contains(data, []byte("clear")) || !bytes.Contains(data, []byte("uncertain")) || !bytes.Contains(data, []byte("missing")) ||
+		bytes.Contains(data, []byte("<svg")) {
 		t.Error("review message must contain scoring instructions and rasterized PNG")
 	}
 }
@@ -218,15 +269,23 @@ func (u detectionQualityTestUpstream) Do(r *http.Request, _ string, _ int64, _ i
 }
 
 func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *testing.T) {
+	const clear = `{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`
 	for _, tt := range []struct {
 		name, svg, reply, status, final, source string
 		requests                                int32
+		failure                                 channelDetectionVisionFailure
 	}{
-		{"structure short circuit", `<svg><path d="M0 0 L1 1"/>` + detectionQualityTestLines(13) + `</svg>`,
-			"", "complete", "obvious", "structure", 0},
-		{"vision overrides structure", detectionQualityReviewSVG,
-			`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`, "complete", "normal", "vision", 1},
-		{"invalid vision", detectionQualityReviewSVG, `{"choices":[]}`, "review_failed", "", "", 1},
+		{"wheel spokes", detectionWheelSVG, clear, "complete", "normal", "vision", 1, ""},
+		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, clear, "complete", "normal", "vision", 1, ""},
+		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, clear, "complete", "normal", "vision", 1, ""},
+		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, clear, "complete", "normal", "vision", 1, ""},
+		{"transparent group", `<svg><g opacity="0"><circle cx="50" cy="50" r="40"/></g></svg>`, "", "complete", "obvious", "structure", 0, ""},
+		{"uniform color", `<svg><rect width="480" height="360" fill="#459712"/></svg>`, "", "complete", "obvious", "structure", 0, ""},
+		{"no drawable", `<svg><g/></svg>`, "", "review_failed", "", "", 0, detectionVisionRaster},
+		{"unsupported geometry", `<svg><g transform="scale(2)"><path stroke="#000" d="M1 1 L3 3"/></g></svg>`, "", "review_failed", "", "", 0, detectionVisionRaster},
+		{"missing bicycle", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"clear,missing,uncertain"}}]}`, "complete", "obvious", "vision", 1, ""},
+		{"invalid vision", detectionQualityReviewSVG, `{"choices":[]}`, "review_failed", "", "", 1, detectionVisionResponse},
+		{"old answer", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`, "review_failed", "", "", 1, detectionVisionResponse},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -258,6 +317,11 @@ func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *test
 				}}})
 			}))
 			require.Equal(t, tt.requests, requests.Load())
+			_, _, latest, err := s.state(ctx, true)
+			require.NoError(t, err)
+			require.NotNil(t, latest.Samples[1])
+			require.Nil(t, latest.Samples[1].VisionJob)
+			require.Equal(t, tt.failure, latest.Samples[1].VisionFailure)
 			groups, err := s.PublicGroups(ctx)
 			require.NoError(t, err)
 			require.Len(t, groups, 1)
@@ -454,7 +518,7 @@ func TestChannelDetectionQualityRequiresSlotAndRechecksAccount(t *testing.T) {
 					}
 					return &http.Response{
 						StatusCode: http.StatusOK,
-						Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`)),
+						Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`)),
 					}, nil
 				}),
 			}
@@ -491,7 +555,7 @@ func TestChannelDetectionQualityDoesNotPublishSupersededReview(t *testing.T) {
 	s.vision = channelDetectionVisionReviewer{customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }), accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		close(entered)
 		<-release
-		body := `{"choices":[{"finish_reason":"stop","message":{"content":"obvious"}}]}`
+		body := `{"choices":[{"finish_reason":"stop","message":{"content":"missing,clear,clear"}}]}`
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	require.NoError(t, s.Save(ctx, s.cfg))
@@ -544,7 +608,7 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`)),
 			}, nil
 		})}
 	entered, release := make(chan struct{}), make(chan struct{})

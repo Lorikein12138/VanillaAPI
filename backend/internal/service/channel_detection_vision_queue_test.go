@@ -59,7 +59,7 @@ func testChannelDetectionVisionQueueRecovery(t *testing.T, firstReply func() (*h
 			if calls.Add(1) == 1 {
 				return firstReply()
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(t.Context(), s.cfg))
 	s.tickAndWait(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) }))
@@ -88,7 +88,7 @@ func TestChannelDetectionVisionRetryLimit(t *testing.T) {
 			item.VisionJob.Attempts = n
 			item.Review.Status = detectionReviewReviewing
 			before := time.Now()
-			item.finishReview("", reason)
+			item.finishReview(detectionReviewResult{}, reason)
 			if n < 3 {
 				require.Equal(t, detectionReviewPending, item.Review.Status)
 				require.False(t, item.VisionJob.ReadyAt.Before(before.Add(time.Second<<n)))
@@ -100,7 +100,7 @@ func TestChannelDetectionVisionRetryLimit(t *testing.T) {
 	}
 	for _, reason := range []channelDetectionVisionFailure{detectionVisionResponse, detectionVisionRequest, detectionVisionAccount} {
 		item := &ChannelDetectionSample{Review: &ChannelDetectionReview{}, VisionJob: &detectionVisionJob{Attempts: 1}}
-		item.finishReview("", reason)
+		item.finishReview(detectionReviewResult{}, reason)
 		require.Nil(t, item.VisionJob)
 		require.Equal(t, reason, item.VisionFailure)
 	}
@@ -158,7 +158,7 @@ func TestChannelDetectionVisionSharedSlot(t *testing.T) {
 			case <-request.Context().Done():
 				return nil, request.Context().Err()
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(ctx, s.cfg))
 	s.worker, s.gateway = ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) })

@@ -24,22 +24,19 @@ type detectionVisionJob struct {
 	Attempts int       `json:"attempts"`
 }
 
-func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfigRecord, id string, obvious bool) bool {
+func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfigRecord, id string) bool {
 	review := &ChannelDetectionReview{CheckedAt: sample.CheckedAt}
 	sample.Review = review
-	switch {
-	case obvious:
-		review.Status, review.Final, review.Source = detectionReviewComplete, detectionQualityObvious, detectionReviewStructure
-	case !config.VisionReviewer.configured():
+	if !config.VisionReviewer.configured() {
 		review.Status, sample.VisionFailure = detectionReviewFailed, detectionVisionNotConfigured
-	default:
-		review.Status = detectionReviewPending
-		sample.VisionJob = &detectionVisionJob{ID: id, Revision: config.VisionRevision, ReadyAt: time.Now().UTC()}
+		return false
 	}
-	return sample.VisionJob != nil
+	review.Status = detectionReviewPending
+	sample.VisionJob = &detectionVisionJob{ID: id, Revision: config.VisionRevision, ReadyAt: time.Now().UTC()}
+	return true
 }
 
-func (sample *ChannelDetectionSample) finishReview(result channelDetectionQuality, failure channelDetectionVisionFailure) {
+func (sample *ChannelDetectionSample) finishReview(result detectionReviewResult, failure channelDetectionVisionFailure) {
 	job := sample.VisionJob
 	if (failure == detectionVisionTransient || failure == detectionVisionTimeout) && job.Attempts < detectionVisionAttempts {
 		job.ReadyAt = time.Now().UTC().Add(time.Second << job.Attempts)
@@ -54,13 +51,13 @@ func (sample *ChannelDetectionSample) finishReview(result channelDetectionQualit
 		sample.Review.Status, sample.VisionFailure = detectionReviewFailed, failure
 		return
 	}
-	sample.Review.Status, sample.Review.Final, sample.Review.Source = detectionReviewComplete, result, detectionReviewVision
+	sample.Review.Status, sample.Review.Final, sample.Review.Source = detectionReviewComplete, result.final, result.source
 }
 
 func (latest *channelDetectionSnapshot) interruptVisionJobs() {
 	for _, sample := range latest.Samples {
 		if sample != nil && sample.VisionJob != nil {
-			sample.finishReview("", detectionVisionInterrupted)
+			sample.finishReview(detectionReviewResult{}, detectionVisionInterrupted)
 		}
 	}
 }
@@ -126,7 +123,9 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	}
 	image := latest.Images[id]
 	if job.Attempts >= detectionVisionAttempts || job.Revision != config.VisionRevision || image.Model != selection.Model || !image.CheckedAt.Equal(sample.CheckedAt) || image.SVG == "" {
-		write(func(item *ChannelDetectionSample) { item.finishReview("", detectionVisionInterrupted) })
+		write(func(item *ChannelDetectionSample) {
+			item.finishReview(detectionReviewResult{}, detectionVisionInterrupted)
+		})
 		return
 	}
 	if sample.Review.Status == detectionReviewReviewing && !write(func(item *ChannelDetectionSample) { item.Review.Status = detectionReviewPending }) {
