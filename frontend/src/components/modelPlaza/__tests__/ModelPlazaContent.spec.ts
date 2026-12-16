@@ -100,6 +100,17 @@ async function clickButton(wrapper: VueWrapper, buttonLabel: string): Promise<vo
   await nextTick()
 }
 
+async function selectPlatform(wrapper: VueWrapper, label: string) {
+  const platform = wrapper.get(`nav [role="group"][aria-label="${label}"]`)
+  const header = platform.get('button[aria-expanded]')
+  if (header.attributes('aria-expanded') === 'false') {
+    await header.trigger('click')
+  }
+  const allGroups = platform.get('button[aria-pressed]')
+  await allGroups.trigger('click')
+  return allGroups
+}
+
 function visibleGroupIds(wrapper: VueWrapper): string[] {
   return Array.from(wrapper.element.querySelectorAll('[data-group-id]')).map(
     (element) => element.getAttribute('data-group-id') ?? ''
@@ -133,10 +144,10 @@ describe('ModelPlazaContent filter integration', () => {
       { ...plazaGroup(3, 'Images', 'gemini', 1, ['image-model']), model_type: 'image' }
     ]))
     expect(wrapper.find('[aria-label="Gemini"]').exists()).toBe(false)
-    await clickButton(wrapper, 'DeepSeek')
+    await selectPlatform(wrapper, 'DeepSeek')
     expect(visibleGroupIds(wrapper)).toEqual(['2'])
     expect(wrapper.getComponent(PlazaGroupSectionStub).props('group').platform).toBe('openai')
-    await clickButton(wrapper, 'OpenAI')
+    await selectPlatform(wrapper, 'OpenAI')
     expect(visibleGroupIds(wrapper)).toEqual(['1'])
     await wrapper.get('[data-model-type="image"]').trigger('click')
     expect(wrapper.find('[aria-label="OpenAI"]').exists()).toBe(false)
@@ -152,7 +163,7 @@ describe('ModelPlazaContent filter integration', () => {
       { ...plazaGroup(4, 'Images', 'gemini', 1, ['art']), model_type: 'image' }
     ]))
     expect(wrapper.findAll('[role="group"][aria-label="Qwen"]')).toHaveLength(1)
-    await clickButton(wrapper, 'Qwen')
+    await selectPlatform(wrapper, 'Qwen')
     expect(visibleGroupIds(wrapper)).toEqual(['1', '2'])
     await wrapper.get('[data-model-type="image"]').trigger('click')
     expect(visibleGroupIds(wrapper)).toEqual(['4'])
@@ -197,14 +208,14 @@ describe('ModelPlazaContent filter integration', () => {
 
     await clickButton(wrapper, '0.5×')
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10'])
-    await clickButton(wrapper, 'OpenAI')
+    await selectPlatform(wrapper, 'OpenAI')
     expect(visibleGroupIds(wrapper)).toEqual(['10'])
     await clickButton(wrapper, 'Zulu0.5×')
     expect(visibleGroupIds(wrapper)).toEqual(['10'])
     expect(button(wrapper, 'Zulu0.5×').getAttribute('aria-pressed')).toBe('true')
 
-    await clickButton(wrapper, 'OpenAI')
-    expect(button(wrapper, 'OpenAI').getAttribute('aria-pressed')).toBe('true')
+    const openAI = await selectPlatform(wrapper, 'OpenAI')
+    expect(openAI.attributes('aria-pressed')).toBe('true')
     expect(button(wrapper, '0.5×').getAttribute('aria-pressed')).toBe('true')
 
     await clickButton(wrapper, 'All groups')
@@ -212,9 +223,9 @@ describe('ModelPlazaContent filter integration', () => {
     await clickButton(wrapper, 'All')
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10', '14'])
 
-    await clickButton(wrapper, 'DeepSeek')
+    await selectPlatform(wrapper, 'DeepSeek')
     expect(visibleGroupIds(wrapper)).toEqual(['12'])
-    await clickButton(wrapper, 'Kimi')
+    await selectPlatform(wrapper, 'Kimi')
     expect(visibleGroupIds(wrapper)).toEqual(['13'])
 
     expect(getModelPlaza).not.toHaveBeenCalled()
