@@ -122,6 +122,7 @@ import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 
 type GroupOption = { id: number; name: string; platform: string; platformLabel?: string; rate: number }
+const expandedPlatformsStorageKey = 'model-plaza-expanded-platforms'
 
 const props = defineProps<{
   groups: GroupOption[]
@@ -140,7 +141,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const sidebarOpen = ref(false)
-const expandedPlatforms = ref(new Set<string>())
+const expandedPlatforms = ref(readExpandedPlatforms())
 const catalogId = useId()
 const catalogTrigger = ref<HTMLButtonElement | null>(null)
 const selectionLabel = computed(() => {
@@ -173,11 +174,29 @@ function platformGroupsId(platform: string) {
   return `${catalogId}-${encodeURIComponent(platform)}`
 }
 
+function readExpandedPlatforms(): Set<string> {
+  try {
+    const stored: unknown = JSON.parse(window.localStorage.getItem(expandedPlatformsStorageKey) ?? '[]')
+    if (Array.isArray(stored)) {
+      return new Set(stored.filter((key): key is string => typeof key === 'string'))
+    }
+  } catch {
+    // Use the default when browser storage is unavailable or unreadable.
+  }
+  return new Set()
+}
+
 function togglePlatform(platform: string) {
-  if (expandedPlatforms.value.has(platform)) {
-    expandedPlatforms.value.delete(platform)
+  const expanded = expandedPlatforms.value
+  if (expanded.has(platform)) {
+    expanded.delete(platform)
   } else {
-    expandedPlatforms.value.add(platform)
+    expanded.add(platform)
+  }
+  try {
+    window.localStorage.setItem(expandedPlatformsStorageKey, JSON.stringify([...expanded]))
+  } catch {
+    // Expand and collapse still work for this visit when storage is blocked.
   }
 }
 

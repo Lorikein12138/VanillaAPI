@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import PlazaFilterBar from '../PlazaFilterBar.vue'
 import { plazaPlatformKey } from '../plazaPlatform'
+
+const storageKey = 'model-plaza-expanded-platforms'
 
 function mountFilterBar() {
   const groups = [
@@ -25,6 +27,48 @@ function mountFilterBar() {
 }
 
 describe('PlazaFilterBar catalog', () => {
+  beforeEach(() => window.localStorage.removeItem(storageKey))
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.localStorage.removeItem(storageKey)
+  })
+
+  it('restores each platform after revisiting the plaza and remembers a later collapse', async () => {
+    const first = mountFilterBar().wrapper
+    await first.get('[aria-label="OpenAI"] button').trigger('click')
+    await first.get('[aria-label="Kimi"] button').trigger('click')
+    first.unmount()
+
+    const second = mountFilterBar().wrapper
+    const openAI = second.get('[aria-label="OpenAI"] button')
+    expect(openAI.attributes('aria-expanded')).toBe('true')
+    expect(second.get('[aria-label="Kimi"] button').attributes('aria-expanded')).toBe('true')
+    expect(second.get('[aria-label="DeepSeek"] button').attributes('aria-expanded')).toBe('false')
+    await openAI.trigger('click')
+    second.unmount()
+
+    const third = mountFilterBar().wrapper
+    expect(third.get('[aria-label="OpenAI"] button').attributes('aria-expanded')).toBe('false')
+    expect(third.get('[aria-label="Kimi"] button').attributes('aria-expanded')).toBe('true')
+    third.unmount()
+  })
+
+  it('falls back to collapsed for invalid storage and still toggles if writes are blocked', async () => {
+    window.localStorage.setItem(storageKey, '{"openai":')
+    const { wrapper } = mountFilterBar()
+    const openAI = wrapper.get('[aria-label="OpenAI"] button')
+    expect(openAI.attributes('aria-expanded')).toBe('false')
+    const storage = window.localStorage
+    const storageMethods: Storage = Object.hasOwn(storage, 'setItem') ? storage : Object.getPrototypeOf(storage)
+    const setItem = vi.spyOn(storageMethods, 'setItem').mockImplementation(() => {
+      throw new DOMException('Storage disabled', 'SecurityError')
+    })
+    await openAI.trigger('click')
+    expect(setItem).toHaveBeenCalledWith(storageKey, '["openai"]')
+    expect(openAI.attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('uses explicit display categories and groups automatic entries by their actual platform', async () => {
     const { wrapper, i18n } = mountFilterBar()
     const openAI = wrapper.get('[aria-label="OpenAI"]')
