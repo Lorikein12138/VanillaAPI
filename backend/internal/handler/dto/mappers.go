@@ -197,6 +197,7 @@ func groupFromServiceBase(g *service.Group) Group {
 		I18n:                            g.I18n,
 		Platform:                        g.Platform,
 		DisplayCategory:                 g.DisplayCategory,
+		ModelType:                       service.EffectiveGroupModelType(g.ModelType),
 		RateMultiplier:                  g.RateMultiplier,
 		IsExclusive:                     g.IsExclusive,
 		Status:                          g.Status,

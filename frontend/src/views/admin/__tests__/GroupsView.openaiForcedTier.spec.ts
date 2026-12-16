@@ -3,11 +3,13 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { GROUP_PLATFORM_OPTIONS } from "@/constants/platforms";
 import type { AdminGroup } from "@/types";
 import GroupsView from "@/views/admin/GroupsView.vue";
 
 const {
   listGroups,
+  getAllIncludingInactive,
   getModelAllowlistCandidates,
   getUsageSummary,
   getCapacitySummary,
@@ -16,6 +18,7 @@ const {
   updateGroup,
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
+  getAllIncludingInactive: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
   getCapacitySummary: vi.fn(),
@@ -29,6 +32,7 @@ vi.mock("@/api/admin", () => ({
     groups: {
       list: listGroups,
       getAll: vi.fn(),
+      getAllIncludingInactive,
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
@@ -232,6 +236,7 @@ describe("GroupsView OpenAI forced service tier", () => {
   beforeEach(() => {
     localStorage.clear();
     listGroups.mockReset();
+    getAllIncludingInactive.mockReset().mockResolvedValue([]);
     getModelAllowlistCandidates.mockReset();
     getUsageSummary.mockReset();
     getCapacitySummary.mockReset();
@@ -244,6 +249,131 @@ describe("GroupsView OpenAI forced service tier", () => {
     getCapacitySummary.mockResolvedValue([]);
     getLiveCapability.mockResolvedValue({ supported: false });
     updateGroup.mockResolvedValue({});
+  });
+
+  it.each(["domestic", "other"] as const)("preserves the loaded legacy %s display category", async (legacy) => {
+    const wrapper = await openEditDialog({ ...sourceGroup, display_category: legacy });
+    const select = wrapper.findAllComponents({ name: "Select" }).find(
+      (component) => component.attributes("id") === "edit-group-display-category",
+    )!;
+    const options = select.props("options").map((option: { value: string }) => option.value);
+    expect(options).not.toContain(legacy);
+    expect(options).toContain("deepseek");
+    expect(options).toContain("composite");
+    expect(options).not.toContain(legacy === "domestic" ? "other" : "domestic");
+    expect(select.props("modelValue")).toBe("");
+    expect(wrapper.get("#edit-group-display-category-legacy").text()).toBe("admin.groups.form.displayCategoryLegacy");
+    expect(await submit(wrapper)).not.toHaveProperty("display_category");
+    wrapper.unmount();
+  });
+
+  it("clears a legacy display platform when automatic is explicitly selected", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, display_category: "domestic" });
+    const select = wrapper.findAllComponents({ name: "Select" }).find(
+      (component) => component.attributes("id") === "edit-group-display-category",
+    )!;
+    select.vm.$emit("update:modelValue", "");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find("#edit-group-display-category-legacy").exists()).toBe(false);
+    expect(await submit(wrapper)).toMatchObject({ display_category: "" });
+    wrapper.unmount();
+  });
+
+  it("reuses saved custom platforms from inactive groups and adds a new one inline", async () => {
+    getAllIncludingInactive.mockResolvedValue([
+      { ...sourceGroup, id: 71, status: "inactive", display_category: "custom:Qwen" },
+      { ...sourceGroup, id: 72, display_category: "custom:QWEN" },
+    ]);
+    const wrapper = await openEditDialog(sourceGroup);
+    const select = wrapper.findAllComponents({ name: "Select" }).find(
+      (component) => component.attributes("id") === "edit-group-display-category",
+    )!;
+    expect(select.props("options").filter((option: { value: string }) => option.value.startsWith("custom:"))).toEqual([
+      { value: "custom:Qwen", label: "Qwen" },
+    ]);
+    await wrapper.get('[data-testid="edit-group-display-category-add"]').trigger("click");
+    await wrapper.get('[data-testid="edit-group-display-category-name"]').setValue("  小米 MiMo  ");
+    await wrapper.get('[data-testid="edit-group-display-category-confirm"]').trigger("click");
+    expect(await submit(wrapper)).toMatchObject({ display_category: "custom:小米 MiMo" });
+    wrapper.unmount();
+  });
+
+  it("keeps the input open while an IME accepts or cancels a composition", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    await wrapper.get('[data-testid="edit-group-display-category-add"]').trigger("click");
+    const input = wrapper.get('[data-testid="edit-group-display-category-name"]');
+    await input.setValue("多模型");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true, bubbles: true });
+    input.element.dispatchEvent(enter);
+    await wrapper.vm.$nextTick();
+    expect(enter.defaultPrevented).toBe(false);
+    expect(wrapper.find('[data-testid="edit-group-display-category-name"]').exists()).toBe(true);
+
+    const bubbled = vi.fn();
+    const form = wrapper.get("#edit-group-form").element;
+    form.addEventListener("keydown", bubbled);
+    try {
+      input.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find('[data-testid="edit-group-display-category-name"]').exists()).toBe(true);
+      expect(bubbled).not.toHaveBeenCalled();
+    } finally {
+      form.removeEventListener("keydown", bubbled);
+    }
+
+    await input.trigger("keydown", { key: "Enter" });
+    expect(await submit(wrapper)).toMatchObject({ display_category: "custom:多模型" });
+    wrapper.unmount();
+  });
+
+  it("validates the inline name and selects the matching built-in platform", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    const select = wrapper.findAllComponents({ name: "Select" }).find(
+      (component) => component.attributes("id") === "edit-group-display-category",
+    )!;
+    await wrapper.get('[data-testid="edit-group-display-category-add"]').trigger("click");
+    const input = wrapper.get('[data-testid="edit-group-display-category-name"]');
+    const confirm = wrapper.get('[data-testid="edit-group-display-category-confirm"]');
+    await input.setValue("界".repeat(49));
+    await confirm.trigger("click");
+    expect(input.attributes("aria-invalid")).toBe("true");
+    expect(select.props("modelValue")).toBe("");
+
+    await input.setValue("  oLLAma cLOUD  ");
+    await confirm.trigger("click");
+    expect(select.props("modelValue")).toBe("ollama_cloud");
+    expect(await submit(wrapper)).toMatchObject({ display_category: "ollama_cloud" });
+    wrapper.unmount();
+  });
+
+  it("creates a group with a display platform independent of its connection platform", async () => {
+    listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 1 });
+    createGroup.mockResolvedValue({});
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger("click");
+    await wrapper.get('input[data-tour="group-form-name"]').setValue("Compatible DeepSeek");
+    const selects = wrapper.findAllComponents({ name: "Select" });
+    const platform = selects.find(
+      (component) => component.attributes("data-tour") === "group-form-platform",
+    )!;
+    const category = selects.find(
+      (component) => component.attributes("id") === "create-group-display-category",
+    )!;
+    expect(category.props("options").map((option: { value: string }) => option.value)).toEqual([
+      "", ...GROUP_PLATFORM_OPTIONS.map((option) => option.value),
+    ]);
+    expect(category.props("modelValue")).toBe("");
+    platform.vm.$emit("update:modelValue", "openai");
+    category.vm.$emit("update:modelValue", "deepseek");
+    await wrapper.get("#create-group-form").trigger("submit");
+    await flushPromises();
+    expect(createGroup).toHaveBeenCalledOnce();
+    expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({
+      platform: "openai",
+      display_category: "deepseek",
+    }));
+    wrapper.unmount();
   });
 
   it("shows both switches off for a group that follows the client", async () => {

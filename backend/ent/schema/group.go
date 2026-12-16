@@ -258,11 +258,16 @@ func (Group) Fields() []ent.Field {
 		field.Int("sort_order").
 			Default(0).
 			Comment("分组显示排序，数值越小越靠前"),
-		// 展示分类（二开）：模型广场与创建密钥按它归类；空字符串表示按平台自动归类。
+		// 展示平台（二开）：空字符串表示按接入平台自动归类。
 		field.String("display_category").
-			MaxLen(20).
+			MaxRuneLen(64).
 			Default("").
-			Comment("展示分类：空=按平台自动，anthropic/openai/domestic/other"),
+			Comment("展示平台：按接入平台自动、内置平台、旧版分类或 custom:<名称>"),
+
+		field.String("model_type").
+			MaxLen(20).
+			Default("text").
+			Comment("模型广场使用的分组模型类型"),
 
 		// OpenAI Messages 调度配置 (added by migration 069)
 		field.Bool("allow_messages_dispatch").

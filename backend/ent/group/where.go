@@ -310,6 +310,11 @@ func DisplayCategory(v string) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldDisplayCategory, v))
 }
 
+// ModelType applies equality check predicate on the "model_type" field. It's identical to ModelTypeEQ.
+func ModelType(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldModelType, v))
+}
+
 // AllowMessagesDispatch applies equality check predicate on the "allow_messages_dispatch" field. It's identical to AllowMessagesDispatchEQ.
 func AllowMessagesDispatch(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldAllowMessagesDispatch, v))
@@ -2573,6 +2578,71 @@ func DisplayCategoryEqualFold(v string) predicate.Group {
 // DisplayCategoryContainsFold applies the ContainsFold predicate on the "display_category" field.
 func DisplayCategoryContainsFold(v string) predicate.Group {
 	return predicate.Group(sql.FieldContainsFold(FieldDisplayCategory, v))
+}
+
+// ModelTypeEQ applies the EQ predicate on the "model_type" field.
+func ModelTypeEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldModelType, v))
+}
+
+// ModelTypeNEQ applies the NEQ predicate on the "model_type" field.
+func ModelTypeNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldModelType, v))
+}
+
+// ModelTypeIn applies the In predicate on the "model_type" field.
+func ModelTypeIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldModelType, vs...))
+}
+
+// ModelTypeNotIn applies the NotIn predicate on the "model_type" field.
+func ModelTypeNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldModelType, vs...))
+}
+
+// ModelTypeGT applies the GT predicate on the "model_type" field.
+func ModelTypeGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldModelType, v))
+}
+
+// ModelTypeGTE applies the GTE predicate on the "model_type" field.
+func ModelTypeGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldModelType, v))
+}
+
+// ModelTypeLT applies the LT predicate on the "model_type" field.
+func ModelTypeLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldModelType, v))
+}
+
+// ModelTypeLTE applies the LTE predicate on the "model_type" field.
+func ModelTypeLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldModelType, v))
+}
+
+// ModelTypeContains applies the Contains predicate on the "model_type" field.
+func ModelTypeContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldModelType, v))
+}
+
+// ModelTypeHasPrefix applies the HasPrefix predicate on the "model_type" field.
+func ModelTypeHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldModelType, v))
+}
+
+// ModelTypeHasSuffix applies the HasSuffix predicate on the "model_type" field.
+func ModelTypeHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldModelType, v))
+}
+
+// ModelTypeEqualFold applies the EqualFold predicate on the "model_type" field.
+func ModelTypeEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldModelType, v))
+}
+
+// ModelTypeContainsFold applies the ContainsFold predicate on the "model_type" field.
+func ModelTypeContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldModelType, v))
 }
 
 // AllowMessagesDispatchEQ applies the EQ predicate on the "allow_messages_dispatch" field.

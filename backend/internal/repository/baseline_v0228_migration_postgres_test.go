@@ -24,7 +24,9 @@ const (
 	baselineV0228OllamaCloudMonitorMigration = "243_ollama_cloud_channel_monitor_provider.sql"
 	baselineV0228MigrationCount              = 316
 	extendedMediaResolutionMigration         = "256_group_extended_media_resolution_pricing.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 1
+	groupModelTypeMigration                  = "257_group_model_type.sql"
+	groupDisplayPlatformMigration            = "258_group_custom_display_platform.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 3
 )
 
 type baselineV0228MigrationRecord struct {
@@ -103,7 +105,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, err)
 				prior := make(fstest.MapFS)
 				for _, name := range names {
-					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration {
+					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -115,6 +117,8 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.Contains(t, oldLedger, "243_finalize_retired_schema_hygiene.sql")
 				require.Contains(t, oldLedger, "243_gemini_cached_contents.sql")
 				require.Contains(t, oldLedger, "255_group_lifecycle_cleanup.sql")
+				_, err = db.ExecContext(ctx, `INSERT INTO groups (name, platform, display_category) VALUES ('legacy model type', 'openai', 'domestic')`)
+				require.NoError(t, err)
 				legacyTemplateID, err := insertTemplate("legacy", "anthropic")
 				require.NoError(t, err)
 				require.NoError(t, insertMonitor("legacy", "anthropic", legacyTemplateID))
@@ -149,6 +153,33 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				  AND column_name IN ('image_price_8k', 'video_price_768p', 'video_price_960p', 'video_price_1440p')
 			`).Scan(&mediaColumns))
 			require.Equal(t, 4, mediaColumns)
+
+			if upgrade {
+				var modelType, displayCategory string
+				require.NoError(t, db.QueryRowContext(ctx, `SELECT model_type, display_category FROM groups WHERE name = 'legacy model type'`).Scan(&modelType, &displayCategory))
+				require.Equal(t, "text", modelType)
+				require.Equal(t, "domestic", displayCategory)
+			}
+			var displayCategorySize int
+			require.NoError(t, db.QueryRowContext(ctx, `
+				SELECT character_maximum_length FROM information_schema.columns
+				WHERE table_schema = 'public' AND table_name = 'groups' AND column_name = 'display_category'
+			`).Scan(&displayCategorySize))
+			require.Equal(t, 64, displayCategorySize)
+			custom := "custom:" + strings.Repeat("界", 48)
+			var stored string
+			require.NoError(t, db.QueryRowContext(ctx, `
+				INSERT INTO groups (name, platform, display_category)
+				VALUES ('custom display platform', 'openai', $1) RETURNING display_category
+			`, custom).Scan(&stored))
+			require.Equal(t, custom, stored)
+
+			for _, modelType := range []string{"text", "image", "audio", "video"} {
+				_, err := db.ExecContext(ctx, `INSERT INTO groups (name, platform, model_type) VALUES ($1, 'openai', $1)`, modelType)
+				require.NoError(t, err)
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO groups (name, platform, model_type) VALUES ('invalid type', 'openai', 'invalid')`)
+			requireRejected(err, "groups_model_type_check")
 
 			config := readConfig()
 			for _, platform := range []string{"typesafe", "command_code", "cline", "composite"} {

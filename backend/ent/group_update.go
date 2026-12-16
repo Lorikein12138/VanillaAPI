@@ -1103,6 +1103,20 @@ func (_u *GroupUpdate) SetNillableDisplayCategory(v *string) *GroupUpdate {
 	return _u
 }
 
+// SetModelType sets the "model_type" field.
+func (_u *GroupUpdate) SetModelType(v string) *GroupUpdate {
+	_u.mutation.SetModelType(v)
+	return _u
+}
+
+// SetNillableModelType sets the "model_type" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableModelType(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetModelType(*v)
+	}
+	return _u
+}
+
 // SetAllowMessagesDispatch sets the "allow_messages_dispatch" field.
 func (_u *GroupUpdate) SetAllowMessagesDispatch(v bool) *GroupUpdate {
 	_u.mutation.SetAllowMessagesDispatch(v)
@@ -1694,6 +1708,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "display_category", err: fmt.Errorf(`ent: validator failed for field "Group.display_category": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ModelType(); ok {
+		if err := group.ModelTypeValidator(v); err != nil {
+			return &ValidationError{Name: "model_type", err: fmt.Errorf(`ent: validator failed for field "Group.model_type": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DefaultMappedModel(); ok {
 		if err := group.DefaultMappedModelValidator(v); err != nil {
 			return &ValidationError{Name: "default_mapped_model", err: fmt.Errorf(`ent: validator failed for field "Group.default_mapped_model": %w`, err)}
@@ -2057,6 +2076,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.DisplayCategory(); ok {
 		_spec.SetField(group.FieldDisplayCategory, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ModelType(); ok {
+		_spec.SetField(group.FieldModelType, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.AllowMessagesDispatch(); ok {
 		_spec.SetField(group.FieldAllowMessagesDispatch, field.TypeBool, value)
@@ -3506,6 +3528,20 @@ func (_u *GroupUpdateOne) SetNillableDisplayCategory(v *string) *GroupUpdateOne 
 	return _u
 }
 
+// SetModelType sets the "model_type" field.
+func (_u *GroupUpdateOne) SetModelType(v string) *GroupUpdateOne {
+	_u.mutation.SetModelType(v)
+	return _u
+}
+
+// SetNillableModelType sets the "model_type" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableModelType(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetModelType(*v)
+	}
+	return _u
+}
+
 // SetAllowMessagesDispatch sets the "allow_messages_dispatch" field.
 func (_u *GroupUpdateOne) SetAllowMessagesDispatch(v bool) *GroupUpdateOne {
 	_u.mutation.SetAllowMessagesDispatch(v)
@@ -4110,6 +4146,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "display_category", err: fmt.Errorf(`ent: validator failed for field "Group.display_category": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ModelType(); ok {
+		if err := group.ModelTypeValidator(v); err != nil {
+			return &ValidationError{Name: "model_type", err: fmt.Errorf(`ent: validator failed for field "Group.model_type": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DefaultMappedModel(); ok {
 		if err := group.DefaultMappedModelValidator(v); err != nil {
 			return &ValidationError{Name: "default_mapped_model", err: fmt.Errorf(`ent: validator failed for field "Group.default_mapped_model": %w`, err)}
@@ -4490,6 +4531,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.DisplayCategory(); ok {
 		_spec.SetField(group.FieldDisplayCategory, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ModelType(); ok {
+		_spec.SetField(group.FieldModelType, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.AllowMessagesDispatch(); ok {
 		_spec.SetField(group.FieldAllowMessagesDispatch, field.TypeBool, value)

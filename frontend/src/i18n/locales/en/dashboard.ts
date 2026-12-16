@@ -663,6 +663,7 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    types: { text: 'Text', image: 'Image', audio: 'Audio', video: 'Video' },
     title: 'Model Plaza',
     description: 'Browse available models and pricing by group',
     loading: 'Loading...',
@@ -671,6 +672,9 @@ export default {
     noSearchResult: 'No matching models',
     anonymousHint: 'Sign in to see your exclusive groups and personal rates',
     filters: {
+      catalog: 'Group catalog',
+      allGroups: 'All groups',
+      modelType: 'Model type',
       platformLabel: 'Platform',
       groupLabel: 'Group',
       rateLabel: 'Rate',
@@ -695,6 +699,20 @@ export default {
     detail: {
       noModels: 'No models configured for this group',
       noPricing: 'Pricing not configured',
+      viewDetails: 'View details',
+      viewModelDetails: 'View details for {model}',
+      standardPrice: 'Standard price',
+      contextTiers: 'Context tiers',
+      priceTiers: 'Price tiers',
+      resolutionTiers: 'Resolution tiers',
+      cacheWrite: 'Cache write',
+      cacheRead: 'Cache read',
+      cacheWrite1h: 'Cache write (1 hour)',
+      cacheWrite12h: 'Cache write (12 hours)',
+      timePeriod: 'Time-based pricing {period}',
+      reasoning: 'Reasoning effort multipliers',
+      reasoningHint: 'The forwarded reasoning effort determines the multiplier for the entire request’s cost and quota usage. Unconfigured levels use 1×.',
+      officialReference: 'Official reference prices',
       peakNote: 'Peak hours {window}: billing rate ×{multiplier}',
       longContextDisabledNote: 'Long-context tier pricing is disabled for this group: requests above the threshold are billed at the base tier; official tiers are for reference only'
     },

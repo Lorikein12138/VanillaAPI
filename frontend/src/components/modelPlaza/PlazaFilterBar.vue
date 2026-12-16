@@ -1,175 +1,116 @@
 <template>
-  <div class="space-y-3">
-    <!-- 一级:平台 -->
-    <div class="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
-      <span class="shrink-0 font-mono text-xs font-medium uppercase tracking-[0.08em] text-gray-600 sm:w-20 sm:pt-2 dark:text-dark-300">
-        {{ t('modelPlaza.filters.platformLabel') }}
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
+  <div class="grid min-w-0 gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
+    <aside class="min-w-0">
+      <button
+        ref="catalogTrigger"
+        type="button"
+        class="flex w-full items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left text-sm font-semibold dark:border-dark-700 dark:bg-dark-800 lg:hidden"
+        :aria-expanded="sidebarOpen"
+        @click="sidebarOpen = !sidebarOpen"
+      >
+        <span class="min-w-0 break-words">{{ t('modelPlaza.filters.catalog') }} · {{ selectionLabel }}</span>
+        <Icon name="chevronDown" size="sm" class="shrink-0" :class="{ 'rotate-180': sidebarOpen }" />
+      </button>
+      <nav
+        :aria-label="t('modelPlaza.filters.catalog')"
+        class="catalog-scroll space-y-3 rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800/60 lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain"
+        :class="sidebarOpen ? 'mt-2 lg:mt-0' : 'hidden lg:block'"
+      >
         <button
-          v-for="p in ['all', ...platforms]"
-          :key="`platform-${p}`"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="p === 'all' ? chipClass(platform === 'all') : platform === p ? 'chip-tinted-active' : 'chip-tinted'"
-          :style="p === 'all' ? undefined : { '--chip-accent': platformAccentColor(p) }"
-          :aria-pressed="platform === p"
-          :disabled="p !== 'all' && !platformEnabled(p)"
-          @click="$emit('update:platform', p)"
+          class="catalog-option"
+          :aria-pressed="platform === 'all' && groupId === 'all'"
+          @click="selectPlatform('all')"
         >
-          <PlatformIcon v-if="p !== 'all'" :platform="p as GroupPlatform" size="xs" />
-          {{ p === 'all' ? t('modelPlaza.filters.all') : platformLabel(p) }}
+          {{ t('modelPlaza.filters.allGroups') }}
         </button>
-      </div>
-    </div>
 
-    <!-- 二级:分组(四类分区、类内按倍率升序,圆点标所属平台;当前组合下无结果的置灰) -->
-    <div class="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
-      <span class="shrink-0 font-mono text-xs font-medium uppercase tracking-[0.08em] text-gray-600 sm:w-20 sm:pt-2 dark:text-dark-300">
-        {{ t('modelPlaza.filters.groupLabel') }}
-      </span>
-      <div class="min-w-0 flex-1">
-        <button
-          type="button"
-          class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
-          :class="chipClass(groupId === 'all')"
-          :aria-pressed="groupId === 'all'"
-          @click="$emit('update:groupId', 'all')"
-        >
-          {{ t('modelPlaza.filters.all') }}
-        </button>
-        <div v-if="groupCategories.length > 0" class="mt-2 space-y-2">
-          <div
-            v-for="category in groupCategories"
-            :key="category.id"
-            role="group"
-            :aria-label="t(category.labelKey)"
-            class="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-4"
-          >
-            <div class="flex items-baseline gap-1.5 sm:w-28 sm:shrink-0 sm:pt-1">
-              <span class="font-serif text-base font-normal text-gray-950 dark:text-dark-50">
-                {{ t(category.labelKey) }}
-              </span>
-              <span class="font-mono text-[11px] tracking-[0.05em] text-primary-500 dark:text-primary-400">
-                {{ String(category.groups.length).padStart(2, '0') }}
-              </span>
-            </div>
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <div v-for="{ value, label, items } in platforms" :key="value" role="group" :aria-label="label">
+            <button
+              type="button"
+              class="catalog-option"
+              :aria-pressed="platform === value && groupId === 'all'"
+              @click="selectPlatform(value)"
+            >
+              <PlatformIcon v-if="!value.startsWith('custom:')" :platform="value" size="xs" />
+              <span class="min-w-0 break-words">{{ label }}</span>
+            </button>
+            <div class="ml-3 border-l border-gray-200 pl-2 dark:border-dark-700">
               <button
-                v-for="g in category.groups"
-                :key="`group-${g.id}`"
+                v-for="g in items"
+                :key="g.id"
                 type="button"
-                class="inline-flex min-w-0 max-w-full items-center gap-1.5 whitespace-normal break-words rounded-lg px-3 py-1.5 text-left text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-                :class="groupId === g.id ? 'chip-group-active' : 'chip-group'"
-                :style="{ '--chip-accent': platformAccentColor(g.platform) }"
+                class="catalog-option"
                 :aria-pressed="groupId === g.id"
-                :disabled="!groupEnabled(g)"
-                @click="$emit('update:groupId', g.id)"
+                @click="selectGroup(g.id)"
               >
-                <span class="chip-dot h-1.5 w-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
-                {{ g.name }}
+                <span class="min-w-0 flex-1 break-words">{{ g.name }}</span>
+                <span class="shrink-0 font-mono text-xs opacity-75">{{ g.rate }}×</span>
               </button>
             </div>
-          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="min-w-0 space-y-4">
+      <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800/60">
+        <div class="relative w-full">
+          <Icon name="search" size="sm" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            :value="search"
+            :aria-label="t('modelPlaza.filters.modelLabel')"
+            type="text"
+            :placeholder="t('modelPlaza.filters.searchPlaceholder')"
+            class="input rounded-lg py-1.5 pl-9 pr-9"
+            @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
+          />
+          <button
+            v-if="search"
+            type="button"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-primary-600 dark:text-dark-300"
+            :aria-label="t('common.clear')"
+            @click="$emit('update:search', '')"
+          >
+            <Icon name="x" size="xs" />
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="mr-1 text-xs font-semibold text-gray-500 dark:text-dark-400">{{ t('modelPlaza.filters.rateLabel') }}</span>
+          <button
+            v-for="option in rateOptions"
+            :key="option"
+            type="button"
+            class="rate-option"
+            :aria-pressed="rate === option"
+            @click="$emit('update:rate', option)"
+          >
+            {{ option === 'all' ? t('modelPlaza.filters.all') : `${option}×` }}
+          </button>
         </div>
       </div>
-    </div>
-
-    <!-- 三级:倍率(当前组合下不存在的置灰) -->
-    <div class="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
-      <span class="shrink-0 font-mono text-xs font-medium uppercase tracking-[0.08em] text-gray-600 sm:w-20 sm:pt-2 dark:text-dark-300">
-        {{ t('modelPlaza.filters.rateLabel') }}
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
-          :class="chipClass(rate === 'all')"
-          :aria-pressed="rate === 'all'"
-          @click="$emit('update:rate', 'all')"
-        >
-          {{ t('modelPlaza.filters.all') }}
-        </button>
-        <button
-          v-for="r in rates"
-          :key="`rate-${r}`"
-          type="button"
-          class="rounded-lg px-3 py-1.5 font-mono text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="chipClass(rate === r)"
-          :aria-pressed="rate === r"
-          :disabled="!rateEnabled(r)"
-          @click="$emit('update:rate', r)"
-        >
-          {{ r }}x
-        </button>
-      </div>
-    </div>
-
-    <!-- 四级:模型名搜索(纯前端过滤) -->
-    <div class="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
-      <span class="shrink-0 font-mono text-xs font-medium uppercase tracking-[0.08em] text-gray-600 sm:w-20 sm:pt-2 dark:text-dark-300">
-        {{ t('modelPlaza.filters.modelLabel') }}
-      </span>
-      <div class="relative w-full sm:w-72">
-        <Icon
-          name="search"
-          size="sm"
-          class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500"
-        />
-        <input
-          :value="search"
-          :aria-label="t('modelPlaza.filters.modelLabel')"
-          type="text"
-          :placeholder="t('modelPlaza.filters.searchPlaceholder')"
-          class="input rounded-lg py-1.5 pl-9 pr-9"
-          @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
-        />
-        <button
-          v-if="search"
-          type="button"
-          class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-gray-300"
-          :aria-label="t('common.clear')"
-          @click="$emit('update:search', '')"
-        >
-          <Icon name="x" size="xs" class="h-3.5 w-3.5" />
-        </button>
-      </div>
+      <slot />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import { platformAccentColor } from '@/utils/platformColors'
-import type { GroupPlatform } from '@/types'
-import { platformDisplayName } from '@/constants/platformCatalog'
-import { getGroupProvider, KEY_GROUP_PROVIDERS } from '@/utils/keyGroupProviders'
+import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
+
+type GroupOption = { id: number; name: string; platform: string; platformLabel?: string; rate: number }
 
 const props = defineProps<{
-  /** 数据中出现的平台(去重排序后)。 */
-  platforms: string[]
-  /** 全量分组(含平台与生效倍率),三个维度的置灰联动由此推导。 */
-  groups: Array<{
-    id: number
-    name: string
-    platform: string
-    rate: number
-    /** 管理员设置的展示分类,空则按平台归类。 */
-    display_category?: string
-  }>
-  /** 全量生效倍率去重升序。 */
+  groups: GroupOption[]
   rates: number[]
   platform: string
   groupId: number | 'all'
   rate: number | 'all'
-  /** 模型名搜索词(纯前端过滤)。 */
   search: string
 }>()
-
-defineEmits<{
+const emit = defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
   'update:rate': [value: number | 'all']
@@ -177,150 +118,73 @@ defineEmits<{
 }>()
 
 const { t } = useI18n()
+const sidebarOpen = ref(false)
+const catalogTrigger = ref<HTMLButtonElement | null>(null)
+const selectionLabel = computed(() => {
+  const selected = props.groups.find(group => group.id === props.groupId)
+  if (selected) return selected.name
+  const platform = platforms.value.find(option => option.value === props.platform)
+  return platform?.label ?? t('modelPlaza.filters.allGroups')
+})
+const rateOptions = computed(() => ['all' as const, ...props.rates])
+const platforms = computed(() => {
+  const byPlatform = new Map<string, GroupOption[]>()
+  const customOptions = new Map<string, { value: string; label: string }>()
+  for (const group of props.groups) {
+    if (group.platformLabel && !customOptions.has(group.platform)) {
+      customOptions.set(group.platform, { value: group.platform, label: group.platformLabel })
+    }
+    const list = byPlatform.get(group.platform)
+    if (list) list.push(group)
+    else byPlatform.set(group.platform, [group])
+  }
+  const custom = [...customOptions.values()].sort((a, b) => a.label.localeCompare(b.label))
+  return [...GROUP_PLATFORM_OPTIONS, ...custom].flatMap(option => {
+    const items = byPlatform.get(option.value)
+    if (!items) return []
+    return [{ ...option, items: items.sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name)) }]
+  })
+})
 
-const platformNameKeys: Partial<Record<string, string>> = {
-  anthropic: 'modelPlaza.filters.platformNames.anthropic',
-  deepseek: 'modelPlaza.filters.platformNames.deepseek',
-  openai: 'modelPlaza.filters.platformNames.openai',
-  minimax: 'modelPlaza.filters.platformNames.minimax',
-  gemini: 'modelPlaza.filters.platformNames.gemini',
-  grok: 'modelPlaza.filters.platformNames.grok',
-  kimi: 'modelPlaza.filters.platformNames.kimi',
-  zhipu: 'modelPlaza.filters.platformNames.zhipu'
+function selectPlatform(platform: string) {
+  emit('update:platform', platform)
+  closeCatalog()
 }
 
-// 只认自有键：constructor、__proto__ 等原型键不得命中继承成员。
-function platformLabel(platform: string): string {
-  const key = Object.prototype.hasOwnProperty.call(platformNameKeys, platform)
-    ? platformNameKeys[platform]
-    : undefined
-  return key ? t(key) : platformDisplayName(platform)
+function selectGroup(groupId: number) {
+  emit('update:groupId', groupId)
+  closeCatalog()
 }
 
-// 分类结果不在四类之内（如原型键取到继承成员）时归入 other，保证每个分组恰好出现一次。
-function groupCategory(group: {
-  platform: string
-  display_category?: string
-}): (typeof KEY_GROUP_PROVIDERS)[number] {
-  const provider = getGroupProvider(group)
-  return (KEY_GROUP_PROVIDERS as readonly unknown[]).includes(provider) ? provider : 'other'
-}
-
-const groupCategories = computed(() =>
-  KEY_GROUP_PROVIDERS.map((id) => ({
-    id,
-    labelKey: `keys.providers.${id}`,
-    // 类内按倍率从低到高;sort 稳定,同倍率保持原顺序。
-    groups: props.groups
-      .filter((group) => groupCategory(group) === id)
-      .sort((a, b) => a.rate - b.rate)
-  })).filter((category) => category.groups.length > 0)
-)
-
-/**
- * 三个维度互为约束(faceted):某选项可点 ⟺ 在「其他两维」当前选择下仍有分组命中。
- * 「全部」永远可点,作为解除本维约束的出口;可点项组合恒有结果,无需选择修正。
- */
-function platformEnabled(p: string): boolean {
-  return props.groups.some(
-    (g) =>
-      g.platform === p &&
-      (props.groupId === 'all' || g.id === props.groupId) &&
-      (props.rate === 'all' || g.rate === props.rate)
-  )
-}
-
-function groupEnabled(g: { platform: string; rate: number }): boolean {
-  return (
-    (props.platform === 'all' || g.platform === props.platform) &&
-    (props.rate === 'all' || g.rate === props.rate)
-  )
-}
-
-function rateEnabled(r: number): boolean {
-  return props.groups.some(
-    (g) =>
-      g.rate === r &&
-      (props.platform === 'all' || g.platform === props.platform) &&
-      (props.groupId === 'all' || g.id === props.groupId)
-  )
-}
-
-function chipClass(active: boolean): string {
-  return active
-    ? 'bg-gray-950 text-gray-50 dark:bg-dark-50 dark:text-gray-950'
-    : 'bg-white text-gray-600 ring-1 ring-inset ring-gray-200 enabled:hover:bg-gray-50 enabled:hover:text-gray-900 enabled:hover:ring-gray-300 dark:bg-dark-800/60 dark:text-dark-300 dark:ring-dark-700 dark:enabled:hover:bg-dark-800 dark:enabled:hover:text-white'
+function closeCatalog() {
+  if (!sidebarOpen.value) return
+  sidebarOpen.value = false
+  const trigger = catalogTrigger.value
+  if (trigger?.getClientRects().length) {
+    void nextTick(() => trigger.focus())
+  }
 }
 </script>
 
 <style scoped>
-/* 平台/分组 chip 的配色统一从 --chip-accent(平台主色)派生,新增平台无需扩展样式。
-   激活态与非激活态在模板上互斥挂载,避免选择器优先级互相覆盖。 */
-.chip-tinted {
-  color: var(--chip-accent);
-  color: color-mix(in srgb, var(--chip-accent) 78%, black);
-  background-color: color-mix(in srgb, var(--chip-accent) 9%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-accent) 25%, transparent);
+.catalog-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: theme('colors.gray.500') transparent;
+}
+.dark .catalog-scroll {
+  scrollbar-color: theme('colors.dark.400') transparent;
 }
 
-.chip-tinted:not(:disabled):hover {
-  background-color: color-mix(in srgb, var(--chip-accent) 16%, transparent);
+.catalog-option {
+  @apply flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-100 focus-visible:outline-primary-500 dark:text-dark-200 dark:hover:bg-dark-700;
 }
-
-.dark .chip-tinted {
-  color: color-mix(in srgb, var(--chip-accent) 72%, white);
-  background-color: color-mix(in srgb, var(--chip-accent) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-accent) 30%, transparent);
+.catalog-option[aria-pressed="true"] {
+  @apply bg-primary-50 font-semibold text-primary-800 dark:bg-primary-900/35 dark:text-primary-300;
 }
-
-.dark .chip-tinted:not(:disabled):hover {
-  background-color: color-mix(in srgb, var(--chip-accent) 18%, transparent);
+.rate-option {
+  @apply rounded-md border border-gray-200 px-2.5 py-1 font-mono text-xs text-gray-700 hover:bg-gray-100 focus-visible:outline-primary-500 dark:border-dark-600 dark:text-dark-200 dark:hover:bg-dark-700;
 }
-
-.chip-tinted-active {
-  color: #fff;
-  background-color: var(--chip-accent);
-  background-color: color-mix(in srgb, var(--chip-accent) 85%, black);
-  box-shadow: 0 1px 2px 0 color-mix(in srgb, var(--chip-accent) 35%, transparent);
-}
-
-.chip-tinted-active:not(:disabled):hover {
-  background-color: color-mix(in srgb, var(--chip-accent) 75%, black);
-}
-
-.dark .chip-tinted-active {
-  background-color: color-mix(in srgb, var(--chip-accent) 80%, transparent);
-}
-
-.dark .chip-tinted-active:not(:disabled):hover {
-  background-color: var(--chip-accent);
-}
-
-/* 分组 chip:中性暖灰底,平台只体现在 --chip-accent 圆点上;选中为陶土色实底。 */
-.chip-group {
-  @apply bg-white text-gray-700 ring-1 ring-inset ring-gray-200;
-  @apply dark:bg-dark-800/60 dark:text-dark-200 dark:ring-dark-700;
-}
-
-.chip-group:not(:disabled):hover {
-  @apply bg-gray-50 text-gray-950 ring-gray-300;
-  @apply dark:bg-dark-800 dark:text-white dark:ring-dark-600;
-}
-
-.chip-group-active {
-  @apply bg-primary-600 text-white shadow-sm;
-}
-
-.chip-group-active:not(:disabled):hover {
-  @apply bg-primary-700;
-}
-
-.chip-dot {
-  background-color: var(--chip-accent);
-}
-
-.chip-group-active .chip-dot {
-  background-color: currentColor;
-  opacity: 0.75;
+.rate-option[aria-pressed="true"] {
+  @apply border-primary-200 bg-primary-50 font-semibold text-primary-800 dark:border-primary-700 dark:bg-primary-900/35 dark:text-primary-300;
 }
 </style>

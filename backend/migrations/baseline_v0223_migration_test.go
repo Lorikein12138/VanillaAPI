@@ -19,7 +19,9 @@ const (
 	groupLifecycleMigration                     = "255_group_lifecycle_cleanup.sql"
 	baselineV0228OllamaCloudMonitorMigration    = "243_ollama_cloud_channel_monitor_provider.sql"
 	extendedMediaResolutionPricingMigration     = "256_group_extended_media_resolution_pricing.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 5
+	groupModelTypeMigration                     = "257_group_model_type.sql"
+	groupDisplayPlatformMigration               = "258_group_custom_display_platform.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 7
 )
 
 func isAccountTempUnschedulableMigration(name string) bool {
@@ -36,7 +38,9 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		accountTempUnschedulableRevisionMigration,
 		groupLifecycleMigration,
 		extendedMediaResolutionPricingMigration,
-	}, names[len(names)-5:])
+		groupModelTypeMigration,
+		groupDisplayPlatformMigration,
+	}, names[len(names)-7:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

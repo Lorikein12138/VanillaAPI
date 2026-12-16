@@ -100,6 +100,7 @@ type Group struct {
 	Status         string  `json:"status"`
 	// DisplayCategory 展示分类（二开）：空字符串表示按平台自动归类。
 	DisplayCategory string `json:"display_category"`
+	ModelType       string `json:"model_type"`
 
 	// I18n 名称与描述的各语言译文。只有管理端输出；用户侧接口经 Localized 把
 	// name/description 换成请求语言的版本后清空本字段。

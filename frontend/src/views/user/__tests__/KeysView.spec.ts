@@ -961,6 +961,18 @@ describe('user KeysView column settings', () => {
       expect(optionIds(wrapper)).toEqual([3, 4, 5, 6, 99])
     })
 
+    it('uses the legacy provider tabs for specific display platform overrides', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { id: 98, name: 'Compatible DeepSeek', platform: 'openai', display_category: 'deepseek', rate_multiplier: 1, subscription_type: 'standard' },
+        { id: 99, name: 'Gemini relay', platform: 'openai', display_category: 'gemini', rate_multiplier: 1, subscription_type: 'standard' }
+      ])
+      const wrapper = await openCreate()
+      await chooseProvider(wrapper, 'domestic')
+      expect(optionIds(wrapper)).toEqual([98])
+      await chooseProvider(wrapper, 'other')
+      expect(optionIds(wrapper)).toEqual([99])
+    })
+
     it('clears the previous group on provider change and submits only the newly selected group', async () => {
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
