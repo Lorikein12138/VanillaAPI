@@ -24,6 +24,7 @@ const (
 	baselineV0228OllamaCloudMonitorMigration = "243_ollama_cloud_channel_monitor_provider.sql"
 	baselineV0228MigrationCount              = 316
 	extendedMediaResolutionMigration         = "256_group_extended_media_resolution_pricing.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 1
 )
 
 type baselineV0228MigrationRecord struct {
@@ -126,7 +127,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 
 			require.NoError(t, ApplyMigrations(ctx, db))
 			after := readLedger()
-			require.Len(t, after, baselineV0228MigrationCount+1)
+			require.Len(t, after, currentMigrationCount)
 			for name, entry := range oldLedger {
 				require.Equal(t, entry, after[name], "Preserve checksum and applied_at for %s", name)
 			}
