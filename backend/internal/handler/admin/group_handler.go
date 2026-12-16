@@ -140,6 +140,7 @@ type simpleModeGroupResponse struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Platform    string `json:"platform"`
+	ModelType   string `json:"model_type"`
 	Status      string `json:"status"`
 
 	AccountCount            int64                        `json:"account_count,omitempty"`
@@ -158,6 +159,7 @@ func groupForSimpleMode(group *service.Group) *simpleModeGroupResponse {
 	}
 	return &simpleModeGroupResponse{
 		ID: group.ID, Name: group.Name, Description: group.Description, Platform: group.Platform,
+		ModelType:          service.EffectiveGroupModelType(group.ModelType),
 		ModelAllowlist:     dto.AdminGroupModelAllowlistFromService(group),
 		Status:             group.Status,
 		I18n:               group.I18n,
@@ -173,7 +175,7 @@ func sanitizeCreateGroupRequestForSimpleMode(req *CreateGroupRequest) {
 	}
 	allowed := CreateGroupRequest{
 		Name: req.Name, Description: req.Description, I18n: req.I18n,
-		Platform: req.Platform, ModelAllowlist: req.ModelAllowlist,
+		Platform: req.Platform, ModelAllowlist: req.ModelAllowlist, ModelType: req.ModelType,
 	}
 	allowed.RateMultiplier = 1
 	allowed.SubscriptionType = service.SubscriptionTypeStandard
@@ -186,7 +188,7 @@ func sanitizeUpdateGroupRequestForSimpleMode(req *UpdateGroupRequest) {
 	}
 	*req = UpdateGroupRequest{
 		Name: req.Name, Description: req.Description, I18n: req.I18n,
-		ModelAllowlist: req.ModelAllowlist,
+		ModelAllowlist: req.ModelAllowlist, ModelType: req.ModelType,
 	}
 }
 
@@ -263,6 +265,7 @@ type CreateGroupRequest struct {
 	RPMLimit int `json:"rpm_limit"`
 	// 展示分类（二开）：空字符串按平台自动归类，可选 anthropic/openai/domestic/other。
 	DisplayCategory string `json:"display_category"`
+	ModelType       string `json:"model_type"`
 	// Anthropic/OpenAI 请求推理强度上限，空字符串表示不限制。
 	MaxReasoningEffort string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制：downgrade（默认）或 deny。
@@ -347,6 +350,7 @@ type UpdateGroupRequest struct {
 	RPMLimit *int `json:"rpm_limit"`
 	// 展示分类（二开）；空字符串恢复自动，nil 不修改。
 	DisplayCategory *string `json:"display_category"`
+	ModelType       *string `json:"model_type"`
 	// Anthropic/OpenAI 请求推理强度上限；空字符串清除，nil 不修改。
 	MaxReasoningEffort *string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制；空字符串视为 downgrade，nil 不修改。
@@ -754,6 +758,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		CodexModelsManifestConfig:       req.CodexModelsManifestConfig,
 		RPMLimit:                        req.RPMLimit,
 		DisplayCategory:                 req.DisplayCategory,
+		ModelType:                       req.ModelType,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,
@@ -908,6 +913,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		CodexModelsManifestConfig:       req.CodexModelsManifestConfig,
 		RPMLimit:                        req.RPMLimit,
 		DisplayCategory:                 req.DisplayCategory,
+		ModelType:                       req.ModelType,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
 		ReasoningEffortMappings:         req.ReasoningEffortMappings,

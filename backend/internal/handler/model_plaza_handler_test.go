@@ -87,7 +87,7 @@ func TestModelPlazaHandler_NilSettingServiceFailsClosed404(t *testing.T) {
 
 func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 	g := service.PlazaGroup{
-		ID: 2, Name: "vip", Description: "d", Platform: "anthropic",
+		ID: 2, Name: "vip", Description: "d", Platform: "anthropic", ModelType: "audio",
 		SubscriptionType: "standard", RateMultiplier: 1, IsExclusive: true,
 		ImageRateIndependent: true, ImageRateMultiplier: 1,
 		VideoRateIndependent: true, VideoRateMultiplier: 0.7,
@@ -125,6 +125,7 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 	}
 	require.InDelta(t, 0.5, decoded["user_rate_multiplier"].(float64), 1e-9)
 	require.Equal(t, true, decoded["video_rate_independent"])
+	require.Equal(t, "audio", decoded["model_type"])
 	require.Equal(t, 0.7, decoded["video_rate_multiplier"])
 
 	// 模型条目:pricing + official_pricing 并存;official 缺失字段输出 null 而非省略

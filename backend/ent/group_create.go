@@ -766,6 +766,20 @@ func (_c *GroupCreate) SetNillableDisplayCategory(v *string) *GroupCreate {
 	return _c
 }
 
+// SetModelType sets the "model_type" field.
+func (_c *GroupCreate) SetModelType(v string) *GroupCreate {
+	_c.mutation.SetModelType(v)
+	return _c
+}
+
+// SetNillableModelType sets the "model_type" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableModelType(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetModelType(*v)
+	}
+	return _c
+}
+
 // SetAllowMessagesDispatch sets the "allow_messages_dispatch" field.
 func (_c *GroupCreate) SetAllowMessagesDispatch(v bool) *GroupCreate {
 	_c.mutation.SetAllowMessagesDispatch(v)
@@ -1259,6 +1273,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultDisplayCategory
 		_c.mutation.SetDisplayCategory(v)
 	}
+	if _, ok := _c.mutation.ModelType(); !ok {
+		v := group.DefaultModelType
+		_c.mutation.SetModelType(v)
+	}
 	if _, ok := _c.mutation.AllowMessagesDispatch(); !ok {
 		v := group.DefaultAllowMessagesDispatch
 		_c.mutation.SetAllowMessagesDispatch(v)
@@ -1484,6 +1502,14 @@ func (_c *GroupCreate) check() error {
 	if v, ok := _c.mutation.DisplayCategory(); ok {
 		if err := group.DisplayCategoryValidator(v); err != nil {
 			return &ValidationError{Name: "display_category", err: fmt.Errorf(`ent: validator failed for field "Group.display_category": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.ModelType(); !ok {
+		return &ValidationError{Name: "model_type", err: errors.New(`ent: missing required field "Group.model_type"`)}
+	}
+	if v, ok := _c.mutation.ModelType(); ok {
+		if err := group.ModelTypeValidator(v); err != nil {
+			return &ValidationError{Name: "model_type", err: fmt.Errorf(`ent: validator failed for field "Group.model_type": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.AllowMessagesDispatch(); !ok {
@@ -1805,6 +1831,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DisplayCategory(); ok {
 		_spec.SetField(group.FieldDisplayCategory, field.TypeString, value)
 		_node.DisplayCategory = value
+	}
+	if value, ok := _c.mutation.ModelType(); ok {
+		_spec.SetField(group.FieldModelType, field.TypeString, value)
+		_node.ModelType = value
 	}
 	if value, ok := _c.mutation.AllowMessagesDispatch(); ok {
 		_spec.SetField(group.FieldAllowMessagesDispatch, field.TypeBool, value)
@@ -2997,6 +3027,18 @@ func (u *GroupUpsert) SetDisplayCategory(v string) *GroupUpsert {
 // UpdateDisplayCategory sets the "display_category" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateDisplayCategory() *GroupUpsert {
 	u.SetExcluded(group.FieldDisplayCategory)
+	return u
+}
+
+// SetModelType sets the "model_type" field.
+func (u *GroupUpsert) SetModelType(v string) *GroupUpsert {
+	u.Set(group.FieldModelType, v)
+	return u
+}
+
+// UpdateModelType sets the "model_type" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateModelType() *GroupUpsert {
+	u.SetExcluded(group.FieldModelType)
 	return u
 }
 
@@ -4406,6 +4448,20 @@ func (u *GroupUpsertOne) SetDisplayCategory(v string) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateDisplayCategory() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateDisplayCategory()
+	})
+}
+
+// SetModelType sets the "model_type" field.
+func (u *GroupUpsertOne) SetModelType(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetModelType(v)
+	})
+}
+
+// UpdateModelType sets the "model_type" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateModelType() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateModelType()
 	})
 }
 
@@ -6020,6 +6076,20 @@ func (u *GroupUpsertBulk) SetDisplayCategory(v string) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateDisplayCategory() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateDisplayCategory()
+	})
+}
+
+// SetModelType sets the "model_type" field.
+func (u *GroupUpsertBulk) SetModelType(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetModelType(v)
+	})
+}
+
+// UpdateModelType sets the "model_type" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateModelType() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateModelType()
 	})
 }
 

@@ -675,7 +675,23 @@
           </select>
           <p class="input-hint">{{ t("admin.groups.copyAccounts.hint") }}</p>
         </div>
+        <div>
+          <label for="create-group-model-type" class="input-label">{{ t("admin.groups.form.modelType") }}</label>
+          <Select
+            v-model="createForm.model_type"
+            id="create-group-model-type"
+            data-testid="create-group-model-type"
+            :aria-label="t('admin.groups.form.modelType')"
+            :options="modelTypeOptions"
+          />
+          <p class="input-hint">{{ t("admin.groups.form.modelTypeHint") }}</p>
+        </div>
         <template v-if="!authStore.isSimpleMode">
+        <GroupDisplayPlatformField
+          id="create-group-display-category"
+          v-model="createForm.display_category"
+          :saved-values="savedDisplayPlatforms"
+        />
         <div>
           <label class="input-label">{{
             t("admin.groups.form.rateMultiplier")
@@ -702,15 +718,6 @@
             :placeholder="t('admin.groups.form.rpmLimitPlaceholder')"
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
-        </div>
-        <div>
-          <label class="input-label">{{ t("admin.groups.form.displayCategory") }}</label>
-          <Select
-            v-model="createForm.display_category"
-            :options="displayCategoryOptions"
-            data-testid="create-group-display-category"
-          />
-          <p class="input-hint">{{ t("admin.groups.form.displayCategoryHint") }}</p>
         </div>
         <ReasoningEffortPolicyFields
           v-if="supportsReasoningEffortPolicyPlatform(createForm.platform)"
@@ -2165,7 +2172,24 @@
           />
           <p class="input-hint">{{ t("admin.groups.platformNotEditable") }}</p>
         </div>
+        <div>
+          <label for="edit-group-model-type" class="input-label">{{ t("admin.groups.form.modelType") }}</label>
+          <Select
+            v-model="editForm.model_type"
+            id="edit-group-model-type"
+            data-testid="edit-group-model-type"
+            :aria-label="t('admin.groups.form.modelType')"
+            :options="modelTypeOptions"
+          />
+          <p class="input-hint">{{ t("admin.groups.form.modelTypeHint") }}</p>
+        </div>
         <template v-if="!authStore.isSimpleMode">
+        <GroupDisplayPlatformField
+          id="edit-group-display-category"
+          :model-value="editForm.display_category ?? editingGroup.display_category"
+          :saved-values="savedDisplayPlatforms"
+          @update:model-value="editForm.display_category = $event"
+        />
         <!-- 从分组复制账号（编辑时） -->
         <div v-if="copyAccountsGroupOptionsForEdit.length > 0">
           <div class="mb-1.5 flex items-center gap-1">
@@ -2270,15 +2294,6 @@
             :placeholder="t('admin.groups.form.rpmLimitPlaceholder')"
           />
           <p class="input-hint">{{ t("admin.groups.form.rpmLimitHint") }}</p>
-        </div>
-        <div>
-          <label class="input-label">{{ t("admin.groups.form.displayCategory") }}</label>
-          <Select
-            v-model="editForm.display_category"
-            :options="displayCategoryOptions"
-            data-testid="edit-group-display-category"
-          />
-          <p class="input-hint">{{ t("admin.groups.form.displayCategoryHint") }}</p>
         </div>
         <ReasoningEffortPolicyFields
           v-if="supportsReasoningEffortPolicyPlatform(editForm.platform)"
@@ -4263,6 +4278,7 @@ import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { adminAPI } from "@/api/admin";
+import { GROUP_MODEL_TYPES } from "@/types";
 import type {
   AdminGroup,
   CodexModelsManifestConfig,
@@ -4272,6 +4288,7 @@ import type {
   CompositeRouteEndpoint,
   CompositeRouteMatchType,
   GroupDisplayCategory,
+  GroupModelType,
   GroupI18n,
   GroupPlatform,
   SubscriptionType,
@@ -4295,6 +4312,7 @@ import Select from "@/components/common/Select.vue";
 import PlatformIcon from "@/components/common/PlatformIcon.vue";
 import { platformLabel } from "@/utils/platformColors";
 import Icon from "@/components/icons/Icon.vue";
+import GroupDisplayPlatformField from "@/components/admin/group/GroupDisplayPlatformField.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
@@ -4623,14 +4641,25 @@ const platformOptions = computed(() =>
   ),
 );
 
-// 展示分类（二开）：决定模型广场与创建密钥里的归类，空值按平台自动归类。
-const displayCategoryOptions = computed(() => [
-  { value: "", label: t("admin.groups.form.displayCategoryAuto") },
-  { value: "anthropic", label: t("keys.providers.anthropic") },
-  { value: "openai", label: t("keys.providers.openai") },
-  { value: "domestic", label: t("keys.providers.domestic") },
-  { value: "other", label: t("keys.providers.other") },
-]);
+const modelTypeOptions = computed(() =>
+  GROUP_MODEL_TYPES.map((value) => ({ value, label: t(`modelPlaza.types.${value}`) })),
+);
+
+const savedDisplayPlatforms = ref<GroupDisplayCategory[]>([]);
+let displayPlatformsRequest = 0;
+
+async function loadDisplayPlatforms() {
+  if (authStore.isSimpleMode) return;
+  const request = ++displayPlatformsRequest;
+  try {
+    const allGroups = await adminAPI.groups.getAllIncludingInactive();
+    if (request !== displayPlatformsRequest) return;
+    savedDisplayPlatforms.value = allGroups.flatMap(group => group.display_category ?? []);
+  } catch (error) {
+    if (request !== displayPlatformsRequest) return;
+    console.error("Error loading group display platforms:", error);
+  }
+}
 
 const platformFilterOptions = computed(() => [
   { value: "", label: t("admin.groups.allPlatforms") },
@@ -5071,6 +5100,7 @@ const createForm = reactive({
   rpm_limit: 0 as number,
   // 展示分类（二开）：空 = 按平台自动归类
   display_category: "" as GroupDisplayCategory,
+  model_type: "text" as GroupModelType,
   max_reasoning_effort: "",
   max_reasoning_effort_over_limit: reasoningEffortOverLimitDowngrade,
   reasoning_effort_mappings: [] as ReasoningEffortMappingRow[],
@@ -5453,7 +5483,8 @@ const editForm = reactive({
   copy_accounts_from_group_ids: [] as number[],
   // 分组级 RPM 限制（每用户每分钟最大请求数；0 = 不限制）
   rpm_limit: 0 as number,
-  display_category: "" as GroupDisplayCategory,
+  display_category: undefined as GroupDisplayCategory | undefined,
+  model_type: "text" as GroupModelType,
   max_reasoning_effort: "",
   max_reasoning_effort_over_limit: reasoningEffortOverLimitDowngrade,
   reasoning_effort_mappings: [] as ReasoningEffortMappingRow[],
@@ -5889,6 +5920,7 @@ const handleSort = (key: string, order: 'asc' | 'desc') => {
 
 const openCreateModal = () => {
   showCreateModal.value = true;
+  void loadDisplayPlatforms();
   loadModelAllowlistCandidates("create", 0, createForm.platform);
 };
 
@@ -5957,6 +5989,7 @@ const closeCreateModal = () => {
   createForm.copy_accounts_from_group_ids = [];
   createForm.rpm_limit = 0;
   createForm.display_category = "";
+  createForm.model_type = "text";
   createForm.max_reasoning_effort = "";
   createForm.max_reasoning_effort_over_limit = reasoningEffortOverLimitDowngrade;
   createForm.reasoning_effort_mappings = [];
@@ -6165,6 +6198,7 @@ const handleCreateGroup = async () => {
           description: createForm.description,
           i18n: createForm.i18n,
           platform: createForm.platform,
+          model_type: createForm.model_type,
         }
       : requestData;
     await adminAPI.groups.create(payload);
@@ -6188,6 +6222,7 @@ const handleCreateGroup = async () => {
 
 const handleEdit = async (group: AdminGroup) => {
   editingGroup.value = group;
+  void loadDisplayPlatforms();
   editForm.name = group.name;
   editForm.description = group.description || "";
   editForm.i18n = Object.fromEntries(
@@ -6277,7 +6312,8 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.mcp_xml_inject = group.mcp_xml_inject ?? true;
   editForm.copy_accounts_from_group_ids = []; // 复制账号字段每次编辑时重置为空
   editForm.rpm_limit = group.rpm_limit ?? 0;
-  editForm.display_category = group.display_category ?? "";
+  editForm.display_category = undefined;
+  editForm.model_type = group.model_type ?? "text";
   editForm.max_reasoning_effort = normalizeReasoningEffortForPlatform(
     group.platform,
     group.max_reasoning_effort,
@@ -6403,8 +6439,10 @@ const handleUpdateGroup = async () => {
   submitting.value = true;
   try {
     // 转换 fallback_group_id: null -> 0 (后端使用 0 表示清除)
+    const { display_category, ...fields } = editForm;
     const payload = {
-      ...editForm,
+      ...fields,
+      ...(display_category === undefined ? {} : { display_category }),
       force_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.force_openai_fast,
@@ -6539,6 +6577,7 @@ const handleUpdateGroup = async () => {
           name: editForm.name,
           description: editForm.description,
           i18n: editForm.i18n,
+          model_type: editForm.model_type,
         }
       : payload;
     await adminAPI.groups.update(editingGroup.value.id, requestData);

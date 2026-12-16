@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
@@ -104,6 +106,7 @@ type Group struct {
 	SortOrder int
 	// DisplayCategory 展示分类（二开）：模型广场与创建密钥的分组归类，空字符串表示按平台自动归类。
 	DisplayCategory string
+	ModelType       string
 
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
 	AllowMessagesDispatch       bool
@@ -502,22 +505,58 @@ func (g *Group) GetSearchPricePer1k() *float64 {
 
 // 分组展示分类（二开）：模型广场与创建密钥按它归类；空字符串表示按平台自动归类。
 const (
-	GroupDisplayCategoryAuto      = ""
-	GroupDisplayCategoryAnthropic = "anthropic"
-	GroupDisplayCategoryOpenAI    = "openai"
-	GroupDisplayCategoryDomestic  = "domestic"
-	GroupDisplayCategoryOther     = "other"
+	GroupDisplayCategoryAuto     = ""
+	GroupDisplayCategoryDomestic = "domestic"
+	GroupDisplayCategoryOther    = "other"
 )
 
 // NormalizeGroupDisplayCategory 校验并归一化分组展示分类；auto 与空字符串都视为自动。
 func NormalizeGroupDisplayCategory(raw string) (string, error) {
-	value := strings.ToLower(strings.TrimSpace(raw))
+	trimmed := strings.TrimSpace(raw)
+	if prefix, name, ok := strings.Cut(trimmed, ":"); ok && strings.EqualFold(prefix, "custom") {
+		label := strings.TrimSpace(name)
+		if label == "" || !utf8.ValidString(raw) || utf8.RuneCountInString(label) > 48 || strings.ContainsFunc(raw, unicode.IsControl) {
+			return "", errors.New("display_category custom name must contain 1 to 48 Unicode characters without control characters")
+		}
+		if id := strings.ToLower(label); domain.IsGroupPlatform(id) {
+			return id, nil
+		}
+		for _, platform := range domain.Platforms() {
+			if strings.EqualFold(label, platform.DisplayName) {
+				return platform.ID, nil
+			}
+		}
+		return "custom:" + label, nil
+	}
+	value := strings.ToLower(trimmed)
 	switch value {
 	case GroupDisplayCategoryAuto, "auto":
 		return GroupDisplayCategoryAuto, nil
-	case GroupDisplayCategoryAnthropic, GroupDisplayCategoryOpenAI, GroupDisplayCategoryDomestic, GroupDisplayCategoryOther:
+	case GroupDisplayCategoryDomestic, GroupDisplayCategoryOther:
+		return value, nil
+	}
+	if domain.IsGroupPlatform(value) {
+		return value, nil
+	}
+	return "", fmt.Errorf("display_category must be a registered group platform, custom name, domestic, other, or empty, got %q", raw)
+}
+
+const GroupModelTypeText = "text"
+
+// EffectiveGroupModelType supplies the catalog default for groups without a stored type.
+func EffectiveGroupModelType(value string) string {
+	if value == "" {
+		return GroupModelTypeText
+	}
+	return value
+}
+
+func normalizeGroupModelType(value string) (string, error) {
+	value = EffectiveGroupModelType(value)
+	switch value {
+	case GroupModelTypeText, "image", "audio", "video":
 		return value, nil
 	default:
-		return "", fmt.Errorf("display_category must be one of anthropic/openai/domestic/other or empty, got %q", raw)
+		return "", fmt.Errorf("model_type must be one of text/image/audio/video, got %q", value)
 	}
 }

@@ -87,24 +87,16 @@ function mountContent(
   return { wrapper, i18n }
 }
 
-function filterRow(wrapper: VueWrapper, label: string): HTMLElement {
-  const labelElement = Array.from(wrapper.element.querySelectorAll('span')).find(
-    (element) => element.textContent?.trim() === label
-  )
-  if (!labelElement?.parentElement) throw new Error(`Filter row not found: ${label}`)
-  return labelElement.parentElement
-}
-
-function buttonInRow(wrapper: VueWrapper, rowLabel: string, buttonLabel: string): HTMLButtonElement {
-  const button = Array.from(filterRow(wrapper, rowLabel).querySelectorAll('button')).find(
+function button(wrapper: VueWrapper, buttonLabel: string): HTMLButtonElement {
+  const found = Array.from(wrapper.element.querySelectorAll('button')).find(
     (element) => element.textContent?.trim() === buttonLabel
   )
-  if (!button) throw new Error(`Button not found: ${rowLabel} / ${buttonLabel}`)
-  return button
+  if (!found) throw new Error(`Button not found: ${buttonLabel}`)
+  return found
 }
 
-async function clickButton(wrapper: VueWrapper, rowLabel: string, buttonLabel: string): Promise<void> {
-  buttonInRow(wrapper, rowLabel, buttonLabel).click()
+async function clickButton(wrapper: VueWrapper, buttonLabel: string): Promise<void> {
+  button(wrapper, buttonLabel).click()
   await nextTick()
 }
 
@@ -119,6 +111,54 @@ afterEach(() => {
 })
 
 describe('ModelPlazaContent filter integration', () => {
+  it('shows legacy groups under Text and opens the matching media type for an exact deep link', async () => {
+    const { wrapper } = mountContent(response([
+      plazaGroup(1, 'Legacy', 'openai', 1, ['chat']),
+      { ...plazaGroup(2, 'Images', 'openai', 2, ['make-image']), model_type: 'image' },
+      { ...plazaGroup(3, 'Video', 'openai', 3, ['animate']), model_type: 'video' }
+    ]))
+    expect(visibleGroupIds(wrapper)).toEqual(['1'])
+    await wrapper.setProps({ initialSearch: 'make-image' })
+    expect(visibleGroupIds(wrapper)).toEqual(['2'])
+    expect(wrapper.get('[data-model-type="image"]').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('input').setValue('')
+    await wrapper.get('[data-model-type="video"]').trigger('click')
+    expect(visibleGroupIds(wrapper)).toEqual(['3'])
+    wrapper.unmount()
+  })
+  it('routes an OpenAI-backed group through the specific display platform', async () => {
+    const { wrapper } = mountContent(response([
+      plazaGroup(1, 'GPT', 'openai', 1, ['gpt']),
+      { ...plazaGroup(2, 'Doubao', 'openai', 0.5, ['doubao']), display_category: 'deepseek' },
+      { ...plazaGroup(3, 'Images', 'gemini', 1, ['image-model']), model_type: 'image' }
+    ]))
+    expect(wrapper.find('[aria-label="Gemini"]').exists()).toBe(false)
+    await clickButton(wrapper, 'DeepSeek')
+    expect(visibleGroupIds(wrapper)).toEqual(['2'])
+    expect(wrapper.getComponent(PlazaGroupSectionStub).props('group').platform).toBe('openai')
+    await clickButton(wrapper, 'OpenAI')
+    expect(visibleGroupIds(wrapper)).toEqual(['1'])
+    await wrapper.get('[data-model-type="image"]').trigger('click')
+    expect(wrapper.find('[aria-label="OpenAI"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Gemini"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('filters both case variants of a custom platform and resets on an unrelated type', async () => {
+    const { wrapper } = mountContent(response([
+      { ...plazaGroup(1, 'Qwen A', 'openai', 1, ['qwen-a']), display_category: 'custom:Qwen' },
+      { ...plazaGroup(2, 'Qwen B', 'composite', 2, ['qwen-b']), display_category: 'custom:QWEN' },
+      plazaGroup(3, 'GPT', 'openai', 1, ['gpt']),
+      { ...plazaGroup(4, 'Images', 'gemini', 1, ['art']), model_type: 'image' }
+    ]))
+    expect(wrapper.findAll('[role="group"][aria-label="Qwen"]')).toHaveLength(1)
+    await clickButton(wrapper, 'Qwen')
+    expect(visibleGroupIds(wrapper)).toEqual(['1', '2'])
+    await wrapper.get('[data-model-type="image"]').trigger('click')
+    expect(visibleGroupIds(wrapper)).toEqual(['4'])
+    wrapper.unmount()
+  })
+
   it('passes the official pricing switch from the response to each group', async () => {
     const data = response([plazaGroup(1, 'OpenAI group', 'openai', 1, ['model'])])
     const { wrapper } = mountContent(data)
@@ -155,27 +195,26 @@ describe('ModelPlazaContent filter integration', () => {
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10', '14'])
     expect(wrapper.find('[data-group-id="10"] output').text()).toBe('rate:0.5')
 
-    await clickButton(wrapper, 'Rate', '0.5x')
+    await clickButton(wrapper, '0.5×')
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10'])
-    await clickButton(wrapper, 'Platform', 'OpenAI')
+    await clickButton(wrapper, 'OpenAI')
     expect(visibleGroupIds(wrapper)).toEqual(['10'])
-    await clickButton(wrapper, 'Group', 'Zulu')
+    await clickButton(wrapper, 'Zulu0.5×')
     expect(visibleGroupIds(wrapper)).toEqual(['10'])
+    expect(button(wrapper, 'Zulu0.5×').getAttribute('aria-pressed')).toBe('true')
 
-    await clickButton(wrapper, 'Group', 'All')
-    expect(visibleGroupIds(wrapper)).toEqual(['10'])
-    expect(buttonInRow(wrapper, 'Platform', 'OpenAI').classList.contains('chip-tinted-active')).toBe(true)
-    expect(buttonInRow(wrapper, 'Rate', '0.5x').classList.contains('bg-gray-950')).toBe(true)
+    await clickButton(wrapper, 'OpenAI')
+    expect(button(wrapper, 'OpenAI').getAttribute('aria-pressed')).toBe('true')
+    expect(button(wrapper, '0.5×').getAttribute('aria-pressed')).toBe('true')
 
-    await clickButton(wrapper, 'Platform', 'All')
+    await clickButton(wrapper, 'All groups')
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10'])
-    await clickButton(wrapper, 'Rate', 'All')
+    await clickButton(wrapper, 'All')
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10', '14'])
 
-    await clickButton(wrapper, 'Platform', 'DeepSeek')
+    await clickButton(wrapper, 'DeepSeek')
     expect(visibleGroupIds(wrapper)).toEqual(['12'])
-    await clickButton(wrapper, 'Platform', 'All')
-    await clickButton(wrapper, 'Platform', 'Kimi')
+    await clickButton(wrapper, 'Kimi')
     expect(visibleGroupIds(wrapper)).toEqual(['13'])
 
     expect(getModelPlaza).not.toHaveBeenCalled()
@@ -203,8 +242,8 @@ describe('ModelPlazaContent filter integration', () => {
     await wrapper.find('input').setValue('')
     expect(visibleGroupIds(wrapper)).toEqual(['2', '1'])
     expect(wrapper.find('[data-group-id="1"] ul').text()).toContain('Second model')
-    expect(Array.from(wrapper.element.querySelectorAll('[role="group"]')).map((node) => node.getAttribute('aria-label'))).toEqual([
-      'OpenAI', 'Chinese AI'
+    expect(Array.from(wrapper.element.querySelectorAll('nav [role="group"]')).map((node) => node.getAttribute('aria-label'))).toEqual([
+      'OpenAI', 'Kimi'
     ])
     expect(getModelPlaza).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -223,14 +262,14 @@ describe('ModelPlazaContent filter integration', () => {
 
     expect(wrapper.find('h1').exists()).toBe(!embedded)
     expect(visibleGroupIds(wrapper)).toEqual(['2', '1'])
-    expect(Array.from(wrapper.element.querySelectorAll('[role="group"]')).map((node) => node.getAttribute('aria-label'))).toEqual([
-      'OpenAI', 'Chinese AI'
+    expect(Array.from(wrapper.element.querySelectorAll('nav [role="group"]')).map((node) => node.getAttribute('aria-label'))).toEqual([
+      'OpenAI', 'Kimi'
     ])
 
     await wrapper.setProps({ response: restrictedResponse })
     expect(visibleGroupIds(wrapper)).toEqual(['30'])
-    expect(Array.from(wrapper.element.querySelectorAll('[role="group"]')).map((node) => node.getAttribute('aria-label'))).toEqual([
-      'Other'
+    expect(Array.from(wrapper.element.querySelectorAll('nav [role="group"]')).map((node) => node.getAttribute('aria-label'))).toEqual([
+      'Gemini'
     ])
     expect(wrapper.text()).toContain('Gemini visible')
     expect(wrapper.text()).not.toContain('OpenAI visible')

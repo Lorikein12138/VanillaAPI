@@ -1,3 +1,4 @@
+import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
 import type { GroupPlatform } from '@/types'
 
 export type KeyGroupProvider = 'anthropic' | 'openai' | 'domestic' | 'other'
@@ -24,7 +25,9 @@ const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
 }
 
 export function getKeyGroupProvider(platform: GroupPlatform): KeyGroupProvider {
-  return PROVIDER_BY_PLATFORM[platform] ?? 'other'
+  return Object.prototype.hasOwnProperty.call(PROVIDER_BY_PLATFORM, platform)
+    ? PROVIDER_BY_PLATFORM[platform]
+    : 'other'
 }
 
 function isKeyGroupProvider(value: unknown): value is KeyGroupProvider {
@@ -32,15 +35,15 @@ function isKeyGroupProvider(value: unknown): value is KeyGroupProvider {
 }
 
 /**
- * 分组归类：管理员设置的展示分类优先（如 openai 平台承载的豆包分组归入国产模型），
- * 未设置时按平台自动归类。
+ * 四类视图优先使用分组的展示分类，具体展示平台沿用对应平台的类别。
  */
 export function getGroupProvider(group: {
   platform: string
   display_category?: string | null
 }): KeyGroupProvider {
   if (isKeyGroupProvider(group.display_category)) return group.display_category
-  return getKeyGroupProvider(group.platform as GroupPlatform)
+  const override = GROUP_PLATFORM_OPTIONS.find(option => option.value === group.display_category)
+  return getKeyGroupProvider(override?.value ?? group.platform)
 }
 
 export function groupProviderRank(group: { platform?: string; display_category?: string | null }) {

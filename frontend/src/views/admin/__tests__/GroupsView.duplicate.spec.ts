@@ -40,6 +40,7 @@ vi.mock('@/api/admin', () => ({
       getCapacitySummary,
       getLiveCapability,
       getAll: vi.fn(),
+      getAllIncludingInactive: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
       update: updateGroup,
       delete: vi.fn(),

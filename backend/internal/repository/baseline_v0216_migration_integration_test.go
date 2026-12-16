@@ -44,6 +44,8 @@ var baselineV0216CurrentMigrationNames = []string{
 	baselineV0222UltrafastMigration,
 	baselineV0222NonblockingRollupMigration,
 	extendedMediaResolutionMigration,
+	groupModelTypeMigration,
+	groupDisplayPlatformMigration,
 }
 
 type baselineV0216MigrationRecord struct {

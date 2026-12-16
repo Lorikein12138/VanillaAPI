@@ -22327,6 +22327,7 @@ type GroupMutation struct {
 	sort_order                              *int
 	addsort_order                           *int
 	display_category                        *string
+	model_type                              *string
 	allow_messages_dispatch                 *bool
 	allow_live                              *bool
 	force_openai_fast                       *bool
@@ -25436,6 +25437,42 @@ func (m *GroupMutation) ResetDisplayCategory() {
 	m.display_category = nil
 }
 
+// SetModelType sets the "model_type" field.
+func (m *GroupMutation) SetModelType(s string) {
+	m.model_type = &s
+}
+
+// ModelType returns the value of the "model_type" field in the mutation.
+func (m *GroupMutation) ModelType() (r string, exists bool) {
+	v := m.model_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelType returns the old "model_type" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldModelType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelType: %w", err)
+	}
+	return oldValue.ModelType, nil
+}
+
+// ResetModelType resets all changes to the "model_type" field.
+func (m *GroupMutation) ResetModelType() {
+	m.model_type = nil
+}
+
 // SetAllowMessagesDispatch sets the "allow_messages_dispatch" field.
 func (m *GroupMutation) SetAllowMessagesDispatch(b bool) {
 	m.allow_messages_dispatch = &b
@@ -26517,7 +26554,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 74)
+	fields := make([]string, 0, 75)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26685,6 +26722,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.display_category != nil {
 		fields = append(fields, group.FieldDisplayCategory)
+	}
+	if m.model_type != nil {
+		fields = append(fields, group.FieldModelType)
 	}
 	if m.allow_messages_dispatch != nil {
 		fields = append(fields, group.FieldAllowMessagesDispatch)
@@ -26860,6 +26900,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.SortOrder()
 	case group.FieldDisplayCategory:
 		return m.DisplayCategory()
+	case group.FieldModelType:
+		return m.ModelType()
 	case group.FieldAllowMessagesDispatch:
 		return m.AllowMessagesDispatch()
 	case group.FieldAllowLive:
@@ -27017,6 +27059,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldSortOrder(ctx)
 	case group.FieldDisplayCategory:
 		return m.OldDisplayCategory(ctx)
+	case group.FieldModelType:
+		return m.OldModelType(ctx)
 	case group.FieldAllowMessagesDispatch:
 		return m.OldAllowMessagesDispatch(ctx)
 	case group.FieldAllowLive:
@@ -27453,6 +27497,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDisplayCategory(v)
+		return nil
+	case group.FieldModelType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelType(v)
 		return nil
 	case group.FieldAllowMessagesDispatch:
 		v, ok := value.(bool)
@@ -28330,6 +28381,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldDisplayCategory:
 		m.ResetDisplayCategory()
+		return nil
+	case group.FieldModelType:
+		m.ResetModelType()
 		return nil
 	case group.FieldAllowMessagesDispatch:
 		m.ResetAllowMessagesDispatch()

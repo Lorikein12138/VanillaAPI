@@ -45,6 +45,7 @@ type PlazaGroup struct {
 	Platform    string
 	// DisplayCategory 展示分类（二开），空字符串表示按平台自动归类。
 	DisplayCategory    string
+	ModelType          string
 	SubscriptionType   string
 	RateMultiplier     float64
 	PeakRateEnabled    bool
@@ -145,6 +146,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 			I18n:                      g.I18n,
 			Platform:                  g.Platform,
 			DisplayCategory:           g.DisplayCategory,
+			ModelType:                 EffectiveGroupModelType(g.ModelType),
 			SubscriptionType:          g.SubscriptionType,
 			RateMultiplier:            g.RateMultiplier,
 			PeakRateEnabled:           g.PeakRateEnabled,

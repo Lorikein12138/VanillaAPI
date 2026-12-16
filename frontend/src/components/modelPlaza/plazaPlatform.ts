@@ -1,0 +1,26 @@
+import { getPlatformSpec } from '@/constants/platformCatalog'
+import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
+import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
+
+export function plazaPlatformKey(group: {
+  platform: string
+  display_category?: string
+  models?: readonly { platform: string }[]
+}): string {
+  const custom = customDisplayPlatform(group.display_category)
+  if (custom) return custom.key
+
+  const override = GROUP_PLATFORM_OPTIONS.find(option => option.value === group.display_category)
+  if (override) return override.value
+
+  if (group.display_category === 'domestic') {
+    const firstPlatform = group.models?.[0]?.platform
+    // Old domestic groups only identify a provider if all model platform metadata agrees.
+    if (firstPlatform && getPlatformSpec(firstPlatform)?.cn_provider &&
+        group.models?.every(model => model.platform === firstPlatform)) {
+      return firstPlatform
+    }
+  }
+
+  return group.platform
+}

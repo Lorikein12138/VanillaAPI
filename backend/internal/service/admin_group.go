@@ -111,9 +111,18 @@ func (s *adminServiceImpl) GetAllGroupsByPlatform(ctx context.Context, platform 
 }
 
 func (s *adminServiceImpl) GetAllGroupsIncludingInactive(ctx context.Context) ([]Group, error) {
-	// ListWithFilters with empty status = no status filter, so active + disabled groups are returned.
-	// PageSize 10000 is intentionally large; group count is O(dozens) in practice.
-	groups, _, err := s.groupRepo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10000}, "", "", "", nil)
+	// The empty status filter includes both active and disabled groups.
+	params := pagination.PaginationParams{Page: 1, PageSize: 1000}
+	groups, result, err := s.groupRepo.ListWithFilters(ctx, params, "", "", "", nil)
+	for err == nil && result != nil && len(groups) > 0 && int64(len(groups)) < result.Total {
+		params.Page++
+		var page []Group
+		page, result, err = s.groupRepo.ListWithFilters(ctx, params, "", "", "", nil)
+		if len(page) == 0 {
+			break
+		}
+		groups = append(groups, page...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +481,7 @@ func normalizeCreateGroupInputForSimpleMode(input *CreateGroupInput) {
 		return
 	}
 	*input = CreateGroupInput{
-		Name: input.Name, Description: input.Description, I18n: input.I18n, Platform: input.Platform,
+		Name: input.Name, Description: input.Description, I18n: input.I18n, Platform: input.Platform, ModelType: input.ModelType,
 		RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard,
 	}
 }
@@ -481,7 +490,7 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 	if input == nil {
 		return
 	}
-	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n}
+	*input = UpdateGroupInput{Name: input.Name, Description: input.Description, I18n: input.I18n, ModelType: input.ModelType}
 }
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
@@ -520,6 +529,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	reasoningEffortMappings, err := NormalizeReasoningEffortMappings(platform, input.ReasoningEffortMappings)
 	if err != nil {
 		return nil, infraerrors.Newf(http.StatusBadRequest, "INVALID_REASONING_EFFORT_MAPPING", "%v", err)
+	}
+	modelType, err := normalizeGroupModelType(input.ModelType)
+	if err != nil {
+		return nil, infraerrors.BadRequest("INVALID_GROUP_MODEL_TYPE", err.Error())
 	}
 	displayCategory, err := NormalizeGroupDisplayCategory(input.DisplayCategory)
 	if err != nil {
@@ -743,6 +756,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		CodexModelsManifestConfig:   normalizeCodexModelsManifestConfig(platform, input.CodexModelsManifestConfig),
 		RPMLimit:                    input.RPMLimit,
 		DisplayCategory:             displayCategory,
+		ModelType:                   modelType,
 		MaxReasoningEffort:          maxReasoningEffort,
 		MaxReasoningEffortOverLimit: maxReasoningEffortOverLimit,
 		ReasoningEffortMappings:     reasoningEffortMappings,
@@ -1171,6 +1185,13 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.RPMLimit != nil {
 		group.RPMLimit = *input.RPMLimit
+	}
+	if input.ModelType != nil {
+		modelType, err := normalizeGroupModelType(*input.ModelType)
+		if err != nil {
+			return nil, infraerrors.BadRequest("INVALID_GROUP_MODEL_TYPE", err.Error())
+		}
+		group.ModelType = modelType
 	}
 	if input.DisplayCategory != nil {
 		displayCategory, err := NormalizeGroupDisplayCategory(*input.DisplayCategory)

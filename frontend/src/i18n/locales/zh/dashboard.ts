@@ -668,6 +668,7 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    types: { text: '文本', image: '图像', audio: '音频', video: '视频' },
     title: '模型广场',
     description: '按分组浏览可用模型与价格',
     loading: '加载中...',
@@ -676,6 +677,9 @@ export default {
     noSearchResult: '没有匹配的模型',
     anonymousHint: '登录后可查看你的专属分组与专属倍率',
     filters: {
+      catalog: '分组目录',
+      allGroups: '全部分组',
+      modelType: '模型类型',
       platformLabel: '平台',
       groupLabel: '分组',
       rateLabel: '倍率',
@@ -700,6 +704,20 @@ export default {
     detail: {
       noModels: '该分组暂未配置模型',
       noPricing: '未配置定价',
+      viewDetails: '查看详情',
+      viewModelDetails: '查看详情 {model}',
+      standardPrice: '标准实付',
+      contextTiers: '上下文分档',
+      priceTiers: '价格档位',
+      resolutionTiers: '分辨率档位',
+      cacheWrite: '缓存写入',
+      cacheRead: '缓存读取',
+      cacheWrite1h: '缓存写入（1 小时）',
+      cacheWrite12h: '缓存写入（12 小时）',
+      timePeriod: '分时价格 {period}',
+      reasoning: '思考等级倍率',
+      reasoningHint: '按最终转发的思考等级，对整次请求的费用和额度消耗乘以对应倍率。未配置的等级使用 1 倍。',
+      officialReference: '官方参考价',
       peakNote: '高峰时段 {window} 计费倍率 ×{multiplier}',
       longContextDisabledNote: '该分组未启用长上下文阶梯计费，超阈值请求仍按基础档计费，官方阶梯仅供参考'
     },

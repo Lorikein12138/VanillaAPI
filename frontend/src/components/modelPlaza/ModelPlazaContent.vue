@@ -33,20 +33,32 @@
       {{ t('modelPlaza.loadFailed') }}
     </div>
     <template v-else>
-      <!-- 筛选区:平台 → 分组 → 倍率 -->
+      <div role="group" :aria-label="t('modelPlaza.filters.modelType')" class="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1.5 dark:border-dark-700 dark:bg-dark-800/60">
+        <button
+          v-for="type in GROUP_MODEL_TYPES"
+          :key="type"
+          type="button"
+          :data-model-type="type"
+          :aria-pressed="selectedType === type"
+          class="rounded-lg px-3 py-2 text-sm font-semibold transition focus-visible:outline-primary-500 sm:px-5"
+          :class="selectedType === type ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-dark-200 dark:hover:bg-dark-700'"
+          @click="selectType(type)"
+        >
+          {{ t(`modelPlaza.types.${type}`) }}
+        </button>
+      </div>
       <PlazaFilterBar
-        :platforms="platforms"
         :groups="groupOptions"
         :rates="rates"
         :platform="selectedPlatform"
         :group-id="selectedGroupId"
         :rate="selectedRate"
         :search="searchQuery"
-        @update:platform="selectedPlatform = $event"
-        @update:group-id="selectedGroupId = $event"
+        @update:platform="selectPlatform"
+        @update:group-id="selectGroup"
         @update:rate="selectedRate = $event"
         @update:search="updateSearch"
-      />
+      >
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
       <div v-if="filteredGroups.length > 0" class="space-y-5">
@@ -63,6 +75,7 @@
       >
         {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
       </div>
+      </PlazaFilterBar>
     </template>
   </div>
 </template>
@@ -76,6 +89,9 @@ import Icon from '@/components/icons/Icon.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
+import { GROUP_MODEL_TYPES, type GroupModelType } from '@/types'
+import { plazaPlatformKey } from './plazaPlatform'
+import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -92,6 +108,7 @@ const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
 const selectedPlatform = ref<string>('all')
+const selectedType = ref<GroupModelType>('text')
 const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')
 const searchQuery = ref(props.initialSearch ?? '')
@@ -100,6 +117,38 @@ watch(() => props.initialSearch, value => {
   searchQuery.value = value ?? ''
   exactMatch.value = Boolean(value)
 })
+
+watch([() => props.response, () => props.initialSearch], ([data, initialSearch]) => {
+  if (!exactMatch.value || !initialSearch || !data) return
+  const type = GROUP_MODEL_TYPES.find(type =>
+    data.groups.some(group => (group.model_type ?? 'text') === type &&
+      group.models.some(model => model.name.trim() === initialSearch))
+  )
+  if (type) {
+    selectType(type)
+    selectPlatform('all')
+    selectedRate.value = 'all'
+  }
+}, { immediate: true })
+
+function selectType(type: GroupModelType) {
+  if (selectedType.value === type) return
+  selectedType.value = type
+  selectPlatform('all')
+  selectedRate.value = 'all'
+}
+
+function selectPlatform(platform: string) {
+  selectedPlatform.value = platform
+  selectedGroupId.value = 'all'
+}
+
+function selectGroup(id: number | 'all') {
+  const group = groupOptions.value.find(group => group.id === id)
+  if (!group) return
+  selectedPlatform.value = group.platform
+  selectedGroupId.value = id
+}
 
 function updateSearch(value: string) {
   searchQuery.value = value
@@ -119,24 +168,36 @@ function effectiveRate(g: ModelPlazaGroup): number {
   return g.user_rate_multiplier ?? g.rate_multiplier
 }
 
-const platforms = computed(() =>
-  [...new Set((props.response?.groups ?? []).map((g) => g.platform).filter(Boolean))].sort()
+const typeGroups = computed(() =>
+  (props.response?.groups ?? []).filter(group => (group.model_type ?? 'text') === selectedType.value)
 )
 
 const groupOptions = computed(() =>
-  (props.response?.groups ?? []).map((g) => ({
+  typeGroups.value.map((g) => ({
     id: g.id,
     name: g.name,
-    platform: g.platform,
-    display_category: g.display_category,
+    platform: plazaPlatformKey(g),
+    platformLabel: customDisplayPlatform(g.display_category)?.label,
     rate: effectiveRate(g)
   }))
 )
 
-/** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
-const rates = computed(() =>
-  [...new Set((props.response?.groups ?? []).map(effectiveRate))].sort((a, b) => a - b)
-)
+watch(groupOptions, groups => {
+  if (selectedPlatform.value !== 'all' && !groups.some(group => group.platform === selectedPlatform.value)) {
+    selectPlatform('all')
+  } else if (selectedGroupId.value !== 'all' && !groups.some(group =>
+    group.id === selectedGroupId.value && group.platform === selectedPlatform.value
+  )) {
+    selectedGroupId.value = 'all'
+  }
+})
+
+const catalogGroups = computed(() => typeGroups.value.filter(group =>
+  (selectedPlatform.value === 'all' || plazaPlatformKey(group) === selectedPlatform.value) &&
+  (selectedGroupId.value === 'all' || group.id === selectedGroupId.value)
+))
+
+const rates = computed(() => [...new Set(catalogGroups.value.map(effectiveRate))].sort((a, b) => a - b))
 
 /** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
 watch(rates, (list) => {
@@ -146,13 +207,7 @@ watch(rates, (list) => {
 })
 
 const filteredGroups = computed(() => {
-  let groups = props.response?.groups ?? []
-  if (selectedPlatform.value !== 'all') {
-    groups = groups.filter((g) => g.platform === selectedPlatform.value)
-  }
-  if (selectedGroupId.value !== 'all') {
-    groups = groups.filter((g) => g.id === selectedGroupId.value)
-  }
+  let groups = catalogGroups.value
   if (selectedRate.value !== 'all') {
     groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
   }

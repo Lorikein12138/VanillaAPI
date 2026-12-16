@@ -128,6 +128,8 @@ const (
 	FieldSortOrder = "sort_order"
 	// FieldDisplayCategory holds the string denoting the display_category field in the database.
 	FieldDisplayCategory = "display_category"
+	// FieldModelType holds the string denoting the model_type field in the database.
+	FieldModelType = "model_type"
 	// FieldAllowMessagesDispatch holds the string denoting the allow_messages_dispatch field in the database.
 	FieldAllowMessagesDispatch = "allow_messages_dispatch"
 	// FieldAllowLive holds the string denoting the allow_live field in the database.
@@ -295,6 +297,7 @@ var Columns = []string{
 	FieldSupportedModelScopes,
 	FieldSortOrder,
 	FieldDisplayCategory,
+	FieldModelType,
 	FieldAllowMessagesDispatch,
 	FieldAllowLive,
 	FieldForceOpenaiFast,
@@ -426,6 +429,10 @@ var (
 	DefaultDisplayCategory string
 	// DisplayCategoryValidator is a validator for the "display_category" field. It is called by the builders before save.
 	DisplayCategoryValidator func(string) error
+	// DefaultModelType holds the default value on creation for the "model_type" field.
+	DefaultModelType string
+	// ModelTypeValidator is a validator for the "model_type" field. It is called by the builders before save.
+	ModelTypeValidator func(string) error
 	// DefaultAllowMessagesDispatch holds the default value on creation for the "allow_messages_dispatch" field.
 	DefaultAllowMessagesDispatch bool
 	// DefaultAllowLive holds the default value on creation for the "allow_live" field.
@@ -731,6 +738,11 @@ func BySortOrder(opts ...sql.OrderTermOption) OrderOption {
 // ByDisplayCategory orders the results by the display_category field.
 func ByDisplayCategory(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDisplayCategory, opts...).ToFunc()
+}
+
+// ByModelType orders the results by the model_type field.
+func ByModelType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldModelType, opts...).ToFunc()
 }
 
 // ByAllowMessagesDispatch orders the results by the allow_messages_dispatch field.

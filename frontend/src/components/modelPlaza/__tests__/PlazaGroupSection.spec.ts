@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import PlazaGroupSection from '../PlazaGroupSection.vue'
-import PlazaModelPricingTable from '../PlazaModelPricingTable.vue'
+import PlazaModelCards from '../PlazaModelCards.vue'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
+
+enableAutoUnmount(afterEach)
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -83,7 +85,7 @@ function mountSection(g: ModelPlazaGroup) {
       stubs: {
         GroupBadge: true,
         Icon: true,
-        PlazaModelPricingTable: true
+        PlazaModelCards: true
       }
     }
   })
@@ -96,7 +98,8 @@ function mountRealSection(g: ModelPlazaGroup) {
     global: {
       stubs: {
         GroupBadge: true,
-        Icon: true
+        Icon: true,
+        teleport: true
       }
     }
   })
@@ -127,18 +130,18 @@ function tokenModel(name: string, platform: string): PlazaModel {
 }
 
 function rowNames(wrapper: ReturnType<typeof mountRealSection>): string[] {
-  return wrapper.findAll('tbody tr').map(row => row.find('td').text())
+  return wrapper.findAll('li > div > h3').map(heading => heading.text())
 }
 
-/** 首行最后一列为倍率列。 */
-function rateText(wrapper: ReturnType<typeof mountRealSection>): string {
-  return wrapper.find('tbody tr').findAll('td').at(-1)!.text()
+async function showDetails(wrapper: ReturnType<typeof mountRealSection>) {
+  await wrapper.get('button[aria-haspopup="dialog"]').trigger('click')
+  return wrapper.get('[role="dialog"]')
 }
 
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 
 describe('PlazaGroupSection 长上下文说明', () => {
-  it('removes official pricing columns, headings, hints and sort order when switched off', async () => {
+  it('removes the official reference section and pricing notice and restores name order when switched off', async () => {
     const expensive = ladderModel(2)
     expensive.name = 'alpha'
     const cheaper = tokenModel('zulu', 'openai')
@@ -147,26 +150,25 @@ describe('PlazaGroupSection 长上下文说明', () => {
       models: [expensive, cheaper]
     }))
 
-    expect(wrapper.findAll('colgroup col')).toHaveLength(8)
-    expect(wrapper.findAll('thead tr:last-child th')).toHaveLength(6)
-    expect(wrapper.findAll('tbody tr').map(row => row.findAll('td').length)).toEqual([8, 8])
-    expect(wrapper.text()).toContain('modelPlaza.table.officialPrice')
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.findAll('li > div > dl').map(prices => prices.findAll('dd').length)).toEqual([4, 4])
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(wrapper.text()).toContain(NOTE)
     expect(rowNames(wrapper)).toEqual(['alpha', 'zulu'])
+    const dialog = await showDetails(wrapper)
+    expect(dialog.get('[data-price-section="official"]').text()).toContain('modelPlaza.detail.officialReference')
 
     await wrapper.setProps({ showOfficialPricing: false })
-    expect(wrapper.findAll('colgroup col')).toHaveLength(5)
-    expect(wrapper.findAll('thead tr:last-child th')).toHaveLength(3)
-    expect(wrapper.findAll('tbody tr').map(row => row.findAll('td').length)).toEqual([5, 5])
-    expect(wrapper.text()).not.toContain('modelPlaza.table.officialPrice')
+    expect(wrapper.get('[role="dialog"]').find('[data-price-section="official"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain(NOTE)
     expect(rowNames(wrapper)).toEqual(['zulu', 'alpha'])
+    expect(wrapper.findAll('li > div > dl').map(prices => prices.findAll('dd').length)).toEqual([4, 4])
     wrapper.unmount()
   })
 
   it('passes video-specific rates to the pricing table', () => {
     const wrapper = mountSection(group({ video_rate_independent: true, video_rate_multiplier: 0 }))
-    expect(wrapper.findComponent(PlazaModelPricingTable).props()).toMatchObject({
+    expect(wrapper.findComponent(PlazaModelCards).props()).toMatchObject({
       videoRateIndependent: true,
       videoRateMultiplier: 0
     })
@@ -208,7 +210,7 @@ describe('PlazaGroupSection 高峰配置传递', () => {
         peak_rate_multiplier: 1.5
       })
     )
-    const table = wrapper.findComponent(PlazaModelPricingTable)
+    const table = wrapper.findComponent(PlazaModelCards)
     // appStore mock 无 server_utc_offset,窗口描述不带时区标注
     expect(table.props('peakWindow')).toBe('14:00-18:00 ×1.5')
     expect(table.props('peakRateMultiplier')).toBe(1.5)
@@ -216,14 +218,14 @@ describe('PlazaGroupSection 高峰配置传递', () => {
 
   it('分组未启用高峰时窗口描述为空串', () => {
     const wrapper = mountSection(group())
-    expect(wrapper.findComponent(PlazaModelPricingTable).props('peakWindow')).toBe('')
+    expect(wrapper.findComponent(PlazaModelCards).props('peakWindow')).toBe('')
   })
 
   it('把分组视频独立倍率配置原值传给价格表', () => {
     const wrapper = mountSection(
       group({ video_rate_independent: true, video_rate_multiplier: 0.25 })
     )
-    const table = wrapper.findComponent(PlazaModelPricingTable)
+    const table = wrapper.findComponent(PlazaModelCards)
     expect(table.props('videoRateIndependent')).toBe(true)
     expect(table.props('videoRateMultiplier')).toBe(0.25)
   })
@@ -258,25 +260,25 @@ describe('PlazaGroupSection Max 与 AG thinking 分组响应', () => {
     expect(rowNames(mountRealSection(agGroup()))).toEqual(['claude-opus-4-6-thinking'])
   })
 
-  it('各分组按自身组倍率折算价格与倍率列,行数不变', () => {
+  it('各分组按自身组倍率折算价格，卡片数量不变', async () => {
     const max = mountRealSection(maxGroup())
     const ag = mountRealSection(agGroup())
-    expect(rateText(max)).toBe('1x')
+    expect((await showDetails(max)).get('[data-price-rate] span:last-child').text()).toBe('1x')
     expect(max.text()).not.toContain('$2.40')
-    expect(max.findAll('tbody tr')).toHaveLength(1)
-    expect(rateText(ag)).toBe('0.8x')
+    expect(max.findAll('li > div > h3')).toHaveLength(1)
+    expect((await showDetails(ag)).get('[data-price-rate] span:last-child').text()).toBe('0.8x')
     // 输入价 3e-6 × 0.8 → $2.40(官方价列不乘倍率,恒为 $3.00)
     expect(ag.text()).toContain('$2.40')
-    expect(ag.findAll('tbody tr')).toHaveLength(1)
+    expect(ag.findAll('li > div > h3')).toHaveLength(1)
   })
 
-  it('专属倍率只作用于它所在的分组:划线展示原倍率,另一组不受影响', () => {
+  it('专属倍率只作用于它所在的分组，详情划线展示原倍率', async () => {
     const max = mountRealSection(maxGroup({ user_rate_multiplier: 0.5 }))
     const ag = mountRealSection(agGroup())
-    expect(max.find('tbody tr .line-through').text()).toBe('1x')
-    expect(rateText(max)).toContain('0.5x')
+    expect((await showDetails(max)).get('[data-price-rate] .line-through').text()).toBe('1x')
+    expect((await showDetails(max)).get('[data-price-rate] span:last-child').text()).toContain('0.5x')
     expect(max.text()).toContain('$1.50')
-    expect(rateText(ag)).toBe('0.8x')
+    expect((await showDetails(ag)).get('[data-price-rate] span:last-child').text()).toBe('0.8x')
   })
 
   it('token 分组的 thinking 行单位保持每百万 token,不因名称变成按次', () => {
@@ -286,7 +288,7 @@ describe('PlazaGroupSection Max 与 AG thinking 分组响应', () => {
     expect(text).not.toContain('modelPlaza.table.perUnitSecond')
   })
 
-  it('AG 分组内的按次 thinking 模型按次单位 × 本组倍率展示', () => {
+  it('AG 分组内的按次 thinking 模型按次单位 × 本组倍率展示', async () => {
     const perRequest: PlazaModel = {
       name: 'claude-opus-4-6-thinking',
       platform: 'antigravity',
@@ -307,6 +309,6 @@ describe('PlazaGroupSection Max 与 AG thinking 分组响应', () => {
     // 0.04 × 0.5 = 0.02;倍率列随本组 0.5x
     expect(wrapper.text()).toContain('$0.02')
     expect(wrapper.text()).toContain('modelPlaza.table.perUnitRequest')
-    expect(rateText(wrapper)).toBe('0.5x')
+    expect((await showDetails(wrapper)).get('[data-price-rate] span:last-child').text()).toBe('0.5x')
   })
 })

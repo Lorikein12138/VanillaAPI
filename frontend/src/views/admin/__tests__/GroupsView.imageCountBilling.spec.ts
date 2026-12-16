@@ -16,7 +16,7 @@ vi.mock('@/api/admin', () => ({
     groups: {
       list: listGroups, create: createGroup, update: updateGroup,
       getModelAllowlistCandidates, getUsageSummary, getCapacitySummary, getLiveCapability,
-      getAll: vi.fn(), delete: vi.fn(), updateSortOrder: vi.fn(), duplicate: duplicateGroup,
+      getAll: vi.fn(), getAllIncludingInactive: vi.fn().mockResolvedValue([]), delete: vi.fn(), updateSortOrder: vi.fn(), duplicate: duplicateGroup,
     },
     accounts: { list: vi.fn(), getById: vi.fn() },
   },
