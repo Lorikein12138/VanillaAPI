@@ -14,7 +14,17 @@ var (
 	ErrGroupNotEmpty = infraerrors.Conflict("GROUP_NOT_EMPTY", "group contains accounts")
 )
 
+// DisplayPlatformIconRef identifies a group that passed the plaza visibility filter.
+type DisplayPlatformIconRef struct {
+	GroupID         int64
+	DisplayCategory string
+	IsExclusive     bool
+	PlatformKey     string
+}
+
 type GroupRepository interface {
+	// nil refs lists all icons for administrators. An empty slice returns none.
+	ListDisplayPlatformIcons(ctx context.Context, refs []DisplayPlatformIconRef) (map[string]string, error)
 	Create(ctx context.Context, group *Group) error
 	GetByID(ctx context.Context, id int64) (*Group, error)
 	GetByIDLite(ctx context.Context, id int64) (*Group, error)
@@ -248,6 +258,7 @@ func (s *GroupService) Update(ctx context.Context, id int64, req UpdateGroupRequ
 		group.ImageRateMultiplier = *req.ImageRateMultiplier
 	}
 
+	group.KeepDisplayCategory = true
 	if err := s.groupRepo.Update(ctx, group); err != nil {
 		return nil, fmt.Errorf("update group: %w", err)
 	}

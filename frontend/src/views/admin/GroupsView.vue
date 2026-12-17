@@ -688,9 +688,12 @@
         </div>
         <template v-if="!authStore.isSimpleMode">
         <GroupDisplayPlatformField
+          ref="createDisplayPlatform"
           id="create-group-display-category"
           v-model="createForm.display_category"
           :saved-values="savedDisplayPlatforms"
+          :icons="displayPlatformIcons"
+          :disabled="submitting"
         />
         <div>
           <label class="input-label">{{
@@ -2097,7 +2100,7 @@
           <button
             type="submit"
             form="create-group-form"
-            :disabled="submitting"
+            :disabled="submitting || createDisplayPlatform?.busy"
             class="btn btn-primary"
             data-tour="group-form-submit"
           >
@@ -2185,9 +2188,12 @@
         </div>
         <template v-if="!authStore.isSimpleMode">
         <GroupDisplayPlatformField
+          ref="editDisplayPlatform"
           id="edit-group-display-category"
           :model-value="editForm.display_category ?? editingGroup.display_category"
           :saved-values="savedDisplayPlatforms"
+          :icons="displayPlatformIcons"
+          :disabled="submitting"
           @update:model-value="editForm.display_category = $event"
         />
         <!-- 从分组复制账号（编辑时） -->
@@ -3704,7 +3710,7 @@
           <button
             type="submit"
             form="edit-group-form"
-            :disabled="submitting"
+            :disabled="submitting || editDisplayPlatform?.busy"
             class="btn btn-primary"
             data-tour="group-form-submit"
           >
@@ -4646,11 +4652,25 @@ const modelTypeOptions = computed(() =>
 );
 
 const savedDisplayPlatforms = ref<GroupDisplayCategory[]>([]);
+const displayPlatformIcons = ref<Record<string, string>>({});
+const createDisplayPlatform = ref<InstanceType<typeof GroupDisplayPlatformField> | null>(null);
+const editDisplayPlatform = ref<InstanceType<typeof GroupDisplayPlatformField> | null>(null);
 let displayPlatformsRequest = 0;
+
+async function loadDisplayPlatformIcons(request: number) {
+  displayPlatformIcons.value = {};
+  try {
+    const icons = await adminAPI.groups.getDisplayPlatformIcons();
+    if (request === displayPlatformsRequest) displayPlatformIcons.value = icons;
+  } catch {
+    // Older servers may only expose platform names. Keep the selector usable.
+  }
+}
 
 async function loadDisplayPlatforms() {
   if (authStore.isSimpleMode) return;
   const request = ++displayPlatformsRequest;
+  void loadDisplayPlatformIcons(request);
   try {
     const allGroups = await adminAPI.groups.getAllIncludingInactive();
     if (request !== displayPlatformsRequest) return;
@@ -6052,6 +6072,7 @@ const validateGroupReasoningMultipliers = (pricing: PricingFormEntry[]): boolean
 };
 
 const handleCreateGroup = async () => {
+  if (submitting.value || createDisplayPlatform.value?.busy) return;
   if (!createForm.name.trim()) {
     appStore.showError(t("admin.groups.nameRequired"));
     return;
@@ -6079,6 +6100,7 @@ const handleCreateGroup = async () => {
     // 构建请求数据，包含模型路由配置
     const requestData = {
       ...createGroupForm,
+      ...createDisplayPlatform.value?.iconChanges,
       force_openai_fast: normalizeGroupOpenAIFast(
         createForm.platform,
         createForm.force_openai_fast,
@@ -6409,7 +6431,7 @@ const closeEditModal = () => {
 };
 
 const handleUpdateGroup = async () => {
-  if (!editingGroup.value) return;
+  if (!editingGroup.value || submitting.value || editDisplayPlatform.value?.busy) return;
   if (!editForm.name.trim()) {
     appStore.showError(t("admin.groups.nameRequired"));
     return;
@@ -6443,6 +6465,7 @@ const handleUpdateGroup = async () => {
     const payload = {
       ...fields,
       ...(display_category === undefined ? {} : { display_category }),
+      ...editDisplayPlatform.value?.iconChanges,
       force_openai_fast: normalizeGroupOpenAIFast(
         editForm.platform,
         editForm.force_openai_fast,

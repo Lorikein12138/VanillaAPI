@@ -21,7 +21,8 @@ const (
 	extendedMediaResolutionPricingMigration     = "256_group_extended_media_resolution_pricing.sql"
 	groupModelTypeMigration                     = "257_group_model_type.sql"
 	groupDisplayPlatformMigration               = "258_group_custom_display_platform.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 7
+	groupDisplayPlatformIconsMigration          = "259_group_display_platform_icons.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 8
 )
 
 func isAccountTempUnschedulableMigration(name string) bool {
@@ -40,7 +41,8 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		extendedMediaResolutionPricingMigration,
 		groupModelTypeMigration,
 		groupDisplayPlatformMigration,
-	}, names[len(names)-7:])
+		groupDisplayPlatformIconsMigration,
+	}, names[len(names)-8:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

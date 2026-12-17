@@ -49,6 +49,7 @@
       </div>
       <PlazaFilterBar
         :groups="groupOptions"
+        :icons="response?.display_platform_icons"
         :rates="rates"
         :platform="selectedPlatform"
         :group-id="selectedGroupId"

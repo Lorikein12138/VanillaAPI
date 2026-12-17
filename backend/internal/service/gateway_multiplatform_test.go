@@ -367,6 +367,10 @@ func (m *mockGroupRepoForGateway) GetAccountIDsByGroupIDs(ctx context.Context, g
 	return nil, nil
 }
 
+func (m *mockGroupRepoForGateway) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (m *mockGroupRepoForGateway) UpdateSortOrders(ctx context.Context, updates []GroupSortOrderUpdate) error {
 	return nil
 }

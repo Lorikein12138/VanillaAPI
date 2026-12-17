@@ -106,7 +106,10 @@ type Group struct {
 	SortOrder int
 	// DisplayCategory 展示分类（二开）：模型广场与创建密钥的分组归类，空字符串表示按平台自动归类。
 	DisplayCategory string
-	ModelType       string
+	// Write-only group changes. The icon itself is shared and loaded separately.
+	DisplayPlatformIcon *string `json:"-"`
+	KeepDisplayCategory bool    `json:"-"`
+	ModelType           string
 
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
 	AllowMessagesDispatch       bool

@@ -84,6 +84,21 @@
     <circle cx="18" cy="18" r="3" />
     <path stroke-linecap="round" stroke-linejoin="round" d="M8.7 10.7 15.3 7.3M8.7 13.3l6.6 3.4" />
   </svg>
+  <img
+    v-else-if="custom && image && image !== failedImage"
+    :key="image"
+    :src="image"
+    alt=""
+    class="object-contain"
+    :class="sizeClass"
+    @error="failedImage = ($event.target as HTMLImageElement).src"
+  />
+  <span
+    v-else-if="custom"
+    aria-hidden="true"
+    class="inline-flex items-center justify-center overflow-hidden text-[10px] font-semibold leading-none"
+    :class="sizeClass"
+  >{{ [...(customLabel || custom.label)][0] }}</span>
   <!-- Fallback: generic platform icon -->
   <svg v-else :class="sizeClass" fill="currentColor" viewBox="0 0 24 24">
     <path
@@ -93,17 +108,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { GroupPlatform } from '@/types'
+import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
 
 interface Props {
   platform?: GroupPlatform
+  customLabel?: string
+  customIcon?: string
   size?: 'xs' | 'sm' | 'md' | 'lg'
 }
 
 const props = withDefaults(defineProps<Props>(), {
   size: 'sm'
 })
+
+const custom = computed(() => customDisplayPlatform(props.platform))
+const failedImage = ref('')
+const image = computed(() => /^data:image\/(png|jpeg|webp);base64,/.test(props.customIcon ?? '') ? props.customIcon : '')
 
 const sizeClass = computed(() => {
   const sizes = {

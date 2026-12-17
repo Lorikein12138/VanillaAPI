@@ -26,37 +26,38 @@
         </button>
 
         <div v-for="{ value, label, items } in platforms" :key="value" role="group" :aria-label="label">
-          <button
-            type="button"
-            class="catalog-option"
-            :class="{ 'catalog-platform-active': platform === value }"
-            :aria-expanded="expandedPlatforms.has(value)"
-            :aria-controls="platformGroupsId(value)"
-            @click="togglePlatform(value)"
-          >
-            <PlatformIcon v-if="!value.startsWith('custom:')" :platform="value" size="xs" />
-            <span class="min-w-0 flex-1 break-words">{{ label }}</span>
-            <Icon
-              name="chevronDown"
-              size="xs"
-              aria-hidden="true"
-              class="shrink-0 transition-transform motion-reduce:transition-none"
-              :class="{ 'rotate-180': expandedPlatforms.has(value) }"
-            />
-          </button>
-          <div
-            :id="platformGroupsId(value)"
-            v-show="expandedPlatforms.has(value)"
-            class="my-1 ml-3 border-l border-gray-200 pl-2 dark:border-dark-700"
-          >
+          <div class="flex rounded-md" :class="{ 'catalog-platform-active': platform === value }">
             <button
               type="button"
               class="catalog-option"
               :aria-pressed="platform === value && groupId === 'all'"
               @click="selectPlatform(value)"
             >
-              {{ t('modelPlaza.filters.allPlatformGroups') }}
+              <PlatformIcon :platform="value" :custom-label="label" :custom-icon="icons?.[value]" size="xs" />
+              <span class="min-w-0 flex-1 break-words">{{ label }}</span>
             </button>
+            <button
+              type="button"
+              class="catalog-option catalog-platform-toggle"
+              :aria-label="t('modelPlaza.filters.platformGroups', { platform: label })"
+              :aria-expanded="expandedPlatforms.has(value)"
+              :aria-controls="platformGroupsId(value)"
+              @click="togglePlatform(value)"
+            >
+              <Icon
+                name="chevronDown"
+                size="xs"
+                aria-hidden="true"
+                class="shrink-0 transition-transform motion-reduce:transition-none"
+                :class="{ 'rotate-180': expandedPlatforms.has(value) }"
+              />
+            </button>
+          </div>
+          <div
+            :id="platformGroupsId(value)"
+            v-show="expandedPlatforms.has(value)"
+            class="my-1 ml-3 border-l border-gray-200 pl-2 dark:border-dark-700"
+          >
             <button
               v-for="g in items"
               :key="g.id"
@@ -126,6 +127,7 @@ const expandedPlatformsStorageKey = 'model-plaza-expanded-platforms'
 
 const props = defineProps<{
   groups: GroupOption[]
+  icons?: Record<string, string>
   rates: number[]
   platform: string
   groupId: number | 'all'
@@ -232,6 +234,10 @@ function closeCatalog() {
 .catalog-option {
   @apply flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-gray-700 hover:bg-gray-100 focus-visible:outline-primary-500 dark:text-dark-200 dark:hover:bg-dark-700;
 }
+.catalog-platform-toggle {
+  @apply w-8 shrink-0 justify-center px-0;
+}
+
 .catalog-option[aria-pressed="true"],
 .catalog-platform-active {
   @apply bg-primary-50 font-semibold text-primary-800 dark:bg-primary-900/35 dark:text-primary-300;

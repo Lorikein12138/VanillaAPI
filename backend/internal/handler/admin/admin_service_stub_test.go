@@ -294,6 +294,10 @@ func (s *stubAdminService) GetAllGroupsByPlatform(ctx context.Context, platform 
 	return s.groups, nil
 }
 
+func (s *stubAdminService) ListDisplayPlatformIcons(context.Context) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (s *stubAdminService) GetAllGroupsIncludingInactive(ctx context.Context) ([]service.Group, error) {
 	return s.groups, nil
 }

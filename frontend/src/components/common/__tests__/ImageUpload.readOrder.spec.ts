@@ -41,6 +41,17 @@ function uploader(mode: 'image' | 'svg' = 'image') {
 }
 
 describe('image upload read lifecycle', () => {
+  it.each([true, false])('returns focus to the file input only when the removed button had focus (%s)', async focused => {
+    const wrapper = mount(ImageUpload, { attachTo: document.body, props: { modelValue: 'existing' } })
+    const remove = wrapper.get('button')
+    const previous = document.activeElement
+    if (focused) remove.element.focus()
+    await remove.trigger('click')
+    await wrapper.setProps({ modelValue: '' })
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(document.activeElement).toBe(focused ? wrapper.get('input[type=file]').element : previous)
+  })
+
   it.each(['image', 'svg'] as const)('keeps the newest %s selection when reads finish out of order', async mode => {
     const { wrapper, choose } = uploader(mode)
     await choose()

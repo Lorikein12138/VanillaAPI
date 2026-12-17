@@ -98,6 +98,25 @@ func NewModelPlazaService(
 	}
 }
 
+// ListDisplayPlatformIcons queries only platforms which survived the visibility filter.
+func (s *ModelPlazaService) ListDisplayPlatformIcons(ctx context.Context, visible []PlazaGroup) (map[string]string, error) {
+	// Keep every visible reference. One group may change while another
+	// still makes the same platform visible.
+	var refs []DisplayPlatformIconRef
+	for _, g := range visible {
+		if key := DisplayPlatformIconKey(g.DisplayCategory); key != "" {
+			refs = append(refs, DisplayPlatformIconRef{
+				GroupID: g.ID, DisplayCategory: g.DisplayCategory,
+				IsExclusive: g.IsExclusive, PlatformKey: key,
+			})
+		}
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	return s.groupRepo.ListDisplayPlatformIcons(ctx, refs)
+}
+
 // ListGroups 返回模型广场数据：每个活跃分组附带其可用模型与定价。
 //
 // 模型枚举口径与 ListAvailable 一致（Active 渠道、SupportedModels ∪ 全局定价回落、

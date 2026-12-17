@@ -40,13 +40,15 @@
     </div>
 
     <!-- Controls -->
-    <div class="flex-1 space-y-2">
-      <div class="flex items-center gap-2">
-        <label class="btn btn-secondary btn-sm cursor-pointer">
+    <div class="min-w-0 flex-1 space-y-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="btn btn-secondary btn-sm cursor-pointer focus-within:ring-2 focus-within:ring-primary-500" :class="{ 'opacity-50': disabled }">
           <input
+            ref="fileInput"
             type="file"
             :accept="acceptTypes"
-            class="hidden"
+            :disabled="disabled"
+            class="sr-only"
             @change="handleUpload"
           />
           <Icon name="upload" size="sm" class="mr-1.5" :stroke-width="2" />
@@ -55,6 +57,7 @@
         <button
           v-if="modelValue"
           type="button"
+          :disabled="disabled"
           class="btn btn-secondary btn-sm text-red-600 hover:text-red-700 dark:text-red-400"
           @click="removeImage"
         >
@@ -63,7 +66,7 @@
         </button>
       </div>
       <p v-if="hint" class="text-xs text-gray-500 dark:text-gray-400">{{ hint }}</p>
-      <p v-if="error" class="text-xs text-red-500">{{ error }}</p>
+      <p v-if="error" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ error }}</p>
     </div>
   </div>
 </template>
@@ -84,6 +87,9 @@ const props = withDefaults(defineProps<{
   removeLabel?: string
   hint?: string
   maxSize?: number // bytes
+  accept?: string
+  disabled?: boolean
+  validateImage?: (dataUrl: string) => Promise<string | undefined>
 }>(), {
   mode: 'image',
   size: 'md',
@@ -95,22 +101,32 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  pending: [value: boolean]
 }>()
 
 const error = ref('')
+const fileInput = ref<HTMLInputElement | null>(null)
 let reader: FileReader | null = null
 
-onBeforeUnmount(() => reader?.abort())
-
-function removeImage() {
+function cancelRead() {
   reader?.abort()
+  reader = null
+  emit('pending', false)
+}
+
+onBeforeUnmount(cancelRead)
+
+function removeImage(event: MouseEvent) {
+  cancelRead()
+  error.value = ''
+  if (document.activeElement === event.currentTarget) fileInput.value?.focus()
   emit('update:modelValue', '')
 }
 
 const resolvedUploadLabel = computed(() => props.uploadLabel || t('common.upload'))
 const resolvedRemoveLabel = computed(() => props.removeLabel || t('common.remove'))
 
-const acceptTypes = computed(() => props.mode === 'svg' ? '.svg' : 'image/*')
+const acceptTypes = computed(() => props.mode === 'svg' ? '.svg' : (props.accept || 'image/*'))
 
 const sanitizedValue = computed(() =>
   props.mode === 'svg' ? sanitizeSvg(props.modelValue ?? '') : ''
@@ -125,40 +141,52 @@ function handleUpload(event: Event) {
   const file = input.files?.[0]
   error.value = ''
 
-  if (!file) return
-  reader?.abort()
+  if (!file || props.disabled) return
+  input.value = ''
+  cancelRead()
 
   if (props.maxSize && file.size > props.maxSize) {
     error.value = t('common.fileTooLargeKb', {
       size: (file.size / 1024).toFixed(1),
       max: (props.maxSize / 1024).toFixed(0)
     })
-    input.value = ''
     return
   }
 
-  reader = new FileReader()
-  if (props.mode === 'svg') {
-    reader.onload = (e) => {
-      const text = e.target?.result as string
-      if (text) emit('update:modelValue', text.trim())
-    }
-    reader.readAsText(file)
-  } else {
-    if (!file.type.startsWith('image/')) {
-      error.value = t('common.selectImageFile')
-      input.value = ''
-      return
-    }
-    reader.onload = (e) => {
-      emit('update:modelValue', e.target?.result as string)
-    }
-    reader.readAsDataURL(file)
+  if (props.mode === 'image' && !file.type.startsWith('image/')) {
+    error.value = t('common.selectImageFile')
+    return
   }
 
-  reader.onerror = () => {
+  const current = new FileReader()
+  reader = current
+  emit('pending', true)
+  current.onerror = () => {
+    if (reader !== current) return
     error.value = t('common.fileReadFailed')
+    emit('pending', false)
   }
-  input.value = ''
+  current.onload = async (e) => {
+    if (reader !== current) return
+    const result = e.target?.result as string
+    try {
+      if (props.mode === 'image' && props.validateImage) {
+        const message = await props.validateImage(result)
+        // FileReader.abort() cannot cancel image decoding already in progress.
+        if (reader !== current) return
+        if (message) {
+          error.value = message
+          return
+        }
+      }
+      if (result) emit('update:modelValue', props.mode === 'svg' ? result.trim() : result)
+    } catch {
+      if (reader === current) error.value = t('common.fileReadFailed')
+    } finally {
+      if (reader === current) emit('pending', false)
+    }
+  }
+  if (props.mode === 'svg') current.readAsText(file)
+  else current.readAsDataURL(file)
 }
 </script>

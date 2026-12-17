@@ -679,7 +679,7 @@ export default {
     filters: {
       catalog: '分组目录',
       allGroups: '全部分组',
-      allPlatformGroups: '平台全部分组',
+      platformGroups: '{platform} 分组',
       modelType: '模型类型',
       platformLabel: '平台',
       groupLabel: '分组',

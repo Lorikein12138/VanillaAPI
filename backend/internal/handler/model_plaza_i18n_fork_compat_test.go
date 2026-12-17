@@ -29,6 +29,7 @@ func TestLocalizedPlazaKeepsGroupCatalogAndPrices(t *testing.T) {
 	router, _, assertSourcesUnchanged := newLocalizedPlazaScenario(t, nil)
 
 	zh := requestModelPlaza(t, router, "https://a.example", "zh", false)
+	require.Equal(t, map[string]string{"custom:shared": "public icon"}, zh.DisplayPlatformIcons)
 	require.NotEmpty(t, zh.Groups)
 	require.Len(t, zh.Groups, 2, "anonymous users see both public groups and no exclusive group")
 	zhGroups := plazaGroupsByID(zh.Groups)
@@ -62,6 +63,7 @@ func TestLocalizedPlazaKeepsGroupCatalogAndPrices(t *testing.T) {
 	assertPlazaNoI18nLeak(t, en)
 
 	authorized := requestModelPlaza(t, router, "https://a.example", "en", true)
+	require.Equal(t, map[string]string{"custom:shared": "public icon", "custom:private": "exclusive icon"}, authorized.DisplayPlatformIcons)
 	require.Len(t, authorized.Groups, 3, "the simulated user is authorized for the exclusive group")
 	authorizedGroups := plazaGroupsByID(authorized.Groups)
 	private := authorizedGroups[plazaPrivateGroupID]
@@ -131,6 +133,21 @@ type plazaVaryGroupRepo struct {
 	groups []service.Group
 }
 
+func (r plazaVaryGroupRepo) ListDisplayPlatformIcons(_ context.Context, refs []service.DisplayPlatformIconRef) (map[string]string, error) {
+	all := map[string]string{"custom:shared": "public icon", "custom:private": "exclusive icon"}
+	if refs == nil {
+		return all, nil
+	}
+	out := make(map[string]string)
+	for _, ref := range refs {
+		key := ref.PlatformKey
+		if icon, ok := all[key]; ok {
+			out[key] = icon
+		}
+	}
+	return out, nil
+}
+
 func (r plazaVaryGroupRepo) ListActive(context.Context) ([]service.Group, error) {
 	return append([]service.Group(nil), r.groups...), nil
 }
@@ -177,19 +194,19 @@ func newLocalizedPlazaScenario(t *testing.T, settings map[string]string) (*gin.E
 	}
 	groups := []service.Group{
 		{
-			ID: plazaAlphaGroupID, Name: "Alpha base", Description: "Alpha base description", Platform: service.PlatformAnthropic,
+			ID: plazaAlphaGroupID, DisplayCategory: "custom:Shared", Name: "Alpha base", Description: "Alpha base description", Platform: service.PlatformAnthropic,
 			Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, RateMultiplier: 1.25,
 			I18n:         service.GroupI18n{"zh": {Name: "甲组", Description: "甲组说明"}, "en": {Name: "Alpha", Description: "Alpha public pool"}},
 			ModelPricing: []service.ChannelModelPricing{groupPrice([]string{plazaSharedModel}, 0.000006, 0.000012), groupPrice([]string{"group-a-alias"}, 0.000004, 0.000008)},
 		},
 		{
-			ID: plazaBetaGroupID, Name: "Beta base", Description: "Beta base description", Platform: service.PlatformAnthropic,
+			ID: plazaBetaGroupID, DisplayCategory: "custom:SHARED", Name: "Beta base", Description: "Beta base description", Platform: service.PlatformAnthropic,
 			Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, RateMultiplier: 0.75,
 			I18n:         service.GroupI18n{"zh": {Name: "乙组", Description: "乙组说明"}, "en": {Name: "Beta", Description: "Beta public pool"}},
 			ModelPricing: []service.ChannelModelPricing{groupPrice([]string{plazaSharedModel}, 0.000009, 0.000018), groupPrice([]string{"group-b-alias"}, 0.000005, 0.00001)},
 		},
 		{
-			ID: plazaPrivateGroupID, Name: "Private base", Description: "Private base description", Platform: service.PlatformAnthropic,
+			ID: plazaPrivateGroupID, DisplayCategory: "custom:Private", Name: "Private base", Description: "Private base description", Platform: service.PlatformAnthropic,
 			Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard, RateMultiplier: 2,
 			IsExclusive:  true,
 			I18n:         service.GroupI18n{"zh": {Name: "专属组", Description: "专属说明"}, "en": {Name: "Private", Description: "Private pool"}},
