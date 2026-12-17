@@ -95,7 +95,8 @@ func TestResponsesVideoReadClientReplay(t *testing.T) {
 					{answer, ""},
 				} {
 					input := "[" + strings.Join(history, ",") + "]"
-					body := fmt.Sprintf(`{"model":"gpt-6.3-astra","store":false,"stream":false,
+					// Explicit guidance keeps the OAuth default developer prefix out of the replay fixture.
+					body := fmt.Sprintf(`{"model":"gpt-6.3-astra","instructions":"Describe the video.","store":false,"stream":false,
 						"include":["reasoning.encrypted_content"],"parallel_tool_calls":false,
 						"tools":%s,"input":%s}`, tools, input)
 					c, rec := newAstraProFailoverContext(t, body)
