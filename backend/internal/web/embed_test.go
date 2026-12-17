@@ -803,6 +803,8 @@ func TestEmbeddedFrontendBypassesBareVideoAPIRoutes(t *testing.T) {
 
 func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 	for _, path := range []string{
+		"/files",
+		"/files/file-123",
 		"/chat/completions",
 		"/embeddings",
 		"/messages/count_tokens",
@@ -825,6 +827,7 @@ func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 	}
 
 	for _, path := range []string{
+		"/files-preview",
 		"/model-plaza",
 		"/custom/page-1",
 		"/monitor",
