@@ -43,6 +43,7 @@ type detectionRoundBudget struct {
 	accountingFailed   bool
 	usageSettled       int
 	completedResponses int
+	upstreamTimedOut   bool
 	trackCompletion    bool
 	attempts           int
 	provenSends        int
@@ -328,6 +329,12 @@ func (s *ChannelDetection) probe(ctx context.Context, gateway http.Handler, sele
 		return "", errDetectionAccounting
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// A compatibility bridge can flush a completed result when the
+		// upstream stream fails to close before the deadline.
+		if writer.status == http.StatusOK && !writer.overflow {
+			answer, _ := detectionResponseText(writer.body.Bytes())
+			return answer, errDetectionTimeout
+		}
 		return "", errDetectionTimeout
 	}
 	if ctx.Err() != nil && !writer.overflow {
@@ -388,7 +395,7 @@ func detectionResponseText(body []byte) (string, error) {
 
 const (
 	detectionPelicanOutputLimit = 4096
-	detectionPelicanTimeout     = 110 * time.Second
+	detectionPelicanTimeout     = 3 * time.Minute
 	detectionPelicanPrompt      = "Draw a recognizable pelican riding a bicycle. Return only one complete SVG with root <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 360'>. Use under 40 shapes, only g/path/rect/circle/ellipse/line/polyline/polygon. Use numeric coordinates, d, points, solid hex/none fill and stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity. Close every tag. No prose, Markdown, style/class, text, filters, references, embedded assets or animation."
 )
 
@@ -398,6 +405,14 @@ func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, 
 		return result
 	}
 	answer, err := s.probe(ctx, gateway, selection, detectionPelicanPrompt, detectionPelicanOutputLimit, isCurrent, budget)
+	var category string
+	if err == nil || (errors.Is(err, errDetectionTimeout) && answer != "") {
+		result.SVG, category = parseDetectionSVG(answer)
+		if result.SVG != "" {
+			result.Pelican = "generated"
+			return result
+		}
+	}
 	if err != nil {
 		slog.Info("channel_detection.question_failed", "group_id", selection.GroupID, "model", selection.Model,
 			"question", "pelican", "attempts", budget.sends, "category", err.Error())
@@ -405,17 +420,12 @@ func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, 
 			result.Pelican = "error"
 		}
 		result.completedMissingSVG = errors.Is(err, errDetectionNoText)
+		result.generationTimedOut = errors.Is(err, errDetectionTimeout)
 		return result
 	}
-	var category string
-	result.SVG, category = parseDetectionSVG(answer)
-	if result.SVG != "" {
-		result.Pelican = "generated"
-	} else {
-		result.Pelican = "error"
-		result.completedMissingSVG = true
-		slog.Info("channel_detection.question_failed", "group_id", selection.GroupID, "model", selection.Model,
-			"question", "pelican", "category", category)
-	}
+	result.Pelican = "error"
+	result.completedMissingSVG = true
+	slog.Info("channel_detection.question_failed", "group_id", selection.GroupID, "model", selection.Model,
+		"question", "pelican", "category", category)
 	return result
 }

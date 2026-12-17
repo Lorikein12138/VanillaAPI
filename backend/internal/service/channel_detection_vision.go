@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	detectionVisionTimeoutLimit  = 15 * time.Second
+	detectionVisionTimeoutLimit  = time.Minute
 	detectionVisionResponseLimit = 64 << 10
 )
 

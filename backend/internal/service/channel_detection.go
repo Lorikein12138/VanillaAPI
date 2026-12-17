@@ -27,8 +27,8 @@ const (
 	ChannelDetectionMaxVisionConcurrency  = 4
 	channelDetectionMinInterval           = 15
 	channelDetectionMaxInterval           = 1440
-	channelDetectionRoundTimeout          = 130 * time.Second
-	channelDetectionLeaseTimeout          = 190 * time.Second
+	channelDetectionRoundTimeout          = detectionPelicanTimeout + 20*time.Second
+	channelDetectionLeaseTimeout          = channelDetectionRoundTimeout + time.Minute
 	ChannelDetectionDefaultSuspendMinutes = 1440
 	ChannelDetectionMaxSuspendMinutes     = 10080
 	channelDetectionIdentityVersion       = 1
@@ -80,6 +80,7 @@ type ChannelDetectionSample struct {
 	VisionFailure       channelDetectionVisionFailure `json:"vision_failure,omitempty"`
 	VisionEvidence      *detectionVisionEvidence      `json:"vision_evidence,omitempty"`
 	completedMissingSVG bool
+	generationTimedOut  bool
 	VisionJob           *detectionVisionJob `json:"vision_job,omitempty"`
 }
 
@@ -925,7 +926,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		return
 	}
 	proof, entered := budget.proof(run)
-	if roundCtx.Err() == nil && sample.completedMissingSVG && budget.autoConfirmable() {
+	if roundCtx.Err() == nil && (sample.completedMissingSVG || sample.generationTimedOut) && budget.autoConfirmable(sample.generationTimedOut) {
 		proof.SuspensionRevision = run.SuspensionRevision
 	}
 	noSend := !entered && sample.Pelican != "generated"

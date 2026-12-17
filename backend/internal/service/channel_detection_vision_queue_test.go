@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -79,6 +80,50 @@ func testChannelDetectionVisionQueueRecovery(t *testing.T, firstReply func() (*h
 	require.NoError(t, err)
 	require.Equal(t, detectionReviewComplete, groups[0].LatestReview.Status)
 	require.Equal(t, detectionQualityNormal, groups[0].LatestReview.Final)
+}
+
+func TestChannelDetectionVisionRequestDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		s := newDetectionFixture(t)
+		s.cfg.Groups = s.cfg.Groups[:1]
+		s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{BaseURL: "https://8.8.8.8", Protocol: detectionVisionOpenAI, Model: "review"}
+		s.cfg.VisionAPIKey = "test-only-key"
+		calls := 0
+		s.vision = channelDetectionVisionReviewer{
+			accounts: detectionTestVisionAccounts{}, encryptor: detectionTestVisionEncryptor{},
+			customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }),
+			upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				deadline, ok := req.Context().Deadline()
+				if !ok || time.Until(deadline) != 60*time.Second {
+					t.Errorf("visual review deadline = %v, want 60s", time.Until(deadline))
+					return nil, context.DeadlineExceeded
+				}
+				if calls == 1 {
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				}
+				time.Sleep(59 * time.Second)
+				if err := req.Context().Err(); err != nil {
+					return nil, err
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`))}, nil
+			}),
+		}
+		require.NoError(t, s.Save(ctx, s.cfg))
+		started := time.Now()
+		s.tickAndWait(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) }))
+
+		require.Equal(t, 2, calls)
+		require.Equal(t, 121*time.Second, time.Since(started))
+		groups, err := s.PublicGroups(ctx)
+		require.NoError(t, err)
+		require.Len(t, groups, 1)
+		require.NotNil(t, groups[0].LatestReview)
+		require.Equal(t, detectionReviewComplete, groups[0].LatestReview.Status)
+		require.Equal(t, detectionQualityNormal, groups[0].LatestReview.Final)
+	})
 }
 
 func TestChannelDetectionVisionRetryLimit(t *testing.T) {

@@ -11,8 +11,12 @@ import (
 )
 
 const (
-	detectionVisionLease    = 25 * time.Second
-	detectionVisionAttempts = 3
+	detectionVisionQueueWait     = 25 * time.Second
+	detectionVisionAttemptBudget = detectionVisionTimeoutLimit + 6*time.Second
+	detectionVisionLease         = detectionVisionAttemptBudget + 4*time.Second
+	detectionVisionWorkerBudget  = detectionVisionQueueWait + detectionVisionLease + 5*time.Second
+	detectionVisionGroupLease    = detectionVisionWorkerBudget + 5*time.Second
+	detectionVisionAttempts      = 3
 )
 
 // The job and sanitized preview are committed together. Redis only queues
@@ -93,11 +97,11 @@ func (s *ChannelDetection) processVisionJob(ctx context.Context, selection Chann
 // disappeared after claiming a sample. Capacity is acquired before the
 // attempt counter advances or the upstream timeout starts.
 func (s *ChannelDetection) visionAttempt(parent context.Context, selection ChannelDetectionSelection, jobID string) (retryAt time.Time) {
-	ctx, cancel := context.WithTimeout(parent, 55*time.Second)
+	ctx, cancel := context.WithTimeout(parent, detectionVisionWorkerBudget)
 	defer cancel()
 	id := selection.GroupID
 	owner := uuid.NewString()
-	acquired, err := s.coordinator.TryAcquire(ctx, id, owner, time.Minute)
+	acquired, err := s.coordinator.TryAcquire(ctx, id, owner, detectionVisionGroupLease)
 	if err != nil || !acquired {
 		return
 	}
@@ -142,7 +146,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	if s.vision.customBudget == nil {
 		return
 	}
-	wait, stop := context.WithTimeout(ctx, 25*time.Second)
+	wait, stop := context.WithTimeout(ctx, detectionVisionQueueWait)
 	release, err := s.vision.customBudget.Acquire(wait, detectionVisionLease, *config.VisionConcurrency, job.ReadyAt)
 	stop()
 	if err != nil && !errors.Is(err, ErrDetectionVisionBusy) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
@@ -152,7 +156,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 		return
 	}
 	defer release()
-	attemptCtx, end := context.WithTimeout(ctx, 21*time.Second)
+	attemptCtx, end := context.WithTimeout(ctx, detectionVisionAttemptBudget)
 	defer end()
 	if !write(func(item *ChannelDetectionSample) {
 		item.VisionJob.Attempts++

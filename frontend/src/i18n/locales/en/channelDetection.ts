@@ -15,7 +15,7 @@ export default {
   suspensionHint: 'Channel detection and visual review continue when this is off. Existing suspensions expire as scheduled.',
   suspendMinutes: 'Duration (minutes)',
   autoSuspend: 'Automatically suspend when a valid SVG is missing',
-  autoSuspendHint: 'Applies the selected duration when a new upstream response completes normally and can be traced to one account.',
+  autoSuspendHint: 'Suspends the identified upstream account for the selected duration if SVG generation times out or the response completes without a valid SVG.',
   groups: "Groups",
   groupLimit: 'Selected',
   unavailableGroup: 'Group #{id} is unavailable',

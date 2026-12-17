@@ -468,7 +468,98 @@ func TestChannelDetectionAutomaticCandidateNeedsCompletedSettledEgress(t *testin
 			if tc.rendered == completed {
 				require.True(t, sample.completedMissingSVG, "wire evidence does not change gateway sample classification")
 			}
-			require.Equal(t, tc.expect, sample.completedMissingSVG && budget.autoConfirmable())
+			require.Equal(t, tc.expect, sample.completedMissingSVG && budget.autoConfirmable(false))
+		})
+	}
+}
+
+type detectionDeadlineReader struct{ ctx context.Context }
+
+func (r detectionDeadlineReader) Read([]byte) (int, error) {
+	<-r.ctx.Done()
+	return 0, r.ctx.Err()
+}
+
+func TestChannelDetectionGenerationTimeoutSuspension(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		suspension      bool
+		auto            bool
+		accounts        []int64
+		wrote           bool
+		wantSuspend     bool
+		endedEarly      bool
+		headersReceived bool
+		validCaptured   bool
+	}{
+		{name: "attributed timeout", suspension: true, auto: true, accounts: []int64{1}, wrote: true, wantSuspend: true},
+		{name: "timeout reading body", suspension: true, auto: true, accounts: []int64{1}, wrote: true, headersReceived: true, wantSuspend: true},
+		{name: "complete SVG before upstream closes", suspension: true, auto: true, accounts: []int64{1}, wrote: true, headersReceived: true, validCaptured: true},
+		{name: "transport ended before deadline", suspension: true, auto: true, accounts: []int64{1}, wrote: true, endedEarly: true},
+		{name: "multiple accounts", suspension: true, auto: true, accounts: []int64{1, 2}, wrote: true},
+		{name: "write not confirmed", suspension: true, auto: true, accounts: []int64{1}},
+		{name: "no upstream attempt", suspension: true, auto: true},
+		{name: "suspension disabled", auto: true, accounts: []int64{1}, wrote: true},
+		{name: "automatic suspension disabled", suspension: true, accounts: []int64{1}, wrote: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				s := newDetectionFixture(t)
+				s.cfg.Groups = s.cfg.Groups[:1]
+				s.cfg.SuspensionEnabled = &tc.suspension
+				s.cfg.AutoConfirmMissingSVG = &tc.auto
+				require.NoError(t, s.Save(ctx, s.cfg))
+				s.tickAndWait(ctx, http.HandlerFunc(func(w http.ResponseWriter, incoming *http.Request) {
+					budget := detectionBindingFromContext(incoming.Context()).budget
+					for i, id := range tc.accounts {
+						account := &Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fixture"}}
+						req, err := http.NewRequestWithContext(incoming.Context(), http.MethodPost, "https://fixture.test/v1/responses", nil)
+						require.NoError(t, err)
+						req.Header.Set("Authorization", "Bearer fixture")
+						budget.sends++
+						observed, settle := observeDetectionAttempt(req, budget, account)
+						if tc.wrote {
+							httptrace.ContextClientTrace(observed.Context()).WroteRequest(httptrace.WroteRequestInfo{})
+						}
+						if tc.headersReceived {
+							resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(detectionDeadlineReader{incoming.Context()})}
+							settle(resp)
+							ObserveChannelDetectionResponse(observed, resp)
+							_, err := io.ReadAll(resp.Body)
+							require.ErrorIs(t, err, context.DeadlineExceeded)
+							require.NoError(t, resp.Body.Close())
+						} else {
+							if i == len(tc.accounts)-1 && !tc.endedEarly {
+								<-incoming.Context().Done()
+							}
+							settle(nil)
+						}
+					}
+					<-incoming.Context().Done()
+					if tc.validCaptured {
+						writeDetectionSVG(t, w)
+					}
+				}))
+
+				_, plan, latest, err := s.state(ctx, true)
+				require.NoError(t, err)
+				if tc.validCaptured {
+					require.Equal(t, "generated", latest.Samples[1].Pelican)
+					require.Contains(t, latest.Images[1].SVG, "<circle")
+				} else {
+					require.Equal(t, detectionReviewDetectionFailed, latest.Samples[1].Review.Status)
+				}
+				proof := latest.Proofs[1]
+				if tc.wantSuspend {
+					require.True(t, proof.Attributable())
+					require.Equal(t, int64(1), proof.AccountID)
+					require.NotEmpty(t, plan.SuspensionRevision)
+					require.Equal(t, plan.SuspensionRevision, proof.SuspensionRevision)
+				} else {
+					require.Empty(t, proof.SuspensionRevision)
+				}
+			})
 		})
 	}
 }
