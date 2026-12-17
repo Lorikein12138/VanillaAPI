@@ -39,7 +39,7 @@ func (s *ChannelDetection) TestVision(ctx context.Context, input ChannelDetectio
 		seen[group.GroupID] = true
 		groups = append(groups, group)
 	}
-	ctx, cancel := context.WithTimeout(ctx, detectionVisionTimeoutLimit)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	feature, config, _, err := s.state(ctx, false)
 	if err != nil {

@@ -232,28 +232,39 @@ const testDetectionSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4
 func TestChannelDetectionPelicanDeadline(t *testing.T) {
 	for _, timeout := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
 			s := newDetectionFixture(t)
+			s.cfg.Groups = s.cfg.Groups[:1]
+			require.NoError(t, s.Save(ctx, s.cfg))
 			calls := 0
 			gateway := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				deadline, ok := r.Context().Deadline()
 				require.True(t, ok)
-				require.Equal(t, 110*time.Second, time.Until(deadline))
+				require.Equal(t, 180*time.Second, time.Until(deadline))
 				if timeout {
 					<-r.Context().Done()
 					return
 				}
-				time.Sleep(109 * time.Second)
+				time.Sleep(179 * time.Second)
 				require.NoError(t, r.Context().Err())
 				writeDetectionSVG(t, w)
 			})
-			sample := s.runSample(context.Background(), gateway, s.cfg.Groups[0], detectionTestCurrent, &detectionRoundBudget{})
+			started := time.Now()
+			s.tickAndWait(ctx, gateway)
 			require.Equal(t, 1, calls)
+			groups, err := s.PublicGroups(ctx)
+			require.NoError(t, err)
+			require.Len(t, groups, 1)
 			if timeout {
-				require.Equal(t, "error", sample.Pelican)
-				require.Empty(t, sample.SVG)
+				require.Equal(t, 180*time.Second, time.Since(started))
+				require.Nil(t, groups[0].Sample)
+				require.NotNil(t, groups[0].LatestReview)
+				require.Equal(t, detectionReviewDetectionFailed, groups[0].LatestReview.Status)
 			} else {
-				require.Equal(t, "generated", sample.Pelican)
+				require.NotNil(t, groups[0].Sample)
+				require.Equal(t, "generated", groups[0].Sample.Pelican)
+				require.Contains(t, groups[0].Sample.SVG, "<circle")
 			}
 		})
 	}

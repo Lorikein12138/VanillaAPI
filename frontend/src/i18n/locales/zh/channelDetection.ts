@@ -13,7 +13,7 @@ export default {
   suspensionHint: '关闭后，渠道检测和视觉复核照常运行，已停调的账号按原定时间恢复。',
   suspendMinutes: '停调时长（分钟）',
   autoSuspend: '缺少有效 SVG 时自动停调',
-  autoSuspendHint: '仅当新一轮上游响应正常完成且能唯一确认账号时，才按设定时长停调该账号。',
+  autoSuspendHint: '能唯一确认上游账号时，生成 SVG 超时，或上游正常完成但未返回有效 SVG，都会按设定时长停调该账号。',
   groups: '检测分组',
   groupLimit: '已选',
   unavailableGroup: '分组 #{id} 已不可用',

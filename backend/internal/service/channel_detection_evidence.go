@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
@@ -61,6 +62,9 @@ func observeDetectionAttempt(req *http.Request, budget *detectionRoundBudget, ac
 			return
 		}
 		budget.provenSends++
+		if resp == nil && errors.Is(req.Context().Err(), context.DeadlineExceeded) {
+			budget.upstreamTimedOut = true
+		}
 		route := hex.EncodeToString(fingerprint[:])
 		if budget.provenSends == 1 {
 			budget.accountID, budget.routeFingerprint = account.ID, route
@@ -148,12 +152,17 @@ func (b *detectionRoundBudget) proof(run channelDetectionRun) (ChannelDetectionP
 	return proof, b.attempts > 0
 }
 
-func (b *detectionRoundBudget) autoConfirmable() bool {
+func (b *detectionRoundBudget) autoConfirmable(timedOut bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.trackCompletion && !b.ambiguous && !b.accountingFailed &&
-		b.attempts > 0 && b.attempts == b.sends && b.attempts == b.provenSends &&
-		b.attempts == b.completedResponses && b.attempts == b.usageSettled
+	if !b.trackCompletion || b.ambiguous || b.accountingFailed ||
+		b.attempts == 0 || b.attempts != b.sends || b.attempts != b.provenSends {
+		return false
+	}
+	if timedOut {
+		return b.upstreamTimedOut
+	}
+	return b.attempts == b.completedResponses && b.attempts == b.usageSettled
 }
 
 // ObserveChannelDetectionResponse verifies the original protocol's completion
@@ -163,12 +172,13 @@ func ObserveChannelDetectionResponse(req *http.Request, resp *http.Response) {
 	if binding == nil || !binding.budget.trackCompletion || resp.StatusCode != http.StatusOK {
 		return
 	}
-	resp.Body = &detectionResponseBody{ReadCloser: resp.Body, budget: binding.budget, path: req.URL.Path}
+	resp.Body = &detectionResponseBody{ReadCloser: resp.Body, budget: binding.budget, path: req.URL.Path, ctx: req.Context()}
 }
 
 type detectionResponseBody struct {
 	io.ReadCloser
 	budget              *detectionRoundBudget
+	ctx                 context.Context
 	path                string
 	mu                  sync.Mutex
 	body                bytes.Buffer
@@ -185,6 +195,11 @@ func (b *detectionResponseBody) Read(p []byte) (int, error) {
 	defer b.mu.Unlock()
 	b.reading--
 	b.eof = b.eof || errors.Is(err, io.EOF)
+	if !b.closed && err != nil && !errors.Is(err, io.EOF) && errors.Is(b.ctx.Err(), context.DeadlineExceeded) {
+		b.budget.mu.Lock()
+		b.budget.upstreamTimedOut = true
+		b.budget.mu.Unlock()
+	}
 	if (err != nil && !errors.Is(err, io.EOF)) || n > detectionCaptureLimit-b.body.Len() {
 		b.failed = true
 	}
