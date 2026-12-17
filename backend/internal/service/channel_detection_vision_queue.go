@@ -22,10 +22,12 @@ const (
 // The job and sanitized preview are committed together. Redis only queues
 // live waiters. After a restart tick can rejoin without replaying generation.
 type detectionVisionJob struct {
-	ID       string    `json:"id"`
-	Revision string    `json:"revision"`
-	ReadyAt  time.Time `json:"ready_at"`
-	Attempts int       `json:"attempts"`
+	ID         string    `json:"id"`
+	Source     string    `json:"source,omitempty"`
+	PublicSent bool      `json:"public_sent,omitempty"`
+	Revision   string    `json:"revision"`
+	ReadyAt    time.Time `json:"ready_at"`
+	Attempts   int       `json:"attempts"`
 }
 
 func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfigRecord, id string) bool {
@@ -63,9 +65,9 @@ func (sample *ChannelDetectionSample) finishReview(result detectionReviewResult,
 	}
 }
 
-func (latest *channelDetectionSnapshot) interruptVisionJobs() {
+func (latest *channelDetectionSnapshot) interruptVisionJobs(shouldInterrupt func(string) bool) {
 	for _, sample := range latest.Samples {
-		if sample != nil && sample.VisionJob != nil {
+		if sample != nil && sample.VisionJob != nil && shouldInterrupt(sample.VisionJob.Source) {
 			sample.finishReview(detectionReviewResult{}, detectionVisionInterrupted)
 		}
 	}
@@ -112,12 +114,13 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	}()
 	feature, config, latest, err := s.state(ctx, true)
 	sample := latest.visionSample(id, jobID)
-	if err != nil || feature == "" || !config.Enabled || sample == nil || !slices.Contains(config.Groups, selection) {
+	if err != nil || feature == "" || sample == nil || !config.allowsRun(sample.VisionJob.Source) ||
+		!slices.Contains(config.Groups, selection) {
 		return
 	}
 	job := *sample.VisionJob
-	run := channelDetectionRun{GroupID: id, Owner: owner, SampleID: jobID}
-	write := func(change func(*ChannelDetectionSample)) bool {
+	run := channelDetectionRun{GroupID: id, Owner: owner, SampleID: jobID, Source: job.Source}
+	write := func(change func(*ChannelDetectionSample, *channelDetectionSnapshot)) bool {
 		writeCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 		defer stop()
 		applied, err := s.updateRunSnapshot(writeCtx, run, latest.guard(config), false, func(_ channelDetectionConfigRecord, state *channelDetectionSnapshot) bool {
@@ -125,19 +128,44 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 			if item == nil {
 				return false
 			}
-			change(item)
+			change(item, state)
 			return true
 		})
 		return err == nil && applied
 	}
+	finish := func(result detectionReviewResult, failure channelDetectionVisionFailure) bool {
+		var publicCompletedAt time.Time
+		if job.Source == channelDetectionPublicManualSource && job.PublicSent {
+			active, err := s.coordinator.ActiveLeases(ctx)
+			if err != nil {
+				slog.Warn("channel_detection.public_completion_clock_failed", "group_id", id, "error", err)
+				return false
+			}
+			publicCompletedAt = active.Now
+		}
+		return write(func(item *ChannelDetectionSample, state *channelDetectionSnapshot) {
+			item.finishReview(result, failure)
+			if item.VisionJob != nil {
+				retryAt = item.VisionJob.ReadyAt
+			} else if !publicCompletedAt.IsZero() {
+				state.recordPublicCompletion(id, publicCompletedAt)
+			}
+		})
+	}
 	image := latest.Images[id]
-	if job.Attempts >= detectionVisionAttempts || job.Revision != config.VisionRevision || image.Model != selection.Model || !image.CheckedAt.Equal(sample.CheckedAt) || image.SVG == "" {
-		write(func(item *ChannelDetectionSample) {
+	if job.Revision != config.VisionRevision || image.Model != selection.Model || !image.CheckedAt.Equal(sample.CheckedAt) || image.SVG == "" {
+		write(func(item *ChannelDetectionSample, _ *channelDetectionSnapshot) {
 			item.finishReview(detectionReviewResult{}, detectionVisionInterrupted)
 		})
 		return
 	}
-	if sample.Review.Status == detectionReviewReviewing && !write(func(item *ChannelDetectionSample) { item.Review.Status = detectionReviewPending }) {
+	if job.Attempts >= detectionVisionAttempts {
+		finish(detectionReviewResult{}, detectionVisionInterrupted)
+		return
+	}
+	if sample.Review.Status == detectionReviewReviewing && !write(func(item *ChannelDetectionSample, _ *channelDetectionSnapshot) {
+		item.Review.Status = detectionReviewPending
+	}) {
 		return
 	}
 	if time.Now().Before(job.ReadyAt) {
@@ -158,7 +186,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	defer release()
 	attemptCtx, end := context.WithTimeout(ctx, detectionVisionAttemptBudget)
 	defer end()
-	if !write(func(item *ChannelDetectionSample) {
+	if !write(func(item *ChannelDetectionSample, _ *channelDetectionSnapshot) {
 		item.VisionJob.Attempts++
 		item.Review.Status = detectionReviewReviewing
 	}) {
@@ -166,7 +194,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	}
 	current := func(check context.Context) bool {
 		activeFeature, plan, state, err := s.state(check, true)
-		if err != nil || activeFeature != feature || !plan.Enabled || plan.VisionRevision != job.Revision || state.visionSample(id, jobID) == nil {
+		if err != nil || activeFeature != feature || !plan.allowsRun(job.Source) || plan.VisionRevision != job.Revision || state.visionSample(id, jobID) == nil {
 			return false
 		}
 		held, err := s.coordinator.Holds(check, id, owner)
@@ -187,12 +215,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 		return
 	}
 	config, latest = plan, state
-	if !write(func(item *ChannelDetectionSample) {
-		item.finishReview(result, failure)
-		if item.VisionJob != nil {
-			retryAt = item.VisionJob.ReadyAt
-		}
-	}) {
+	if !finish(result, failure) {
 		return time.Time{}
 	}
 	return

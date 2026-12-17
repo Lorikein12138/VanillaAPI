@@ -152,6 +152,12 @@ func (b *detectionRoundBudget) proof(run channelDetectionRun) (ChannelDetectionP
 	return proof, b.attempts > 0
 }
 
+func (b *detectionRoundBudget) sentUpstream() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.provenSends > 0
+}
+
 func (b *detectionRoundBudget) autoConfirmable(timedOut bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()

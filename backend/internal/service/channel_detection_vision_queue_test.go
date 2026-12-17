@@ -60,7 +60,7 @@ func testChannelDetectionVisionQueueRecovery(t *testing.T, firstReply func() (*h
 			if calls.Add(1) == 1 {
 				return firstReply()
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(t.Context(), s.cfg))
 	s.tickAndWait(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) }))
@@ -108,7 +108,7 @@ func TestChannelDetectionVisionRequestDeadline(t *testing.T) {
 				if err := req.Context().Err(); err != nil {
 					return nil, err
 				}
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`))}, nil
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
 			}),
 		}
 		require.NoError(t, s.Save(ctx, s.cfg))
@@ -203,7 +203,7 @@ func TestChannelDetectionVisionSharedSlot(t *testing.T) {
 			case <-request.Context().Done():
 				return nil, request.Context().Err()
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(ctx, s.cfg))
 	s.worker, s.gateway = ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) })

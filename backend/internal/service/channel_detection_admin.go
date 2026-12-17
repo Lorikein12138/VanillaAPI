@@ -22,6 +22,7 @@ type channelDetectionRun struct {
 	Owner               string     `json:"owner"`
 	Source              string     `json:"source"`
 	PreviousAttemptedAt *time.Time `json:"previous_attempted_at,omitempty"`
+	PublicStartedAt     *time.Time `json:"public_started_at,omitempty"`
 	ReviewStartedAt     *time.Time `json:"review_started_at,omitempty"`
 	SuspensionRevision  string     `json:"suspension_revision,omitempty"`
 	GroupPlatform       string     `json:"group_platform,omitempty"`
@@ -128,7 +129,7 @@ func (s *ChannelDetection) AdminGroups(ctx context.Context) ([]ChannelDetectionA
 		if latest.NoSend[group.id] && (sample == nil || sample.Pelican != "untested") {
 			// Old no-send rounds left the sample and proof untouched.
 			attemptedAt := latest.AttemptedAt[group.id]
-			if run := latest.RunningByGroup[group.id]; run.Owner != "" {
+			if run := latest.RunningByGroup[group.id]; run.Owner != "" && run.Source != channelDetectionPublicManualSource {
 				attemptedAt = time.Time{}
 				if run.PreviousAttemptedAt != nil {
 					attemptedAt = *run.PreviousAttemptedAt

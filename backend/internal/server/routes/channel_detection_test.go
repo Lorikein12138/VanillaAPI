@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
@@ -52,6 +53,10 @@ func (r detectionRouteUsers) GetFirstAdmin(context.Context) (*service.User, erro
 
 func (r detectionRouteUsers) GetUserAvatar(context.Context, int64) (*service.UserAvatar, error) {
 	return nil, nil
+}
+
+func (r detectionRouteUsers) UpdateUserLastActiveAt(context.Context, int64, time.Time) error {
+	return nil
 }
 
 func TestChannelDetectionActionsRequireAdminSession(t *testing.T) {
@@ -122,7 +127,7 @@ func TestChannelDetectionAnonymousRoutesNoStoreAndRateLimit(t *testing.T) {
 	require.NoError(t, router.SetTrustedProxies(nil))
 	v1 := router.Group("/api/v1")
 	admin := v1.Group("/admin", func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) })
-	RegisterChannelDetectionRoutes(v1, admin, detection, middleware.NewPanelRateLimiter(rdb, settings))
+	RegisterChannelDetectionRoutes(v1, admin, detection, middleware.NewJWTAuthMiddleware(nil, nil, nil, nil), middleware.NewPanelRateLimiter(rdb, settings))
 
 	request := func(path string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -150,7 +155,7 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	}}
 	router := gin.New()
 	v1 := router.Group("/api/v1")
-	RegisterChannelDetectionRoutes(v1, v1.Group("/admin"), service.NewChannelDetection(repo, nil, nil, nil), nil)
+	RegisterChannelDetectionRoutes(v1, v1.Group("/admin"), service.NewChannelDetection(repo, nil, nil, nil), middleware.NewJWTAuthMiddleware(nil, nil, nil, nil), nil)
 	request := func(method, body string, status int) string {
 		t.Helper()
 		recorder := httptest.NewRecorder()
@@ -163,6 +168,9 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	require.Contains(t, body, `"auto_confirm_missing_svg":false`)
 	require.Contains(t, body, `"suspension_enabled":false`)
 	require.Contains(t, body, `"daily_anchor_time":""`)
+	require.Contains(t, body, `"public_manual_enabled":false`)
+	require.Contains(t, body, `"public_manual_cooldown_enabled":false`)
+	require.Contains(t, body, `"public_manual_cooldown_minutes":60`)
 	require.NotContains(t, body, "concurrent_groups")
 	base := `{"enabled":false,"interval_minutes":60,"groups":[]`
 	request(http.MethodPut, base+"}", http.StatusOK)
@@ -172,8 +180,54 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	for _, value := range []string{"0", "-1", "11", "1.5", `"3"`, "null"} {
 		request(http.MethodPut, base+`,"concurrent_groups":`+value+"}", http.StatusOK)
 	}
-	for _, field := range []string{`"suspend_minutes":0`, `"suspend_minutes":10081`, `"suspend_minutes":1.5`, `"suspend_minutes":"30"`, `"daily_anchor_time":"8:00"`, `"daily_anchor_time":"24:00"`, `"daily_anchor_time":"07:60"`, `"auto_confirm_missing_svg":"true"`, `"suspension_enabled":"true"`} {
+	for _, field := range []string{`"suspend_minutes":0`, `"suspend_minutes":10081`, `"suspend_minutes":1.5`, `"suspend_minutes":"30"`, `"daily_anchor_time":"8:00"`, `"daily_anchor_time":"24:00"`, `"daily_anchor_time":"07:60"`, `"auto_confirm_missing_svg":"true"`, `"suspension_enabled":"true"`,
+		`"public_manual_enabled":"true"`, `"public_manual_cooldown_enabled":"true"`, `"public_manual_cooldown_minutes":0`, `"public_manual_cooldown_minutes":10081`, `"public_manual_cooldown_minutes":1.5`} {
 		request(http.MethodPut, base+","+field+"}", http.StatusBadRequest)
+	}
+}
+
+func TestChannelDetectionPublicTriggerRequiresLoginAndOptIn(t *testing.T) {
+	cfg := &config.Config{JWT: config.JWTConfig{Secret: "fixture-only-jwt-secret", ExpireHour: 1}}
+	auth := service.NewAuthService(nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
+	users := detectionRouteUsers{users: map[int64]*service.User{
+		2: {ID: 2, Status: service.StatusActive, Role: service.RoleUser},
+	}}
+	token, err := auth.GenerateToken(context.Background(), users.users[2])
+	require.NoError(t, err)
+
+	repo := detectionRouteSettings{values: map[string]string{
+		service.SettingKeyChannelDetectionFeature: "on",
+		service.SettingKeyChannelDetectionConfig:  `{"enabled":true,"interval_minutes":60,"groups":[]}`,
+	}}
+	router := gin.New()
+	v1 := router.Group("/api/v1")
+	admin := v1.Group("/admin", func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) })
+	jwtAuth := middleware.NewJWTAuthMiddleware(auth, service.NewUserService(users, nil, nil, nil), service.NewSettingService(repo, cfg), nil)
+	RegisterChannelDetectionRoutes(v1, admin, service.NewChannelDetection(repo, nil, nil, nil), jwtAuth, nil)
+
+	for _, tc := range []struct {
+		name       string
+		id         string
+		token      string
+		wantStatus int
+		wantReason string
+	}{
+		{name: "guest", id: "1", wantStatus: http.StatusUnauthorized},
+		{name: "invalid token", id: "1", token: "invalid-token", wantStatus: http.StatusUnauthorized},
+		{name: "invalid group", id: "0", token: token, wantStatus: http.StatusBadRequest},
+		{name: "disabled", id: "1", token: token, wantStatus: http.StatusNotFound, wantReason: "CHANNEL_DETECTION_PUBLIC_MANUAL_DISABLED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/channel-detection/groups/"+tc.id+"/trigger", nil)
+			if tc.token != "" {
+				request.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, request)
+			require.Equal(t, tc.wantStatus, recorder.Code, recorder.Body.String())
+			require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+			require.Contains(t, recorder.Body.String(), tc.wantReason)
+		})
 	}
 }
 

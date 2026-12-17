@@ -59,6 +59,25 @@
         </section>
       </div>
 
+      <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="detection-public-manual">
+        <div class="flex items-center justify-between gap-3">
+          <h2 id="detection-public-manual" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.publicManual') }}</h2>
+          <Toggle id="detection-public-manual-enabled" v-model="config.public_manual_enabled" :disabled="saving" aria-labelledby="detection-public-manual" aria-describedby="detection-public-manual-hint" />
+        </div>
+        <p id="detection-public-manual-hint" class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('channelDetection.publicManualHint') }}</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="flex items-center justify-between gap-3 sm:justify-start sm:gap-4">
+            <p id="detection-public-cooldown" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ t('channelDetection.publicCooldownEnabled') }}</p>
+            <Toggle id="detection-public-cooldown-enabled" v-model="config.public_manual_cooldown_enabled" :disabled="saving" aria-labelledby="detection-public-cooldown" aria-describedby="detection-public-cooldown-hint" />
+          </div>
+          <div>
+            <label for="detection-public-cooldown-minutes" class="input-label">{{ t('channelDetection.publicCooldownMinutes') }}</label>
+            <input id="detection-public-cooldown-minutes" v-model.number="config.public_manual_cooldown_minutes" class="input" type="number" min="1" max="10080" step="1" required :disabled="saving" />
+          </div>
+        </div>
+        <p id="detection-public-cooldown-hint" class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('channelDetection.publicCooldownHint') }}</p>
+      </section>
+
       <section class="card space-y-3 p-4 sm:p-5" aria-labelledby="detection-review">
         <header class="flex flex-wrap items-center justify-between gap-2">
           <h2 id="detection-review" class="font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('channelDetection.visionReviewer') }}</h2>
@@ -413,7 +432,7 @@ const batchNeedsSave = computed(() => {
     current.groups.some(group => !savedGroups.value.some(saved =>
       saved.group_id === group.group_id && saved.model === group.model)))
 })
-const canTriggerAll = computed(() => config.value?.enabled && !batchNeedsSave.value &&
+const canTriggerAll = computed(() => savedEnabled.value && !batchNeedsSave.value &&
   !batchStarting.value && !saving.value && rows.value.some(row => row.selection && !row.triggerBlock))
 
 function triggerBlockReason(
@@ -427,6 +446,7 @@ function triggerBlockReason(
   if (result?.latest_review?.status === 'pending') return 'channelDetection.reviewResult.pending'
   if (result?.latest_review?.status === 'reviewing') return 'channelDetection.reviewResult.reviewing'
   if (result?.trigger_state === 'running' || result?.latest_review?.status === 'running') return 'channelDetection.running'
+  if (!savedEnabled.value) return 'channelDetection.triggerUnavailable'
   if (result?.trigger_state === 'busy' || busyGroups.has(row.id)) return 'channelDetection.busy'
   if (saving.value || (resultsLoading.value && (!result || awaitingResults.has(row.id)))) return 'common.loading'
   if (resultsError.value || result?.model !== savedModel || (models[row.id] && !models[row.id].includes(savedModel))) {
@@ -488,7 +508,14 @@ async function load() {
   try {
     const data = await channelDetectionAPI.config(page.signal)
     if (!isActivePage(page)) return
-    config.value = { ...data, suspension_enabled: data.suspension_enabled ?? false, vision_concurrency: data.vision_concurrency ?? 1 }
+    config.value = {
+      ...data,
+      suspension_enabled: data.suspension_enabled ?? false,
+      vision_concurrency: data.vision_concurrency ?? 1,
+      public_manual_enabled: data.public_manual_enabled ?? false,
+      public_manual_cooldown_enabled: data.public_manual_cooldown_enabled ?? false,
+      public_manual_cooldown_minutes: data.public_manual_cooldown_minutes ?? 60,
+    }
     savedGroups.value = data.groups.map(group => ({ ...group }))
     savedEnabled.value = data.enabled
     populateReviewerDraft()
@@ -795,7 +822,7 @@ async function save() {
     }
     reviewerCleared.value = false
     saved.value = true
-    if (!current.enabled) detectionStore.setPublicEnabled(false)
+    if (!settings.enabled && !settings.public_manual_enabled) detectionStore.setPublicEnabled(false)
     void detectionStore.refresh(true)
     if (settings.vision_reviewer) await refreshSavedReviewer(current, page)
   } catch (error) {

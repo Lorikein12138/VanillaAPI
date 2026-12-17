@@ -13,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   testVision: vi.fn(),
   trigger: vi.fn(),
+  refresh: vi.fn(),
+  setPublicEnabled: vi.fn(),
 }))
 
 vi.mock('@/api/channelDetection', () => ({ channelDetectionAPI: mocks }))
 vi.mock('@/stores/channelDetection', () => ({
-  useChannelDetectionStore: () => ({ refresh: vi.fn(), setPublicEnabled: vi.fn() }),
+  useChannelDetectionStore: () => ({ refresh: mocks.refresh, setPublicEnabled: mocks.setPublicEnabled }),
 }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
@@ -33,6 +35,9 @@ enableAutoUnmount(afterEach)
 
 const config = {
   enabled: true,
+  public_manual_enabled: false,
+  public_manual_cooldown_enabled: false,
+  public_manual_cooldown_minutes: 60,
   interval_minutes: 60,
   vision_concurrency: 2,
   suspension_enabled: false,
@@ -649,4 +654,90 @@ it('ignores stored token rotation and aborts results when another tab starts a n
   expect(wrapper.find('form').exists()).toBe(false)
   expect(wrapper.get('[role="alert"]').text()).toBe('channelDetection.sessionChanged')
   expect(mocks.adminResults).toHaveBeenCalledTimes(2)
+})
+
+it('defaults absent public settings and saves public triggering independently of scheduling', async () => {
+  setupDetectionRows()
+  mocks.config.mockResolvedValueOnce({
+    ...config,
+    public_manual_enabled: undefined,
+    public_manual_cooldown_enabled: undefined,
+    public_manual_cooldown_minutes: undefined,
+  })
+  const wrapper = await openView()
+  const manual = wrapper.get('#detection-public-manual-enabled')
+  const cooldown = wrapper.get('#detection-public-cooldown-enabled')
+  const minutes = wrapper.get<HTMLInputElement>('#detection-public-cooldown-minutes')
+  expect(manual.attributes('aria-checked')).toBe('false')
+  expect(cooldown.attributes('aria-checked')).toBe('false')
+  expect(minutes.element.value).toBe('60')
+  await cooldown.trigger('click')
+  for (const invalid of ['', '0', '1.5', '10081']) {
+    await minutes.setValue(invalid)
+    expect(minutes.element.checkValidity()).toBe(false)
+  }
+  await minutes.setValue('10080')
+  expect(minutes.element.checkValidity()).toBe(true)
+  await manual.trigger('click')
+  await wrapper.get('[aria-labelledby="detection-schedule"][role="switch"]').trigger('click')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+
+  expect(mocks.save.mock.lastCall?.[0]).toMatchObject({
+    enabled: false,
+    public_manual_enabled: true,
+    public_manual_cooldown_enabled: true,
+    public_manual_cooldown_minutes: 10080,
+    groups: config.groups,
+  })
+  expect(mocks.setPublicEnabled).not.toHaveBeenCalled()
+  expect(mocks.refresh).toHaveBeenCalledWith(true)
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runAll(wrapper).element.disabled).toBe(true)
+  await runButton(wrapper, 7).trigger('click')
+  expect(mocks.trigger).not.toHaveBeenCalled()
+  expect(mocks.adminResults).toHaveBeenCalledTimes(2)
+
+  await wrapper.get('[aria-labelledby="detection-schedule"][role="switch"]').trigger('click')
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  await manual.trigger('click')
+  await wrapper.get('[aria-labelledby="detection-schedule"][role="switch"]').trigger('click')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(mocks.setPublicEnabled).toHaveBeenCalledWith(false)
+  expect(mocks.refresh).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['running', 'channelDetection.running'],
+  ['pending', 'channelDetection.reviewResult.pending'],
+  ['reviewing', 'channelDetection.reviewResult.reviewing'],
+])('shows %s progress in public-only mode while keeping admin triggers disabled', async (status, label) => {
+  setupDetectionRows()
+  mocks.config.mockResolvedValueOnce({
+    ...config,
+    enabled: false,
+    public_manual_enabled: true,
+    groups: [7, 8].map(group_id => ({ group_id, model: 'detector' })),
+  })
+  const checked_at = '2026-11-27T02:00:00Z'
+  mocks.adminResults.mockResolvedValue([
+    {
+      ...idle(7),
+      latest: { checked_at, pelican_status: 'untested' },
+      latest_review: { checked_at, status },
+    },
+    { ...idle(8), trigger_state: 'no_send', latest: { checked_at, pelican_status: 'untested' } },
+  ])
+  const wrapper = await openView()
+  expect(progress(wrapper, 7).text()).toContain(label)
+  expect(wrapper.find('#detection-result-7').exists()).toBe(false)
+  expect(wrapper.get('#detection-result-8').text()).toContain('channelDetection.noSend')
+  expect(runButton(wrapper, 7).element.disabled).toBe(true)
+  expect(runButton(wrapper, 8).element.disabled).toBe(true)
+  expect(runAll(wrapper).element.disabled).toBe(true)
+  await runButton(wrapper, 7).trigger('click')
+  await runButton(wrapper, 8).trigger('click')
+  await runAll(wrapper).trigger('click')
+  expect(mocks.trigger).not.toHaveBeenCalled()
 })
