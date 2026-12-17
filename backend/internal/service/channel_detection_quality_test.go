@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"io"
 	"net/http"
@@ -32,44 +33,128 @@ const detectionWheelSVG = `<svg viewBox="0 0 100 50"><g fill="none" stroke="blac
 </g></svg>`
 
 func TestChannelDetectionQualityEvidence(t *testing.T) {
-	// Each row fixes pelican and bicycle. Columns vary the riding evidence.
-	for _, row := range []struct {
-		pair, clear, uncertain, missing string
+	for _, test := range []struct {
+		name, answer string
+		want         channelDetectionQuality
 	}{
-		{"clear,clear", "normal", "suspected", "obvious"},
-		{"clear,uncertain", "suspected", "suspected", "obvious"},
-		{"clear,missing", "obvious", "obvious", "obvious"},
-		{"uncertain,clear", "suspected", "suspected", "obvious"},
-		{"uncertain,uncertain", "suspected", "suspected", "obvious"},
-		{"uncertain,missing", "obvious", "obvious", "obvious"},
-		{"missing,clear", "obvious", "obvious", "obvious"},
-		{"missing,uncertain", "obvious", "obvious", "obvious"},
-		{"missing,missing", "obvious", "obvious", "obvious"},
+		{"warm positive", "pelican,bicycle,seen,seen,mounted,pedal,reach", detectionQualityNormal},
+		{"cool positive", "pelican,bicycle,seen,seen,mounted,pedal,reach", detectionQualityNormal},
+		{"economy perch", "pelican,bicycle,absent,absent,unclear,perch,free", detectionQualityObvious},
+		{"perch overrides wing", "pelican,bicycle,seen,seen,mounted,perch,reach", detectionQualityObvious},
+		{"obscured legs and control", "pelican,bicycle,seen,seen,mounted,unclear,unclear", detectionQualitySuspected},
+		{"obscured legs with seated control", "pelican,bicycle,absent,seen,mounted,unclear,reach", detectionQualityNormal},
+		{"minimal but unambiguous", "pelican,bicycle,absent,absent,mounted,pedal,free", detectionQualityNormal},
+		{"one ambiguous core item", "unclear,bicycle,seen,seen,mounted,pedal,reach", detectionQualitySuspected},
+		{"raw score five", "unclear,unclear,unclear,unclear,unclear,unclear,free", detectionQualitySuspected},
+		{"raw score four", "unclear,unclear,absent,absent,unclear,unclear,free", detectionQualityObvious},
+		{"no bird", "missing,bicycle,seen,seen,mounted,pedal,reach", detectionQualityObvious},
+		{"no bicycle", "pelican,missing,seen,seen,mounted,pedal,reach", detectionQualityObvious},
+		{"not mounted", "pelican,bicycle,seen,seen,apart,pedal,reach", detectionQualityObvious},
+		{"whitespace", "pelican, bicycle, seen, seen, mounted, pedal, reach\n", detectionQualityNormal},
 	} {
-		for third, want := range map[string]string{"clear": row.clear, "uncertain": row.uncertain, "missing": row.missing} {
-			answer := row.pair + "," + third
-			quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, answer)
-			require.NoError(t, err, answer)
-			require.Equal(t, want, string(quality), answer)
-		}
+		t.Run(test.name, func(t *testing.T) {
+			quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, test.answer)
+			require.NoError(t, err)
+			require.Equal(t, test.want, quality.quality())
+		})
 	}
-}
-
-func TestChannelDetectionQualityAcceptsWhitespaceAroundEvidence(t *testing.T) {
-	quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, "clear, clear, clear")
-	require.NoError(t, err)
-	require.Equal(t, detectionQualityNormal, quality)
 }
 
 func TestChannelDetectionQualityRejectsMalformedEvidence(t *testing.T) {
 	for _, answer := range []string{
-		"", "normal", "suspected", "obvious", "clear,clear", "clear,clear,clear,clear", "clear,,clear",
-		"Clear,clear,clear", "clear, un certain,clear", "clear, ,clear", "missing,bad,clear", "clear,clear,missing.", "clear,clear,clear\nExplanation",
+		"", "normal", "10", "clear,clear,clear", "clear,clear,clear,clear",
+		"pelican,bicycle,seen,seen,mounted,pedal",
+		"pelican,bicycle,seen,seen,mounted,pedal,reach,",
+		"bicycle,pelican,seen,seen,mounted,pedal,reach",
+		"Pelican,bicycle,seen,seen,mounted,pedal,reach",
+		"pelican，bicycle,seen,seen,mounted,pedal,reach",
+		"pelican,bicycle,seen, ,mounted,pedal,reach",
+		"missing,bicycle,seen,seen,mounted,pedal,reach.",
+		"pelican,bicycle,seen,seen,mounted,pedal,reach\nExplanation",
 	} {
 		quality, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, answer)
 		require.ErrorIs(t, err, errDetectionVisionResponse, answer)
-		require.Empty(t, quality)
+		require.Zero(t, quality)
 	}
+}
+
+func TestChannelDetectionQualityExhaustiveScoring(t *testing.T) {
+	options := [7][3]string{
+		{"missing", "unclear", "pelican"}, {"missing", "unclear", "bicycle"},
+		{"absent", "unclear", "seen"}, {"absent", "unclear", "seen"},
+		{"apart", "unclear", "mounted"}, {"perch", "unclear", "pedal"}, {"free", "unclear", "reach"},
+	}
+	controls := [3][3]int{{0, 1, 1}, {1, 1, 1}, {1, 1, 2}}
+	counts := make(map[channelDetectionQuality]int)
+	for variant := range 2187 {
+		var fields [7]string
+		var indices [7]int
+		n := variant
+		for i := range fields {
+			indices[i] = n % 3
+			fields[i] = options[i][indices[i]]
+			n /= 3
+		}
+		bird, bike, drive, bar, mount, legs, wing := indices[0], indices[1], indices[2], indices[3], indices[4], indices[5], indices[6]
+		// Legs scores form a table indexed by support and leg evidence.
+		actions := [3][3]int{{0, 0, 0}, {0, 1, 2}, {0, 1, 2}}
+		if bar == 2 && wing == 2 {
+			actions[2][1] = 2
+		}
+		action := actions[mount][legs]
+		expected := detectionVisionSubscores{Pelican: bird, Bicycle: bike, Controls: controls[drive][bar], Support: mount, Action: action}
+		expectedRaw := bird + bike + controls[drive][bar] + mount + action
+		core := min(bird, bike, mount, action)
+		expectedCap := [3]int{4, 7, 10}[core]
+		expectedReason := [3]string{"missing_core_evidence", "unclear_core_evidence", "none"}[core]
+
+		answer := strings.Join(fields[:], ",")
+		score, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, answer)
+		require.NoError(t, err, answer)
+		require.Equal(t, detectionVisionRulesVersion, score.RulesVersion, answer)
+		require.Equal(t, detectionVisionObservations{fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6]}, score.Observations, answer)
+		require.Equal(t, expected, score.Subscores, answer)
+		require.Equal(t, expectedRaw, score.RawScore, answer)
+		require.Equal(t, expectedCap, score.ScoreCap, answer)
+		require.Equal(t, expectedReason, score.CapReason, answer)
+		require.Equal(t, min(expectedRaw, expectedCap), score.FinalScore, answer)
+		expectedQuality := detectionQualityObvious
+		if min(expectedRaw, expectedCap) >= 8 {
+			expectedQuality = detectionQualityNormal
+		} else if min(expectedRaw, expectedCap) >= 5 {
+			expectedQuality = detectionQualitySuspected
+		}
+		require.Equal(t, expectedQuality, score.quality(), answer)
+		counts[score.quality()]++
+	}
+	require.Equal(t, map[channelDetectionQuality]int{
+		detectionQualityObvious: 1758, detectionQualitySuspected: 399, detectionQualityNormal: 30,
+	}, counts)
+}
+
+func TestChannelDetectionQualityEvidenceSnapshotCompatibility(t *testing.T) {
+	const old = `{"samples":{"1":{"checked_at":"2026-12-16T08:00:00Z","pelican_status":"generated","review":{"status":"complete","final":"normal","source":"vision","checked_at":"2026-12-16T08:00:00Z"}}}}`
+	var snapshot channelDetectionSnapshot
+	require.NoError(t, json.Unmarshal([]byte(old), &snapshot))
+	sample := snapshot.Samples[1]
+	require.NotNil(t, sample)
+	require.Nil(t, sample.VisionEvidence)
+	require.Equal(t, detectionQualityNormal, sample.Review.Final)
+
+	config := channelDetectionConfigRecord{ChannelDetectionConfig: ChannelDetectionConfig{
+		VisionReviewer: &ChannelDetectionVisionConfig{AccountID: 99, Model: "vision"},
+	}}
+	require.True(t, sample.prepareReview(config, "prior"))
+	score, err := detectionVisionQuality(t.Context(), detectionVisionOpenAI, "pelican,bicycle,seen,seen,mounted,pedal,reach")
+	require.NoError(t, err)
+	sample.finishReview(detectionReviewResult{final: score.quality(), source: detectionReviewVision, score: &score}, "")
+	require.NotNil(t, sample.VisionEvidence)
+	require.Equal(t, "prior", sample.VisionEvidence.SampleID)
+
+	require.True(t, sample.prepareReview(config, "replacement"))
+	require.Nil(t, sample.VisionEvidence)
+	require.Nil(t, snapshot.visionSample(1, "prior"))
+	require.Same(t, sample, snapshot.visionSample(1, "replacement"))
 }
 
 func TestChannelDetectionQualityBlankRequiresCurrentConfiguredJob(t *testing.T) {
@@ -85,7 +170,7 @@ func TestChannelDetectionQualityBlankRequiresCurrentConfiguredJob(t *testing.T) 
 		{configured, false, detectionVisionInterrupted},
 	} {
 		quality, failure := reviewer.review(t.Context(), tt.selection, nil, blank, func(context.Context) bool { return tt.current })
-		require.Empty(t, quality)
+		require.Zero(t, quality)
 		require.Equal(t, tt.want, failure)
 	}
 }
@@ -208,7 +293,7 @@ func TestChannelDetectionQualityReviewerSendsOneBoundedImageAndAcceptsOnlyEnums(
 	for _, tt := range []struct {
 		name, reply, want string
 	}{
-		{"valid", `{"choices":[{"finish_reason":"stop","message":{"content":" clear,clear,uncertain\n"}}]}`, "suspected"},
+		{"valid", `{"choices":[{"finish_reason":"stop","message":{"content":" pelican,bicycle,seen,seen,mounted,unclear,free\n"}}]}`, "suspected"},
 		{"markup", `{"choices":[{"finish_reason":"stop","message":{"content":"**normal**"}}]}`, ""},
 		{"too large", strings.Repeat(" ", 65537), ""},
 	} {
@@ -229,7 +314,7 @@ func TestChannelDetectionQualityReviewerSendsOneBoundedImageAndAcceptsOnlyEnums(
 				require.Error(t, err)
 			} else {
 				require.NoError(t, err)
-				require.Equal(t, tt.want, string(result))
+				require.Equal(t, tt.want, string(result.quality()))
 			}
 		})
 	}
@@ -252,8 +337,8 @@ func assertReviewRequest(t *testing.T, r *http.Request, pngBytes []byte) {
 	}
 	data, err := json.Marshal(messages)
 	if err != nil || !bytes.Contains(data, []byte("data:image/png;base64,"+base64.StdEncoding.EncodeToString(pngBytes))) ||
-		!bytes.Contains(data, []byte("pelican")) || !bytes.Contains(data, []byte("bicycle")) || !bytes.Contains(data, []byte("riding")) ||
-		!bytes.Contains(data, []byte("clear")) || !bytes.Contains(data, []byte("uncertain")) || !bytes.Contains(data, []byte("missing")) ||
+		!bytes.Contains(data, []byte("bird,bike,drive,bar,mount,legs,wing")) ||
+		!bytes.Contains(data, []byte("perch")) || !bytes.Contains(data, []byte("unclear")) || !bytes.Contains(data, []byte("missing")) ||
 		bytes.Contains(data, []byte("<svg")) {
 		t.Error("review message must contain scoring instructions and rasterized PNG")
 	}
@@ -269,74 +354,104 @@ func (u detectionQualityTestUpstream) Do(r *http.Request, _ string, _ int64, _ i
 }
 
 func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *testing.T) {
-	const clear = `{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`
+	const fullyObserved = `{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`
 	for _, tt := range []struct {
 		name, svg, reply, status, final, source string
 		requests                                int32
 		failure                                 channelDetectionVisionFailure
 	}{
-		{"wheel spokes", detectionWheelSVG, clear, "complete", "normal", "vision", 1, ""},
-		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, clear, "complete", "normal", "vision", 1, ""},
-		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, clear, "complete", "normal", "vision", 1, ""},
-		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, clear, "complete", "normal", "vision", 1, ""},
+		{"wheel spokes", detectionWheelSVG, fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, fullyObserved, "complete", "normal", "vision", 1, ""},
 		{"transparent group", `<svg><g opacity="0"><circle cx="50" cy="50" r="40"/></g></svg>`, "", "complete", "obvious", "structure", 0, ""},
 		{"uniform color", `<svg><rect width="480" height="360" fill="#459712"/></svg>`, "", "complete", "obvious", "structure", 0, ""},
 		{"no drawable", `<svg><g/></svg>`, "", "review_failed", "", "", 0, detectionVisionRaster},
 		{"unsupported geometry", `<svg><g transform="scale(2)"><path stroke="#000" d="M1 1 L3 3"/></g></svg>`, "", "review_failed", "", "", 0, detectionVisionRaster},
-		{"missing bicycle", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"clear,missing,uncertain"}}]}`, "complete", "obvious", "vision", 1, ""},
+		{"missing bicycle", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"pelican,missing,seen,seen,mounted,pedal,reach"}}]}`, "complete", "obvious", "vision", 1, ""},
 		{"invalid vision", detectionQualityReviewSVG, `{"choices":[]}`, "review_failed", "", "", 1, detectionVisionResponse},
 		{"old answer", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`, "review_failed", "", "", 1, detectionVisionResponse},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx := context.Background()
-			s := newDetectionFixture(t)
-			s.cfg.Groups = s.cfg.Groups[:1]
-			s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{AccountID: 99, Model: "review-model"}
-			seedDetectionLegacyVision(t, s)
-			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				requests.Add(1)
-				groups, err := s.PublicGroups(req.Context())
-				if err != nil || len(groups) != 1 || groups[0].LatestReview == nil || groups[0].LatestReview.Status != "reviewing" {
-					t.Errorf("review was not publicly reviewing during the upstream call: %v, %v", groups, err)
+		for _, suspension := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/suspension=%t", tt.name, suspension), func(t *testing.T) {
+				ctx := context.Background()
+				s := newDetectionFixture(t)
+				s.cfg.Groups = s.cfg.Groups[:1]
+				s.cfg.SuspensionEnabled = new(suspension)
+				s.cfg.AutoConfirmMissingSVG = new(true)
+				s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{AccountID: 99, Model: "review-model"}
+				seedDetectionLegacyVision(t, s)
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					requests.Add(1)
+					groups, err := s.PublicGroups(req.Context())
+					if err != nil || len(groups) != 1 || groups[0].LatestReview == nil || groups[0].LatestReview.Status != "reviewing" {
+						t.Errorf("review was not publicly reviewing during the upstream call: %v, %v", groups, err)
+					}
+					_, _ = io.WriteString(w, tt.reply)
+				}))
+				defer server.Close()
+				account := &Account{ID: 99, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
+					Credentials: map[string]any{"base_url": "https://example.com", "api_key": "review-only-secret"}}
+				s.vision = channelDetectionVisionReviewer{customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }), accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+					req.URL.Scheme = "http"
+					req.URL.Host = strings.TrimPrefix(server.URL, "http://")
+					return server.Client().Do(req)
+				})}
+				require.NoError(t, s.Save(ctx, s.cfg))
+				s.tickAndWait(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					_ = json.NewEncoder(w).Encode(gin.H{"status": "completed", "output": []gin.H{{
+						"type": "message", "role": "assistant", "content": []gin.H{{"type": "output_text", "text": tt.svg}},
+					}}})
+				}))
+				require.Equal(t, tt.requests, requests.Load())
+				_, _, latest, err := s.state(ctx, true)
+				require.NoError(t, err)
+				require.NotNil(t, latest.Samples[1])
+				require.Nil(t, latest.Samples[1].VisionJob)
+				require.Equal(t, tt.failure, latest.Samples[1].VisionFailure)
+				sample := latest.Samples[1]
+				require.Equal(t, "generated", sample.Pelican)
+				if tt.source == "vision" {
+					require.NotNil(t, sample.VisionEvidence)
+					require.NotEmpty(t, sample.VisionEvidence.SampleID)
+					require.Equal(t, latest.Proofs[1].SampleID, sample.VisionEvidence.SampleID)
+					require.Equal(t, detectionVisionRulesVersion, sample.VisionEvidence.RulesVersion)
+					require.Equal(t, tt.final, string(sample.VisionEvidence.quality()))
+					if tt.final == "normal" {
+						require.Equal(t, 10, sample.VisionEvidence.FinalScore)
+					}
+				} else {
+					require.Nil(t, sample.VisionEvidence)
 				}
-				_, _ = io.WriteString(w, tt.reply)
-			}))
-			defer server.Close()
-			account := &Account{ID: 99, Type: AccountTypeAPIKey, Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true,
-				Credentials: map[string]any{"base_url": "https://example.com", "api_key": "review-only-secret"}}
-			s.vision = channelDetectionVisionReviewer{customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }), accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-				req.URL.Scheme = "http"
-				req.URL.Host = strings.TrimPrefix(server.URL, "http://")
-				return server.Client().Do(req)
-			})}
-			require.NoError(t, s.Save(ctx, s.cfg))
-			s.tickAndWait(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_ = json.NewEncoder(w).Encode(gin.H{"status": "completed", "output": []gin.H{{
-					"type": "message", "role": "assistant", "content": []gin.H{{"type": "output_text", "text": tt.svg}},
-				}}})
-			}))
-			require.Equal(t, tt.requests, requests.Load())
-			_, _, latest, err := s.state(ctx, true)
-			require.NoError(t, err)
-			require.NotNil(t, latest.Samples[1])
-			require.Nil(t, latest.Samples[1].VisionJob)
-			require.Equal(t, tt.failure, latest.Samples[1].VisionFailure)
-			groups, err := s.PublicGroups(ctx)
-			require.NoError(t, err)
-			require.Len(t, groups, 1)
-			require.NotNil(t, groups[0].Sample)
-			require.NotNil(t, groups[0].LatestReview)
-			require.Equal(t, tt.status, string(groups[0].LatestReview.Status))
-			require.Equal(t, tt.final, string(groups[0].LatestReview.Final))
-			require.Equal(t, tt.source, string(groups[0].LatestReview.Source))
-			require.Equal(t, groups[0].Sample.CheckedAt, groups[0].LatestReview.CheckedAt)
-			public, err := json.Marshal(groups)
-			require.NoError(t, err)
-			for _, private := range []string{"review-model", "review-only-secret", "vision_failure", "invalid_response", "account_id"} {
-				require.NotContains(t, string(public), private)
-			}
-		})
+
+				groups, err := s.PublicGroups(ctx)
+				require.NoError(t, err)
+				require.Len(t, groups, 1)
+				require.NotNil(t, groups[0].Sample)
+				require.NotNil(t, groups[0].LatestReview)
+				require.Equal(t, tt.status, string(groups[0].LatestReview.Status))
+				require.Equal(t, tt.final, string(groups[0].LatestReview.Final))
+				require.Equal(t, tt.source, string(groups[0].LatestReview.Source))
+				require.Equal(t, groups[0].Sample.CheckedAt, groups[0].LatestReview.CheckedAt)
+				admin, err := s.AdminGroups(ctx)
+				require.NoError(t, err)
+				require.Len(t, admin, 1)
+				require.Nil(t, admin[0].Confirmation)
+				require.Empty(t, latest.Proofs[1].SuspensionRevision)
+				private := []string{"vision_evidence", "observations", "subscores", "rules_version"}
+				adminJSON, err := json.Marshal(admin)
+				require.NoError(t, err)
+				for _, field := range private {
+					require.NotContains(t, string(adminJSON), field)
+				}
+				public, err := json.Marshal(groups)
+				require.NoError(t, err)
+				for _, private := range []string{"review-model", "review-only-secret", "vision_failure", "invalid_response", "account_id", "vision_evidence", "observations", "subscores", "sample_id"} {
+					require.NotContains(t, string(public), private)
+				}
+			})
+		}
 	}
 }
 
@@ -518,7 +633,7 @@ func TestChannelDetectionQualityRequiresSlotAndRechecksAccount(t *testing.T) {
 					}
 					return &http.Response{
 						StatusCode: http.StatusOK,
-						Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`)),
+						Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`)),
 					}, nil
 				}),
 			}
@@ -555,7 +670,7 @@ func TestChannelDetectionQualityDoesNotPublishSupersededReview(t *testing.T) {
 	s.vision = channelDetectionVisionReviewer{customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) { return func() {}, nil }), accounts: detectionQualityTestAccounts{account: account}, slots: allowDetectionQualityTestSlot, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		close(entered)
 		<-release
-		body := `{"choices":[{"finish_reason":"stop","message":{"content":"missing,clear,clear"}}]}`
+		body := `{"choices":[{"finish_reason":"stop","message":{"content":"missing,bicycle,seen,seen,mounted,pedal,reach"}}]}`
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	require.NoError(t, s.Save(ctx, s.cfg))
@@ -585,6 +700,9 @@ func TestChannelDetectionQualityDoesNotPublishSupersededReview(t *testing.T) {
 	require.NotNil(t, groups[0].LatestReview)
 	require.Equal(t, detectionReviewFailed, groups[0].LatestReview.Status)
 	require.Empty(t, groups[0].LatestReview.Final)
+	_, _, latest, err := s.state(ctx, true)
+	require.NoError(t, err)
+	require.Nil(t, latest.Samples[1].VisionEvidence)
 	require.NotNil(t, groups[0].Sample)
 }
 
@@ -608,7 +726,7 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`)),
 			}, nil
 		})}
 	entered, release := make(chan struct{}), make(chan struct{})

@@ -10,6 +10,12 @@ func detectionVisionPayload(target detectionVisionTarget, pngBytes []byte, promp
 	image := base64.StdEncoding.EncodeToString(pngBytes)
 	switch target.protocol {
 	case detectionVisionGemini:
+		generation := map[string]any{"maxOutputTokens": 1024}
+		if prompt == detectionVisionPrompt && strings.HasPrefix(target.model, "gemini-4-") {
+			// Gemini 4 can exhaust the output budget while reasoning about the drawing.
+			generation["maxOutputTokens"] = 4096
+			generation["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}
+		}
 		return map[string]any{
 			"contents": []any{map[string]any{
 				"role": "user",
@@ -18,7 +24,7 @@ func detectionVisionPayload(target detectionVisionTarget, pngBytes []byte, promp
 					map[string]any{"inlineData": map[string]string{"mimeType": "image/png", "data": image}},
 				},
 			}},
-			"generationConfig": map[string]int{"maxOutputTokens": 1024},
+			"generationConfig": generation,
 		}
 	case detectionVisionAnthropic:
 		return map[string]any{

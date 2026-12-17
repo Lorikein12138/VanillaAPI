@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image/color"
 	"image/png"
 	"io"
@@ -149,33 +150,38 @@ func TestChannelDetectionCustomVisionProtocols(t *testing.T) {
 		reply    string
 	}{
 		{detectionVisionOpenAI, "https://EXAMPLE.net.:443/relay/v4/chat/completions", "/relay/v4/chat/completions", "Authorization", "messages.0.content.1.image_url.url",
-			`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`},
+			`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`},
 		{detectionVisionOpenAI, "https://example.net/chat/completions", "/chat/completions", "Authorization", "messages.0.content.1.image_url.url",
-			`{"choices":[{"finish_reason":"stop","message":{"content":"clear,clear,clear"}}]}`},
+			`{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`},
 		{detectionVisionGemini, "https://example.net/relay/v1beta/models/vision:generateContent", "/relay/v1beta/models/vision:generateContent", "x-goog-api-key", "contents.0.parts.1.inlineData.data",
-			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"draft"},{"text":"clear,clear,clear"}]}}]}`},
+			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"draft"},{"text":"pelican,bicycle,seen,seen,mounted,pedal,reach"}]}}]}`},
 		{detectionVisionGemini, "https://example.net/v1", "/v1/models/vision:generateContent", "x-goog-api-key", "contents.0.parts.1.inlineData.data",
-			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"clear,clear,clear"}]}}]}`},
+			`{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"pelican,bicycle,seen,seen,mounted,pedal,reach"}]}}]}`},
 		{detectionVisionAnthropic, "https://example.net/relay/v1/messages", "/relay/v1/messages", "x-api-key", "messages.0.content.1.source.data",
-			`{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"clear,clear,clear"}]}`},
+			`{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":"pelican,bicycle,seen,seen,mounted,pedal,reach"}]}`},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			_, target, err := detectionVisionEndpoint(nil, ChannelDetectionVisionConfig{BaseURL: tc.endpoint, Protocol: tc.protocol, Model: "vision"})
+			selection, _, err := detectionVisionEndpoint(nil, ChannelDetectionVisionConfig{BaseURL: tc.endpoint, Protocol: tc.protocol, Model: "vision"})
 			require.NoError(t, err)
-			target.apiKey = "fixture-vision-secret"
-			r := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			image, _, err := renderDetectionPNG(t.Context(), detectionQualityReviewSVG)
+			require.NoError(t, err)
+			const apiKey = "fixture-vision-secret"
+			encryptor := detectionTestVisionEncryptor{}
+			ciphertext, err := encryptor.Encrypt(apiKey)
+			require.NoError(t, err)
+			r := channelDetectionVisionReviewer{encryptor: encryptor, accounts: detectionTestVisionAccounts{}, upstream: detectionRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				require.Equal(t, tc.path, req.URL.Path)
 				require.Equal(t, "example.net", req.URL.Host)
 				require.Empty(t, req.URL.RawQuery)
 				require.Nil(t, req.GetBody)
 				require.True(t, HTTPUpstreamRedirectsDisabled(req.Context()))
 				require.Equal(t, HTTPUpstreamProfilePublicDirect, HTTPUpstreamProfileFromContext(req.Context()))
-				require.Equal(t, target.apiKey, strings.TrimPrefix(req.Header.Get(tc.header), "Bearer "))
+				require.Equal(t, apiKey, strings.TrimPrefix(req.Header.Get(tc.header), "Bearer "))
 				body, err := io.ReadAll(req.Body)
 				require.NoError(t, err)
 				rawPNG, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(gjson.GetBytes(body, tc.image).String(), "data:image/png;base64,"))
 				require.NoError(t, err)
-				require.Equal(t, []byte("fixture PNG"), rawPNG)
+				require.Equal(t, image, rawPNG)
 				if tc.protocol == detectionVisionGemini {
 					require.Equal(t, "image/png", gjson.GetBytes(body, "contents.0.parts.1.inlineData.mimeType").String())
 				}
@@ -184,10 +190,65 @@ func TestChannelDetectionCustomVisionProtocols(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.reply))}, nil
 			})}
-			quality, err := r.request(t.Context(), target, []byte("fixture PNG"))
-			require.NoError(t, err)
-			require.Equal(t, detectionQualityNormal, quality)
+			result, failure := r.reviewConfigured(t.Context(), selection, ciphertext, nil, detectionQualityReviewSVG, detectionTestCurrent)
+			require.Empty(t, failure)
+			require.Equal(t, detectionQualityNormal, result.final)
+			require.Equal(t, detectionReviewVision, result.source)
+			require.NotNil(t, result.score)
+			require.Equal(t, 10, result.score.FinalScore)
 		})
+	}
+}
+
+func TestChannelDetectionVisionRequestBudgets(t *testing.T) {
+	for _, test := range []struct {
+		name, protocol, model, prompt, tokenField string
+		maxTokens                                 int
+		thinkingLevel                             string
+	}{
+		{"gemini 4 scoring", detectionVisionGemini, "gemini-4-neon", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, "LOW"},
+		{"gemini 4 self-test", detectionVisionGemini, "gemini-4-neon", "color challenge", "generationConfig.maxOutputTokens", 1024, ""},
+		{"older gemini scoring", detectionVisionGemini, "gemini-3-pro", detectionVisionPrompt, "generationConfig.maxOutputTokens", 1024, ""},
+		{"openai compatible scoring", detectionVisionOpenAI, "gemini-4-neon", detectionVisionPrompt, "max_completion_tokens", 256, ""},
+		{"anthropic scoring", detectionVisionAnthropic, "gemini-4-neon", detectionVisionPrompt, "max_tokens", 256, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body, err := json.Marshal(detectionVisionPayload(detectionVisionTarget{protocol: test.protocol, model: test.model}, []byte("fixture PNG"), test.prompt))
+			require.NoError(t, err)
+			require.EqualValues(t, test.maxTokens, gjson.GetBytes(body, test.tokenField).Int())
+			thinking := gjson.GetBytes(body, "generationConfig.thinkingConfig.thinkingLevel")
+			if test.thinkingLevel == "" {
+				require.False(t, thinking.Exists())
+			} else {
+				require.Equal(t, test.thinkingLevel, thinking.String())
+			}
+		})
+	}
+}
+
+func TestChannelDetectionVisionRejectsAbnormalFinishWithValidObservations(t *testing.T) {
+	const observations = "pelican,bicycle,seen,seen,mounted,pedal,reach"
+	for _, test := range []struct {
+		protocol, format string
+		reasons          []string
+	}{
+		{detectionVisionOpenAI, `{"choices":[{"finish_reason":"%s","message":{"content":"%s"}}]}`, []string{"length", "content_filter", "tool_calls", ""}},
+		{detectionVisionGemini, `{"candidates":[{"finishReason":"%s","content":{"parts":[{"text":"%s"}]}}]}`, []string{"MAX_TOKENS", "SAFETY", "RECITATION", ""}},
+		{detectionVisionAnthropic, `{"type":"message","stop_reason":"%s","content":[{"type":"text","text":"%s"}]}`, []string{"max_tokens", "refusal", "tool_use", ""}},
+	} {
+		for _, reason := range test.reasons {
+			t.Run(test.protocol+"/"+reason, func(t *testing.T) {
+				reply := fmt.Sprintf(test.format, reason, observations)
+				reviewer := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(reply))}, nil
+				})}
+				score, err := reviewer.request(t.Context(), detectionVisionTarget{
+					url: "https://example.net", protocol: test.protocol,
+				}, []byte("fixture PNG"))
+				require.ErrorIs(t, err, errDetectionVisionResponse)
+				require.Zero(t, score)
+			})
+		}
 	}
 }
 
