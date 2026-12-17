@@ -37,15 +37,19 @@
           <p v-else class="grid aspect-[4/3] w-full self-start place-items-center rounded-lg border border-gray-200 bg-gray-50 p-2 text-center text-sm text-gray-600 dark:border-dark-600 dark:bg-dark-900/40 dark:text-dark-300">
             {{ t('channelDetection.noSample') }}
           </p>
-          <footer v-if="group.checkedAt || (authStore.isAuthenticated && group.group_id !== undefined)" class="mt-auto flex flex-wrap items-end gap-2">
+          <footer
+            v-if="group.checkedAt || (authStore.isAuthenticated && group.group_id !== undefined)"
+            class="my-auto flex flex-wrap items-center gap-2"
+          >
             <button
               v-if="authStore.isAuthenticated && group.group_id !== undefined"
               type="button"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary btn-sm gap-1 px-2"
               :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
               :disabled="startingGroups.has(group.group_id)"
               @click="triggerPublic(group.group_id)"
             >
+              <Icon name="play" size="sm" class="detection-trigger-icon" aria-hidden="true" />
               {{ t(startingGroups.has(group.group_id) ? 'channelDetection.triggering' : 'channelDetection.trigger') }}
             </button>
             <time v-if="group.checkedAt" :datetime="group.checkedAt" class="ml-auto text-right text-xs tabular-nums text-gray-600 dark:text-dark-300">{{ formatTime(group.checkedAt) }}</time>
@@ -60,6 +64,7 @@
 import { groupProviderRank } from '@/utils/keyGroupProviders'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { channelDetectionAPI, type DetectionReview, type PublicDetectionGroup } from '@/api/channelDetection'
 import { bindSessionSignal, staleSessionSignal } from '@/api/sessionSignal'
@@ -231,6 +236,10 @@ watch(() => authStore.sessionIdentity, () => {
 @media (max-width: 22rem) {
   .detection-card-header {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detection-trigger-icon {
+    display: none;
   }
 }
 </style>
