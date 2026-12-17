@@ -200,6 +200,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.publish-ghcr.outputs.commit }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
@@ -253,6 +254,45 @@ jobs:
       - name: Check remote tag before release
         id: before-release
         run: *check_remote_ref
+      - name: Format release notes from the annotated tag
+        if: ${{ steps.before-release.outputs.current == 'true' }}
+        env:
+          FOOTER: |
+            ---
+
+            ## 📥 Installation
+
+            **Docker:**
+            ```bash
+            # Docker Hub
+            docker pull lorikein12138/vanilla-api:${{ env.VERSION }}
+
+            # GitHub Container Registry
+            docker pull ghcr.io/lorikein12138/vanilla-api:${{ env.VERSION }}
+            ```
+
+            **One-line install (Linux):**
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/Lorikein12138/VanillaAPI/v${{ env.VERSION }}/deploy/install.sh | sudo bash -s -- install v${{ env.VERSION }}
+            ```
+
+            **Manual download:**
+            Download the appropriate archive for your platform from the assets below.
+
+            ## 📚 Documentation
+
+            - [GitHub Repository](https://github.com/Lorikein12138/VanillaAPI)
+            - [Installation Guide](https://github.com/Lorikein12138/VanillaAPI/blob/v${{ env.VERSION }}/README.md#部署方式)
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$IMAGE_COMMIT"
+          notes=$(git for-each-ref --format='%(if)%(tag)%(then)%(contents)%(end)' "refs/tags/$tag" |
+            sed '/^-----BEGIN .*SIGNATURE-----$/,$d')
+          if [[ -z "$notes" || "$notes" == "发布镜像 "* ]]; then
+            notes=$(git log -1 --format=%s "$IMAGE_COMMIT" | sed -E 's/^[a-z]+\([^)]+\): //')
+          fi
+          printf '%s\n\n%s\n\n%s\n' '> AI API Gateway Platform - 将 AI 订阅配额分发和管理' "$notes" "$FOOTER" > "$RUNNER_TEMP/notes.md"
       - name: Upload archives and publish release
         if: ${{ steps.before-release.outputs.current == 'true' }}
         env:
@@ -266,8 +306,9 @@ jobs:
               echo "::notice::Release $tag is already published."
               exit 0
             fi
+            gh release edit "$tag" --title "VanillaAPI $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           else
-            gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes
+            gh release create "$tag" --verify-tag --draft --title "VanillaAPI $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           gh release upload "$tag" release/* --clobber
           gh release edit "$tag" --draft=false
