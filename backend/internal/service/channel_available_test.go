@@ -65,6 +65,10 @@ func (s *stubGroupRepoForAvailable) GetAccountIDsByGroupIDs(ctx context.Context,
 func (s *stubGroupRepoForAvailable) BindAccountsToGroup(ctx context.Context, groupID int64, accountIDs []int64) error {
 	return nil
 }
+func (s *stubGroupRepoForAvailable) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (s *stubGroupRepoForAvailable) UpdateSortOrders(ctx context.Context, updates []GroupSortOrderUpdate) error {
 	return nil
 }

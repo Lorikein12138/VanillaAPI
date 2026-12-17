@@ -26,7 +26,8 @@ const (
 	extendedMediaResolutionMigration         = "256_group_extended_media_resolution_pricing.sql"
 	groupModelTypeMigration                  = "257_group_model_type.sql"
 	groupDisplayPlatformMigration            = "258_group_custom_display_platform.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 3
+	groupDisplayPlatformIconsMigration       = "259_group_display_platform_icons.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 4
 )
 
 type baselineV0228MigrationRecord struct {
@@ -105,7 +106,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, err)
 				prior := make(fstest.MapFS)
 				for _, name := range names {
-					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration {
+					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}

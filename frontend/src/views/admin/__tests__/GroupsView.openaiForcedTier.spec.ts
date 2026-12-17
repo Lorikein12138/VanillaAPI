@@ -6,10 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GROUP_PLATFORM_OPTIONS } from "@/constants/platforms";
 import type { AdminGroup } from "@/types";
 import GroupsView from "@/views/admin/GroupsView.vue";
+import ImageUpload from "@/components/common/ImageUpload.vue";
 
 const {
   listGroups,
   getAllIncludingInactive,
+  getDisplayPlatformIcons,
   getModelAllowlistCandidates,
   getUsageSummary,
   getCapacitySummary,
@@ -18,6 +20,7 @@ const {
   updateGroup,
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
+  getDisplayPlatformIcons: vi.fn(),
   getAllIncludingInactive: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
@@ -33,6 +36,7 @@ vi.mock("@/api/admin", () => ({
       list: listGroups,
       getAll: vi.fn(),
       getAllIncludingInactive,
+      getDisplayPlatformIcons,
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
@@ -237,6 +241,7 @@ describe("GroupsView OpenAI forced service tier", () => {
     localStorage.clear();
     listGroups.mockReset();
     getAllIncludingInactive.mockReset().mockResolvedValue([]);
+    getDisplayPlatformIcons.mockReset().mockResolvedValue({});
     getModelAllowlistCandidates.mockReset();
     getUsageSummary.mockReset();
     getCapacitySummary.mockReset();
@@ -276,6 +281,79 @@ describe("GroupsView OpenAI forced service tier", () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.find("#edit-group-display-category-legacy").exists()).toBe(false);
     expect(await submit(wrapper)).toMatchObject({ display_category: "" });
+    wrapper.unmount();
+  });
+
+  const icon = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvH8AHEAcQERGIiP4HAA==";
+
+  it("submits a new custom icon only on group creation", async () => {
+    listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 1 });
+    createGroup.mockResolvedValue({});
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger("click");
+    await wrapper.get('input[data-tour="group-form-name"]').setValue("Relay");
+    expect(wrapper.findComponent(ImageUpload).exists()).toBe(false);
+    await wrapper.get('[data-testid="create-group-display-category-add"]').trigger("click");
+    await wrapper.get('[data-testid="create-group-display-category-name"]').setValue("  Qwen ");
+    await wrapper.get('[data-testid="create-group-display-category-confirm"]').trigger("click");
+    wrapper.getComponent(ImageUpload).vm.$emit("update:modelValue", icon);
+    await wrapper.vm.$nextTick();
+    expect(createGroup).not.toHaveBeenCalled();
+    await wrapper.get("#create-group-form").trigger("submit");
+    await flushPromises();
+    expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({
+      display_category: "custom:Qwen", display_platform_icon: icon,
+    }));
+    wrapper.unmount();
+  });
+
+  it.each([undefined, "", icon])("preserves tri-state shared icon edits (%s)", async (change) => {
+    const current = "data:image/png;base64,iVBORw0KGgo=";
+    getDisplayPlatformIcons.mockResolvedValue({ "custom:qwen": current });
+    const wrapper = await openEditDialog({ ...sourceGroup, display_category: "custom:QWEN" });
+    const upload = wrapper.getComponent(ImageUpload);
+    expect(upload.props("modelValue")).toBe(current);
+    if (change !== undefined) upload.vm.$emit("update:modelValue", change);
+    await wrapper.vm.$nextTick();
+    const payload = await submit(wrapper);
+    if (change === undefined) {
+      expect(payload).not.toHaveProperty("display_platform_icon");
+      expect(payload).not.toHaveProperty("display_category");
+    } else {
+      expect(payload).toMatchObject({ display_platform_icon: change, display_category: "custom:QWEN" });
+    }
+    wrapper.unmount();
+  });
+
+  it("drops drafts on cancellation and ignores an unavailable icon endpoint", async () => {
+    getAllIncludingInactive.mockResolvedValue([{ ...sourceGroup, display_category: "custom:Relay" }]);
+    getDisplayPlatformIcons.mockRejectedValue(new Error("unavailable"));
+    const wrapper = await openEditDialog({ ...sourceGroup, display_category: "custom:Qwen" });
+    wrapper.getComponent(ImageUpload).vm.$emit("update:modelValue", icon);
+    await wrapper.findAll("button").find(button => button.text() === "common.cancel")!.trigger("click");
+    await wrapper.findAll("button").find(button => button.text().includes("common.edit"))!.trigger("click");
+    await flushPromises();
+    expect(wrapper.getComponent(ImageUpload).props("modelValue")).toBe("");
+    const select = wrapper.findAllComponents({ name: "Select" }).find(
+      (component) => component.attributes("id") === "edit-group-display-category",
+    )!;
+    wrapper.getComponent(ImageUpload).vm.$emit("update:modelValue", icon);
+    select.vm.$emit("update:modelValue", "custom:Relay");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.getComponent(ImageUpload).props("modelValue")).toBe("");
+    const payload = await submit(wrapper);
+    expect(payload).toMatchObject({ display_category: "custom:Relay" });
+    expect(payload).not.toHaveProperty("display_platform_icon");
+    wrapper.unmount();
+  });
+
+  it("blocks submit while an icon is being read", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, display_category: "custom:Qwen" });
+    wrapper.getComponent(ImageUpload).vm.$emit("pending", true);
+    await wrapper.vm.$nextTick();
+    await wrapper.get("#edit-group-form").trigger("submit");
+    expect(updateGroup).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 

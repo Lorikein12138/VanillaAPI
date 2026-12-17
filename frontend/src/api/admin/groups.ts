@@ -188,6 +188,11 @@ export async function getAllIncludingInactive(): Promise<AdminGroup[]> {
   return data
 }
 
+export async function getDisplayPlatformIcons(): Promise<Record<string, string>> {
+  const { data } = await apiClient.get<Record<string, string>>('/admin/groups/display-platform-icons')
+  return data
+}
+
 /**
  * Get active groups by platform
  * @param platform - Platform to filter by
@@ -585,6 +590,7 @@ export const groupsAPI = {
   getAll,
   getByPlatform,
   getAllIncludingInactive,
+  getDisplayPlatformIcons,
   listAdaptiveScoreOptions,
   getLiveCapability,
   getById,

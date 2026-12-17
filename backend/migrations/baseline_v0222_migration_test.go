@@ -60,7 +60,7 @@ func TestBaselineV0222MigrationIdentity(t *testing.T) {
 	require.NoError(t, err)
 	actual = slices.DeleteFunc(actual, func(name string) bool {
 		return name == baselineV0223UltrafastMultiplierMigration || name == baselineV0228OllamaCloudMonitorMigration ||
-			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration || isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration
+			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration || name == groupDisplayPlatformIconsMigration || isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration
 	})
 	require.Equal(t, expected, actual)
 	require.Equal(t, []string{

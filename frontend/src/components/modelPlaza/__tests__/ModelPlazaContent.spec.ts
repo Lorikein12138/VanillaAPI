@@ -102,13 +102,10 @@ async function clickButton(wrapper: VueWrapper, buttonLabel: string): Promise<vo
 
 async function selectPlatform(wrapper: VueWrapper, label: string) {
   const platform = wrapper.get(`nav [role="group"][aria-label="${label}"]`)
-  const header = platform.get('button[aria-expanded]')
-  if (header.attributes('aria-expanded') === 'false') {
-    await header.trigger('click')
-  }
-  const allGroups = platform.get('button[aria-pressed]')
-  await allGroups.trigger('click')
-  return allGroups
+  const select = platform.get('button[aria-pressed]')
+  expect(select.get('span:not([aria-hidden])').text()).toBe(label)
+  await select.trigger('click')
+  return select
 }
 
 function visibleGroupIds(wrapper: VueWrapper): string[] {
@@ -122,6 +119,30 @@ afterEach(() => {
 })
 
 describe('ModelPlazaContent filter integration', () => {
+  it('uses one preset-sized custom icon across model types and falls back to the initial', async () => {
+    const data = response([
+      { ...plazaGroup(1, 'Chat', 'openai', 1, ['chat']), display_category: 'custom:Qwen' },
+      { ...plazaGroup(2, 'Relay', 'composite', 2, ['relay']), display_category: 'custom:QWEN' },
+      { ...plazaGroup(3, 'Images', 'openai', 1, ['img']), display_category: 'custom:QWEN', model_type: 'image' },
+      plazaGroup(4, 'General', 'openai', 1, ['gpt'])
+    ])
+    const icon = 'data:image/png;base64,iVBORw0KGgo='
+    const { wrapper } = mountContent({ ...data, display_platform_icons: { 'custom:qwen': icon, openai: icon } })
+    const image = wrapper.get('nav [aria-label="Qwen"] img')
+    expect(image.attributes('src')).toBe(icon)
+    expect(wrapper.findAll('nav img')).toHaveLength(1)
+    expect(image.classes()).toEqual(expect.arrayContaining(['w-3', 'h-3', 'object-contain']))
+    expect(wrapper.get('nav [aria-label="OpenAI"] svg').classes()).toEqual(expect.arrayContaining(['w-3', 'h-3']))
+    await wrapper.get('[data-model-type="image"]').trigger('click')
+    expect(wrapper.get('nav [aria-label="QWEN"] img').attributes('src')).toBe(icon)
+    await wrapper.setProps({ response: data })
+    expect(wrapper.get('nav [aria-label="QWEN"] button [aria-hidden="true"]').text()).toBe('Q')
+    await wrapper.setProps({ response: { ...data, display_platform_icons: { 'custom:qwen': icon } } })
+    await wrapper.get('nav img').trigger('error')
+    expect(wrapper.get('nav [aria-label="QWEN"] button [aria-hidden="true"]').text()).toBe('Q')
+    wrapper.unmount()
+  })
+
   it('shows legacy groups under Text and opens the matching media type for an exact deep link', async () => {
     const { wrapper } = mountContent(response([
       plazaGroup(1, 'Legacy', 'openai', 1, ['chat']),
@@ -210,6 +231,7 @@ describe('ModelPlazaContent filter integration', () => {
     expect(visibleGroupIds(wrapper)).toEqual(['12', '13', '10'])
     await selectPlatform(wrapper, 'OpenAI')
     expect(visibleGroupIds(wrapper)).toEqual(['10'])
+    await wrapper.get('[role="group"][aria-label="OpenAI"] button[aria-expanded]').trigger('click')
     await clickButton(wrapper, 'Zulu0.5×')
     expect(visibleGroupIds(wrapper)).toEqual(['10'])
     expect(button(wrapper, 'Zulu0.5×').getAttribute('aria-pressed')).toBe('true')

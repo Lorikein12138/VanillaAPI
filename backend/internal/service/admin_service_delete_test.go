@@ -316,6 +316,10 @@ func (s *groupRepoStub) GetAccountIDsByGroupIDs(ctx context.Context, groupIDs []
 	panic("unexpected GetAccountIDsByGroupIDs call")
 }
 
+func (s *groupRepoStub) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (s *groupRepoStub) UpdateSortOrders(ctx context.Context, updates []GroupSortOrderUpdate) error {
 	return nil
 }

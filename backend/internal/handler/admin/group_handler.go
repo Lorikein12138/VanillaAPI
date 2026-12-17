@@ -264,8 +264,9 @@ type CreateGroupRequest struct {
 	// 分组 RPM 上限（0 = 不限制）
 	RPMLimit int `json:"rpm_limit"`
 	// 展示分类（二开）：空字符串按平台自动归类，可选 anthropic/openai/domestic/other。
-	DisplayCategory string `json:"display_category"`
-	ModelType       string `json:"model_type"`
+	DisplayCategory     string  `json:"display_category"`
+	DisplayPlatformIcon *string `json:"display_platform_icon"`
+	ModelType           string  `json:"model_type"`
 	// Anthropic/OpenAI 请求推理强度上限，空字符串表示不限制。
 	MaxReasoningEffort string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制：downgrade（默认）或 deny。
@@ -349,8 +350,9 @@ type UpdateGroupRequest struct {
 	// 分组 RPM 上限（0 = 不限制）；nil 表示未提供不改动
 	RPMLimit *int `json:"rpm_limit"`
 	// 展示分类（二开）；空字符串恢复自动，nil 不修改。
-	DisplayCategory *string `json:"display_category"`
-	ModelType       *string `json:"model_type"`
+	DisplayCategory     *string `json:"display_category"`
+	DisplayPlatformIcon *string `json:"display_platform_icon"`
+	ModelType           *string `json:"model_type"`
 	// Anthropic/OpenAI 请求推理强度上限；空字符串清除，nil 不修改。
 	MaxReasoningEffort *string `json:"max_reasoning_effort"`
 	// 超过上限时的访问控制；空字符串视为 downgrade，nil 不修改。
@@ -567,6 +569,19 @@ func parsePositiveIDParam(c *gin.Context, name string) (int64, bool) {
 	return id, true
 }
 
+// GET /api/v1/admin/groups/display-platform-icons
+func (h *GroupHandler) ListDisplayPlatformIcons(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, "advanced") {
+		return
+	}
+	icons, err := h.adminService.ListDisplayPlatformIcons(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, icons)
+}
+
 // GetAll handles getting all active groups without pagination.
 // Pass ?include_inactive=true to also include disabled groups (used by the
 // API Key group filter, which needs to surface groups that still have API keys
@@ -758,6 +773,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		CodexModelsManifestConfig:       req.CodexModelsManifestConfig,
 		RPMLimit:                        req.RPMLimit,
 		DisplayCategory:                 req.DisplayCategory,
+		DisplayPlatformIcon:             req.DisplayPlatformIcon,
 		ModelType:                       req.ModelType,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,
@@ -913,6 +929,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		CodexModelsManifestConfig:       req.CodexModelsManifestConfig,
 		RPMLimit:                        req.RPMLimit,
 		DisplayCategory:                 req.DisplayCategory,
+		DisplayPlatformIcon:             req.DisplayPlatformIcon,
 		ModelType:                       req.ModelType,
 		MaxReasoningEffort:              req.MaxReasoningEffort,
 		MaxReasoningEffortOverLimit:     req.MaxReasoningEffortOverLimit,

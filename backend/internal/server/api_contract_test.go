@@ -1916,6 +1916,10 @@ func (stubGroupRepo) GetAccountIDsByGroupIDs(ctx context.Context, groupIDs []int
 	return nil, errors.New("not implemented")
 }
 
+func (stubGroupRepo) ListDisplayPlatformIcons(context.Context, []service.DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (stubGroupRepo) UpdateSortOrders(ctx context.Context, updates []service.GroupSortOrderUpdate) error {
 	return nil
 }

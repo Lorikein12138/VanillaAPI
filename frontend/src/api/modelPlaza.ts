@@ -91,6 +91,7 @@ export interface ModelPlazaResponse {
   description: string
   model_plaza_show_official_pricing: boolean
   groups: ModelPlazaGroup[]
+  display_platform_icons?: Record<string, string>
 }
 
 /** 获取模型广场数据。开关未启用时后端返回 404。 */

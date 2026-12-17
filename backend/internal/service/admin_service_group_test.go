@@ -331,6 +331,10 @@ func (s *groupRepoStubForAdmin) GetAccountIDsByGroupIDs(_ context.Context, group
 	panic("unexpected GetAccountIDsByGroupIDs call")
 }
 
+func (s *groupRepoStubForAdmin) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (s *groupRepoStubForAdmin) UpdateSortOrders(_ context.Context, _ []GroupSortOrderUpdate) error {
 	return nil
 }
@@ -1610,6 +1614,10 @@ func (s *groupRepoStubForFallbackCycle) GetAccountIDsByGroupIDs(_ context.Contex
 	panic("unexpected GetAccountIDsByGroupIDs call")
 }
 
+func (s *groupRepoStubForFallbackCycle) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (s *groupRepoStubForFallbackCycle) UpdateSortOrders(_ context.Context, _ []GroupSortOrderUpdate) error {
 	return nil
 }
@@ -1683,6 +1691,10 @@ func (s *groupRepoStubForInvalidRequestFallback) GetAccountIDsByGroupIDs(_ conte
 
 func (s *groupRepoStubForInvalidRequestFallback) BindAccountsToGroup(_ context.Context, _ int64, _ []int64) error {
 	panic("unexpected BindAccountsToGroup call")
+}
+
+func (s *groupRepoStubForInvalidRequestFallback) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
 }
 
 func (s *groupRepoStubForInvalidRequestFallback) UpdateSortOrders(_ context.Context, _ []GroupSortOrderUpdate) error {

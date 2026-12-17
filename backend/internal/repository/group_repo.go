@@ -77,9 +77,14 @@ func newGroupRepositoryWithSQL(client *dbent.Client, sqlq sqlExecutor) *groupRep
 }
 
 func (r *groupRepository) Create(ctx context.Context, groupIn *service.Group) error {
-	if err := createGroupRecord(ctx, r.client, groupIn); err != nil {
+	if err := r.withGroupTx(ctx, func(client *dbent.Client) error {
+		return createGroupRecord(ctx, client, groupIn)
+	}); err != nil {
 		return err
 	}
+	// Consume one-shot changes so reusing the group cannot replay a stale icon.
+	groupIn.DisplayPlatformIcon = nil
+	groupIn.KeepDisplayCategory = false
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group create failed: group=%d err=%v", groupIn.ID, err)
 	}
@@ -183,6 +188,9 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 	if err != nil {
 		return translatePersistenceError(err, nil, service.ErrGroupExists)
 	}
+	if err := syncDisplayPlatformIcon(ctx, client, "", created.DisplayCategory, groupIn.DisplayPlatformIcon); err != nil {
+		return err
+	}
 	groupIn.ID = created.ID
 	groupIn.CreatedAt = created.CreatedAt
 	groupIn.UpdatedAt = created.UpdatedAt
@@ -260,6 +268,7 @@ func (r *groupRepository) CreateFromSource(ctx context.Context, groupIn *service
 			return err
 		}
 	}
+	groupIn.DisplayPlatformIcon = nil
 	return nil
 }
 
@@ -290,11 +299,39 @@ func (r *groupRepository) GetByIDLite(ctx context.Context, id int64) (*service.G
 }
 
 func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) error {
+	if err := r.withGroupTx(ctx, func(client *dbent.Client) error {
+		return updateGroupRecord(ctx, client, groupIn)
+	}); err != nil {
+		return err
+	}
+	// Consume one-shot changes so reusing the group cannot replay a stale icon.
+	groupIn.DisplayPlatformIcon = nil
+	groupIn.KeepDisplayCategory = false
+	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
+		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", groupIn.ID, err)
+	}
+	return nil
+}
+
+func updateGroupRecord(ctx context.Context, client *dbent.Client, groupIn *service.Group) error {
+	// A concurrent edit can have moved this group since the service loaded it.
+	// Permit KEY SHARE acquired by other groups referencing this fallback target.
+	var oldCategory string
+	err := scanSingleRow(ctx, client, "SELECT display_category FROM groups WHERE id=$1 AND deleted_at IS NULL FOR NO KEY UPDATE", []any{groupIn.ID}, &oldCategory)
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.ErrGroupNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if groupIn.KeepDisplayCategory {
+		groupIn.DisplayCategory = oldCategory
+	}
 	modelPricing, err := json.Marshal(groupIn.ModelPricing)
 	if err != nil {
 		return fmt.Errorf("marshal group model pricing: %w", err)
 	}
-	builder := r.client.Group.UpdateOneID(groupIn.ID).
+	builder := client.Group.UpdateOneID(groupIn.ID).
 		SetName(groupIn.Name).
 		SetDescription(groupIn.Description).
 		SetPlatform(groupIn.Platform).
@@ -481,10 +518,10 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 	if err != nil {
 		return translatePersistenceError(err, service.ErrGroupNotFound, service.ErrGroupExists)
 	}
-	groupIn.UpdatedAt = updated.UpdatedAt
-	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
-		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", groupIn.ID, err)
+	if err := syncDisplayPlatformIcon(ctx, client, oldCategory, updated.DisplayCategory, groupIn.DisplayPlatformIcon); err != nil {
+		return err
 	}
+	groupIn.UpdatedAt = updated.UpdatedAt
 	return nil
 }
 
@@ -940,14 +977,14 @@ func (r *groupRepository) deleteCascade(ctx context.Context, id int64, requireEm
 	}
 	// Lock the group row to avoid concurrent writes while we cascade.
 	// 这里使用 exec.QueryContext 手动扫描，确保同一事务内加锁并能区分"未找到"与其他错误。
-	rows, err := exec.QueryContext(ctx, "SELECT id, subscription_type FROM groups WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", id)
+	rows, err := exec.QueryContext(ctx, "SELECT id, subscription_type, display_category FROM groups WHERE id = $1 AND deleted_at IS NULL FOR UPDATE", id)
 	if err != nil {
 		return nil, err
 	}
 	var lockedID int64
-	var subscriptionType string
+	var subscriptionType, displayCategory string
 	if rows.Next() {
-		if err := rows.Scan(&lockedID, &subscriptionType); err != nil {
+		if err := rows.Scan(&lockedID, &subscriptionType, &displayCategory); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -1030,6 +1067,9 @@ func (r *groupRepository) deleteCascade(ctx context.Context, id int64, requireEm
 
 	// 5. Soft-delete group itself.
 	if _, err := txClient.Group.Delete().Where(group.IDEQ(id)).Exec(ctx); err != nil {
+		return nil, err
+	}
+	if err := syncDisplayPlatformIcon(ctx, txClient, displayCategory, "", nil); err != nil {
 		return nil, err
 	}
 	// Lock and validate the text value before using JSONB operators. A legacy

@@ -91,6 +91,10 @@ func (groupRepoNoop) GetAccountIDsByGroupIDs(context.Context, []int64) ([]int64,
 func (groupRepoNoop) BindAccountsToGroup(context.Context, int64, []int64) error {
 	panic("unexpected BindAccountsToGroup call")
 }
+func (groupRepoNoop) ListDisplayPlatformIcons(context.Context, []DisplayPlatformIconRef) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (groupRepoNoop) UpdateSortOrders(context.Context, []GroupSortOrderUpdate) error {
 	panic("unexpected UpdateSortOrders call")
 }

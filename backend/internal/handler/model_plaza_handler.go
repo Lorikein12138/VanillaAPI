@@ -107,6 +107,7 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
+	DisplayPlatformIcons          map[string]string `json:"display_platform_icons,omitempty"`
 	ModelPlazaShowOfficialPricing bool              `json:"model_plaza_show_official_pricing"`
 	Description                   string            `json:"description"`
 	Groups                        []modelPlazaGroup `json:"groups"`
@@ -157,6 +158,10 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	}
 
 	visible := filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
+	icons, err := h.plazaService.ListDisplayPlatformIcons(c.Request.Context(), visible)
+	if err != nil {
+		slog.Warn("model_plaza_display_platform_icons_failed", "error", err)
+	}
 
 	// 广场可匿名访问，分组文案随请求语言变化，提示中间缓存按语言区分。
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
@@ -166,6 +171,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		ModelPlazaShowOfficialPricing: rt.ShowOfficialPricing,
 		Description:                   rt.Description,
 		Groups:                        out,
+		DisplayPlatformIcons:          icons,
 	})
 }
 

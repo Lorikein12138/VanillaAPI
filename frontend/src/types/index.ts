@@ -891,6 +891,7 @@ export interface CreateGroupRequest {
   model_routing_enabled?: boolean
   rpm_limit?: number
   display_category?: GroupDisplayCategory
+  display_platform_icon?: string
   model_type?: GroupModelType
   max_reasoning_effort?: string
   max_reasoning_effort_over_limit?: string
@@ -966,6 +967,7 @@ export interface UpdateGroupRequest {
   model_routing_enabled?: boolean
   rpm_limit?: number
   display_category?: GroupDisplayCategory
+  display_platform_icon?: string
   model_type?: GroupModelType
   max_reasoning_effort?: string
   max_reasoning_effort_over_limit?: string

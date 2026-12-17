@@ -23,7 +23,7 @@ const (
 
 func isMigrationAfterV0219(name string) bool {
 	switch name {
-	case baselineV0220MCPOAuthMigration, baselineGroupDisplayMigration, baselineV0221CostIndexMigration, baselineV0221CacheTTLMigration, advisorRequestIDMigration, baselineV0228OllamaCloudMonitorMigration, extendedMediaResolutionPricingMigration, groupModelTypeMigration, groupDisplayPlatformMigration:
+	case baselineV0220MCPOAuthMigration, baselineGroupDisplayMigration, baselineV0221CostIndexMigration, baselineV0221CacheTTLMigration, advisorRequestIDMigration, baselineV0228OllamaCloudMonitorMigration, extendedMediaResolutionPricingMigration, groupModelTypeMigration, groupDisplayPlatformMigration, groupDisplayPlatformIconsMigration:
 		return true
 	default:
 		return name == baselineV0223UltrafastMultiplierMigration || (isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration) || isV0222UpstreamMigration(name)
@@ -66,7 +66,7 @@ func TestBaselineV0221MigrationIdentity(t *testing.T) {
 	require.Contains(t, actual, advisorRequestIDMigration)
 	actual = slices.DeleteFunc(actual, func(name string) bool {
 		return name == advisorRequestIDMigration || name == baselineV0223UltrafastMultiplierMigration || name == baselineV0228OllamaCloudMonitorMigration ||
-			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration ||
+			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration || name == groupDisplayPlatformIconsMigration ||
 			(isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration) || isV0222UpstreamMigration(name)
 	})
 	require.Equal(t, expected, actual)
