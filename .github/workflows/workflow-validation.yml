@@ -1,0 +1,78 @@
+name: Repository Policy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-validation:
+    name: Workflow Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check workflow syntax, expressions and dependencies
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o lint.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  lint.tar.gz' | sha256sum -c -
+          tar -xzf lint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          # actionlint 1.7.12 does not recognize GitHub's concurrency.queue setting.
+          "$RUNNER_TEMP/actionlint" -shellcheck='' -pyflakes='' -ignore 'unexpected key "queue" for "concurrency" section'
+      - name: Check allowed actions and published versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Mirror the exact repository policy without giving PRs admin access.
+          ALLOWED_ACTIONS: |
+            actions/checkout@v6
+            actions/setup-go@v6
+            actions/setup-node@v6
+            golangci/golangci-lint-action@v9
+            pnpm/action-setup@v6
+            docker/setup-docker-action@v5
+            docker/setup-qemu-action@v4
+            docker/setup-buildx-action@v4
+        run: |
+          set -euo pipefail
+          if ! /usr/bin/python3 -c 'import yaml'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y python3-yaml
+          fi
+          /usr/bin/python3 - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+
+          import yaml
+
+          allowed = set(os.environ["ALLOWED_ACTIONS"].split())
+          used = set()
+          for path in Path(".github/workflows").glob("*.y*ml"):
+              workflow = yaml.safe_load(path.read_text())
+              concurrency = workflow.get("concurrency")
+              if isinstance(concurrency, dict) and "queue" in concurrency:
+                  if concurrency["queue"] != "max" or concurrency.get("cancel-in-progress"):
+                      raise SystemExit(f"Invalid release queue configuration in {path}")
+              for job in workflow["jobs"].values():
+                  for item in [job, *job.get("steps", [])]:
+                      if "uses" in item:
+                          used.add(item["uses"])
+          if used - allowed:
+              raise SystemExit(f"Unapproved actions: {sorted(used - allowed)}")
+          for action in sorted(used):
+              repo, ref = action.split("@")
+              print(f"Checking {action}", flush=True)
+              subprocess.run(["gh", "api", "--silent", f"repos/{repo}/contents/action.yml?ref={ref}"], check=True)
+          PY

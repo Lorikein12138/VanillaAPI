@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   publish-ghcr:
-    name: Publish Docker Hub and GHCR Images
+    name: Publish Docker Images
     if: >-
       github.repository == 'Lorikein12138/VanillaAPI' &&
       github.event.deleted == false
@@ -183,7 +183,7 @@ jobs:
           printf '%s\n' "$IMAGE_REF" "$hub_ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
 
   publish-binaries:
-    name: Publish GitHub Release
+    name: Publish Binaries
     needs: publish-ghcr
     if: ${{ startsWith(github.ref, 'refs/tags/') && needs.publish-ghcr.outputs.current == 'true' }}
     runs-on: ubuntu-latest

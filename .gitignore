@@ -158,6 +158,7 @@ issues/
 !/.github/workflows/ci.yml
 !/.github/workflows/pr-conventions.yml
 !/.github/workflows/publish-ghcr.yml
+!/.github/workflows/workflow-validation.yml
 /skills/
 
 # Markdown 默认留在本机，根 README 和产品协议正文随仓库发布
