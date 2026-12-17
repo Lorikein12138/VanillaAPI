@@ -467,6 +467,7 @@
                   :platform="section.platform"
                   enable-time-pricing
                   enable-tier-multipliers
+                  enable-reference-image-pricing
                   @update="updatePricingEntry(sIdx, idx, $event)"
                   @remove="removePricingEntry(sIdx, idx)"
                 />
@@ -652,7 +653,7 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import type { Channel, ChannelModelPricing, CreateChannelRequest, UpdateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
-import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
+import { apiIntervalsToForm, apiTimePricingToForm, createDefaultTimePricingForm, findModelConflict, formIntervalsToAPI, formReasoningEffortMultipliersToAPI, formTimePricingToAPI, isValidPositiveMultiplier, mTokToPerToken, perTokenToMTok, toNullableNumber, validateIntervals, validateReasoningEffortMultipliers, validateTimePricing } from '@/components/admin/channel/types'
 import type { AdminGroup, GroupPlatform } from '@/types'
 import type { Column } from '@/components/common/types'
 import { platformTextClass, platformBadgeLightClass, platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
@@ -1182,6 +1183,8 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
         image_input_price: mTokToPerToken(entry.image_input_price),
         image_output_price: mTokToPerToken(entry.image_output_price),
+        free_reference_images: toNullableNumber(entry.free_reference_images),
+        excess_image_price: toNullableNumber(entry.excess_image_price),
         per_request_price: entry.per_request_price != null && entry.per_request_price !== '' ? Number(entry.per_request_price) : null,
         intervals: formIntervalsToAPI(entry.intervals || []),
         time_pricing: formTimePricingToAPI(entry.time_pricing)
@@ -1280,6 +1283,8 @@ function apiToForm(channel: Channel): PlatformSection[] {
         image_input_price: perTokenToMTok(p.image_input_price),
         image_output_price: perTokenToMTok(p.image_output_price),
         per_request_price: p.per_request_price,
+        free_reference_images: p.free_reference_images,
+        excess_image_price: p.excess_image_price,
         intervals: apiIntervalsToForm(p.intervals || []),
         time_pricing: apiTimePricingToForm(p.time_pricing)
       } as PricingFormEntry))
@@ -1571,10 +1576,22 @@ async function handleSubmit() {
     }
   }
 
-  // 校验 per_request/image 模式必须有价格 (只校验启用的平台)
+  // 校验启用平台已填写模型的参考图配置及按次、按图价格。
   for (const section of form.platforms.filter(s => s.enabled)) {
     for (const entry of section.model_pricing) {
       if (entry.models.length === 0) continue
+      const freeReferenceImages = Number(entry.free_reference_images ?? 0)
+      const excessImagePrice = Number(entry.excess_image_price ?? 0)
+      if (!Number.isInteger(freeReferenceImages) || freeReferenceImages < 0 || freeReferenceImages > 2147483647) {
+        appStore.showError(t('admin.channels.form.freeReferenceImagesInvalid'))
+        activeTab.value = section.platform
+        return
+      }
+      if (!Number.isFinite(excessImagePrice) || excessImagePrice < 0) {
+        appStore.showError(t('admin.channels.form.excessImagePriceInvalid'))
+        activeTab.value = section.platform
+        return
+      }
       if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image') &&
           (entry.per_request_price == null || entry.per_request_price === '') &&
           (!entry.intervals || entry.intervals.length === 0)) {

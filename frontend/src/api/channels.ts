@@ -50,6 +50,8 @@ export interface UserSupportedModelPricing {
   reasoning_effort_multipliers?: Record<string, number> | null
   image_input_price: number | null
   image_output_price: number | null
+  free_reference_images?: number | null
+  excess_image_price?: number | null
   per_request_price: number | null
   intervals: UserPricingInterval[]
 }

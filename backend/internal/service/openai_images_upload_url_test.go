@@ -299,6 +299,7 @@ func TestOpenAIImagesUploadURL_MultipartMultipleImagesAndMask(t *testing.T) {
 	run := runUploadURLTestForward(t, true, upstream, body, contentType)
 	require.NoError(t, run.err)
 	require.Equal(t, 1, run.result.ImageCount)
+	require.Equal(t, new(2), run.result.ReferenceImageCount)
 
 	tickets := upstream.callsMatching(http.MethodPost, "/v1/images/upload-url")
 	require.Len(t, tickets, 3)
@@ -330,6 +331,7 @@ func TestOpenAIImagesUploadURL_JSONDataURLAndBareBase64(t *testing.T) {
 	run := runUploadURLTestForward(t, true, upstream, body, "application/json")
 	require.NoError(t, run.err)
 	require.Equal(t, 1, run.result.ImageCount)
+	require.Equal(t, new(3), run.result.ReferenceImageCount)
 
 	require.Len(t, upstream.callsMatching(http.MethodPost, "/v1/images/upload-url"), 3)
 	puts := upstream.callsMatching(http.MethodPut, "")

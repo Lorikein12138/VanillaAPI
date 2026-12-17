@@ -271,6 +271,7 @@ func (s *OpenAIGatewayService) forwardGrokResponses(
 	}
 	if imageCount > 0 {
 		result.ImageCount = imageCount
+		result.ReferenceImageCount = responsesReferenceImageCount(patchedBody)
 		result.ImageOutputSizes = imageOutputSizes
 	}
 	return result, nil

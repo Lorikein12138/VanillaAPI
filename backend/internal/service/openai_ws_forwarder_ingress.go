@@ -1474,6 +1474,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				}
 				if imageCount > 0 {
 					result.ImageCount = imageCount
+					result.ReferenceImageCount = responsesReferenceImageCount(upstreamPayload)
 					result.ImageSize = imageSizeTier
 					result.ImageInputSize = imageInputSize
 					result.ImageOutputSizes = imageCounter.Sizes()

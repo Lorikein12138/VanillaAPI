@@ -821,6 +821,10 @@ func validatePricingTimePricing(pricing []ChannelModelPricing) error {
 func validateAccountStatsPricingRules(rules []AccountStatsPricingRule) error {
 	for i := range rules {
 		for _, pricing := range rules[i].Pricing {
+			if pricing.FreeReferenceImages != nil || pricing.ExcessImagePrice != nil {
+				return fmt.Errorf("account stats pricing rule #%d: %w", i+1,
+					infraerrors.BadRequest("ACCOUNT_STATS_REFERENCE_IMAGE_PRICING_UNSUPPORTED", "account stats pricing does not support reference image pricing"))
+			}
 			if pricing.TimePricing != nil && len(pricing.TimePricing.Periods) > 0 {
 				return fmt.Errorf("account stats pricing rule #%d: %w", i+1,
 					infraerrors.BadRequest("ACCOUNT_STATS_TIME_PRICING_UNSUPPORTED", "account stats pricing does not support time pricing"))
@@ -862,6 +866,9 @@ func checkBillingModeRequirements(p ChannelModelPricing) error {
 }
 
 func checkPricesNotNegative(p ChannelModelPricing) error {
+	if p.FreeReferenceImages != nil && (*p.FreeReferenceImages < 0 || *p.FreeReferenceImages > math.MaxInt32) {
+		return infraerrors.BadRequest("INVALID_REFERENCE_IMAGE_COUNT", "free_reference_images must be between 0 and 2147483647")
+	}
 	checks := []struct {
 		field string
 		val   *float64
@@ -872,6 +879,7 @@ func checkPricesNotNegative(p ChannelModelPricing) error {
 		{"cache_write_1h_price", p.CacheWrite1hPrice},
 		{"cache_write_12h_price", p.CacheWrite12hPrice},
 		{"cache_read_price", p.CacheReadPrice},
+		{"excess_image_price", p.ExcessImagePrice},
 		{"image_input_price", p.ImageInputPrice},
 		{"image_output_price", p.ImageOutputPrice},
 		{"per_request_price", p.PerRequestPrice},

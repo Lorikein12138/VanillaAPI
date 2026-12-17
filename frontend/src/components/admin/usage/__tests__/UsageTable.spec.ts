@@ -145,6 +145,66 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it('opens reference image costs from the named button and dismisses the breakdown with Escape', async () => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ ...baseImageRow, reference_image_count: 3, reference_image_cost: 0.05 }],
+        columns: []
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+    })
+    const button = wrapper.get('button[aria-label="Cost Breakdown"]')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    await button.trigger('mouseenter')
+    expect(wrapper.get('.fixed').text()).toContain('usage.referenceImageCount')
+    await button.trigger('mouseleave')
+    expect(wrapper.find('.fixed').exists()).toBe(false)
+
+    await button.trigger('click')
+    await button.trigger('mouseleave')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    const breakdown = wrapper.get(`[id="${button.attributes('aria-controls')}"]`)
+    expect(breakdown.text()).toContain('$0.05000000')
+    await button.trigger('keydown', { key: 'Escape' })
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.fixed').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    { count: 3, fee: 0.1, showAccountBilling: true },
+    { count: 0, fee: 0, showAccountBilling: false },
+    { count: null, fee: 0, showAccountBilling: true },
+  ])('shows reference image count $count and preserves output price in the cost breakdown', async ({ count, fee, showAccountBilling }) => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{
+          ...baseImageRow,
+          total_cost: 0.4 + fee,
+          actual_cost: 0.8 + fee,
+          reference_image_count: count,
+          reference_image_cost: fee
+        }],
+        loading: false,
+        columns: [],
+        showAccountBilling
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+    })
+    await wrapper.findAll('.group.relative').at(-1)!.trigger('mouseenter')
+    const tooltip = wrapper.get('.fixed')
+    const valueFor = (label: string) => tooltip.findAll('span')
+      .find(span => span.text() === label)?.element.nextElementSibling?.textContent?.trim()
+
+    expect(valueFor('usage.referenceImageCount')).toBe(count == null ? undefined : `${count} images`)
+    expect(valueFor('usage.referenceImageCost')).toBe(count == null ? undefined : '$' + fee.toFixed(8))
+    expect(valueFor('Per-image price')).toBe('$0.20000000')
+    expect(valueFor('Image total price')).toBe('$0.40000000')
+    expect(valueFor('Original')).toBe('$' + (0.4 + fee).toFixed(8))
+    expect(valueFor('User billed')).toBe('$' + (0.8 + fee).toFixed(8))
+    wrapper.unmount()
+  })
+
   it('points toward the token trigger after flipping at the viewport edge', async () => {
     const wrapper = mount(UsageTable, {
       props: { data: [baseImageRow], loading: false, columns: [] },

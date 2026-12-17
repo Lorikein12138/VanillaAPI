@@ -27,7 +27,8 @@ const (
 	groupModelTypeMigration                  = "257_group_model_type.sql"
 	groupDisplayPlatformMigration            = "258_group_custom_display_platform.sql"
 	groupDisplayPlatformIconsMigration       = "259_group_display_platform_icons.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 4
+	referenceImagePricingMigration           = "260_reference_image_pricing.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 5
 )
 
 type baselineV0228MigrationRecord struct {
@@ -106,7 +107,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, err)
 				prior := make(fstest.MapFS)
 				for _, name := range names {
-					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration {
+					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -154,6 +155,15 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				  AND column_name IN ('image_price_8k', 'video_price_768p', 'video_price_960p', 'video_price_1440p')
 			`).Scan(&mediaColumns))
 			require.Equal(t, 4, mediaColumns)
+			require.Contains(t, after, referenceImagePricingMigration)
+			var referenceColumns int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
+                WHERE table_schema = 'public' AND (
+                    (table_name = 'channel_model_pricing' AND column_name IN ('free_reference_images', 'excess_image_price') AND is_nullable = 'YES')
+                    OR (table_name = 'usage_logs' AND column_name = 'reference_image_count' AND is_nullable = 'YES')
+                    OR (table_name = 'usage_logs' AND column_name = 'reference_image_cost' AND is_nullable = 'NO')
+                )`).Scan(&referenceColumns))
+			require.Equal(t, 4, referenceColumns)
 
 			if upgrade {
 				var modelType, displayCategory string

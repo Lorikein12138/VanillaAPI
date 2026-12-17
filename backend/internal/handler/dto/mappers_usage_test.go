@@ -8,6 +8,20 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUsageLogFromService_ReferenceImageMetadataDistinguishesUnknownFromZero(t *testing.T) {
+	t.Parallel()
+
+	legacy, err := json.Marshal(UsageLogFromService(&service.UsageLog{}))
+	require.NoError(t, err)
+	require.NotContains(t, string(legacy), "reference_image_count")
+	require.NotContains(t, string(legacy), "reference_image_cost")
+
+	known, err := json.Marshal(UsageLogFromService(&service.UsageLog{ReferenceImageCount: new(0)}))
+	require.NoError(t, err)
+	require.Contains(t, string(known), `"reference_image_count":0`)
+	require.Contains(t, string(known), `"reference_image_cost":0`)
+}
+
 func TestUsageLogFromService_IncludesOpenAIWSMode(t *testing.T) {
 	t.Parallel()
 

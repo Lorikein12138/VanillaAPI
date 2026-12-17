@@ -1919,6 +1919,8 @@ export interface UsageLog {
 
   // 图片生成字段
   image_count: number
+  reference_image_count?: number | null
+  reference_image_cost?: number
   image_size: string | null
   image_input_size: string | null
   image_output_size: string | null

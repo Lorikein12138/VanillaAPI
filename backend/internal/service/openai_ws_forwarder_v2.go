@@ -856,6 +856,11 @@ readLoop:
 	result := resultWithUsage()
 	result.ImageCount = imageCounter.Count()
 	result.ImageOutputSizes = imageCounter.Sizes()
+	if result.ImageCount > 0 {
+		if inputJSON, err := json.Marshal(payload["input"]); err == nil {
+			result.ReferenceImageCount = countResponsesReferenceImages(gjson.ParseBytes(inputJSON))
+		}
+	}
 	return result, nil
 }
 

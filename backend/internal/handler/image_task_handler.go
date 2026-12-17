@@ -93,7 +93,7 @@ func (h *AsyncImageHandler) Submit(c *gin.Context) {
 		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", "streaming image requests cannot be submitted as asynchronous tasks")
 		return
 	}
-	if err := h.validateRequest(c, platform, body); err != nil {
+	if err := h.validateRequest(c, platform, body, apiKey.GroupID); err != nil {
 		imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
@@ -147,7 +147,7 @@ func (h *AsyncImageHandler) checkSecurityAuditBeforeSubmit(c *gin.Context, apiKe
 		parsed := service.ParseGrokMediaRequest(c.GetHeader("Content-Type"), body)
 		model, moderationBody = parsed.Model, parsed.ModerationBody()
 	} else if h.openAI.gatewayService != nil {
-		parsed, err := h.openAI.gatewayService.ParseOpenAIImagesRequest(c, body)
+		parsed, err := h.openAI.gatewayService.ParseOpenAIImagesRequest(c, body, apiKey.GroupID)
 		if err != nil {
 			imageTaskJSONError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return false
@@ -194,7 +194,7 @@ func (h *AsyncImageHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, task)
 }
 
-func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, body []byte) error {
+func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, body []byte, groupID *int64) error {
 	if h.openAI == nil || h.openAI.gatewayService == nil {
 		return nil
 	}
@@ -205,7 +205,7 @@ func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, bod
 		}
 		return nil
 	}
-	parsed, err := h.openAI.gatewayService.ParseOpenAIImagesRequest(c, body)
+	parsed, err := h.openAI.gatewayService.ParseOpenAIImagesRequest(c, body, groupID)
 	if err != nil {
 		return err
 	}

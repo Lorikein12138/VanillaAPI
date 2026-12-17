@@ -2010,6 +2010,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 					FirstTokenMs:                  firstTokenMs,
 					ImageEndpoint:                 true,
 					ImageCount:                    imageCount,
+					ReferenceImageCount:           parsed.successfulReferenceImageCount(imageCount),
 					ImageSize:                     parsed.SizeTier,
 					ImageInputSize:                parsed.Size,
 					ImageOutputSizes:              imageOutputSizes,
@@ -2045,6 +2046,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 			)
 		}
 	}
+	referenceImageCount := parsed.successfulReferenceImageCount(imageCount)
 	imageCount = resolveBillableImageCount(imageCount, parsed.N, imageCountBillingEnabled(getAPIKeyFromContext(c)))
 	return &OpenAIForwardResult{
 		RequestID:                     resp.Header.Get("x-request-id"),
@@ -2061,6 +2063,7 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesOAuth(
 		FirstTokenMs:                  firstTokenMs,
 		ImageEndpoint:                 true,
 		ImageCount:                    imageCount,
+		ReferenceImageCount:           referenceImageCount,
 		ImageSize:                     parsed.SizeTier,
 		ImageInputSize:                parsed.Size,
 		ImageOutputSizes:              imageOutputSizes,

@@ -363,12 +363,13 @@ func TestOpenAIGatewayService_Forward_WSv2_ImageGenerationCountsOutputs(t *testi
 		},
 	}
 
-	body := []byte(`{"model":"gpt-5.4","stream":false,"input":"draw","tools":[{"type":"image_generation","model":"gpt-image-2","size":"1024x1024"}],"tool_choice":{"type":"image_generation"}}`)
+	body := []byte(`{"model":"gpt-5.4","stream":false,"input":[{"role":"user","content":[{"type":"input_text","text":"draw"},{"type":"input_image","image_url":"https://example.test/ref.png"}]}],"tools":[{"type":"image_generation","model":"gpt-image-2","size":"1024x1024"}],"tool_choice":{"type":"image_generation"}}`)
 	result, err := svc.Forward(context.Background(), c, account, body)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Equal(t, "resp_ws_image_1", result.RequestID)
 	require.Equal(t, 1, result.ImageCount)
+	require.Equal(t, new(1), result.ReferenceImageCount)
 	require.Equal(t, "1K", result.ImageSize)
 	require.Equal(t, "gpt-image-2", result.BillingModel)
 	require.Equal(t, 9, result.Usage.InputTokens)
