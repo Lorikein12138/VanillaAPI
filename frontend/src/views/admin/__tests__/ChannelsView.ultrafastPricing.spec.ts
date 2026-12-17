@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Channel, CreateChannelRequest, UpdateChannelRequest } from '@/api/admin/channels'
 import ChannelsView from '@/views/admin/ChannelsView.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import Select from '@/components/common/Select.vue'
 
 const { list, create, update, getGroups, showError } = vi.hoisted(() => ({
   list: vi.fn(), create: vi.fn(), update: vi.fn(), getGroups: vi.fn(), showError: vi.fn()
@@ -148,6 +149,80 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(showError).toHaveBeenCalledWith(expect.stringContaining('admin.channels.form.multiplierPositive'))
+    expect(create).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('persists channel reference image prices in site units and clears them when editing', async () => {
+    const wrapper = await createPricingForm()
+    wrapper.getComponent(PricingEntryCard).getComponent(Select).vm.$emit('update:modelValue', 'image')
+    await flushPromises()
+    await wrapper.getComponent(PricingEntryCard).get('input[type="number"]').setValue('0.1')
+    const free = () => wrapper.get<HTMLInputElement>('input[aria-label="admin.channels.form.freeReferenceImages"]')
+    const excess = () => wrapper.get<HTMLInputElement>('input[aria-label="admin.channels.form.excessImagePrice"]')
+    await free().setValue('1')
+    await excess().setValue('0.05')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create.mock.lastCall?.[0].model_pricing[0]).toMatchObject({
+      billing_mode: 'image',
+      per_request_price: 0.1,
+      free_reference_images: 1,
+      excess_image_price: 0.05
+    })
+
+    await clickButton(wrapper, 'common.edit')
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(free().element.value).toBe('1')
+    expect(excess().element.value).toBe('0.05')
+    await free().setValue('')
+    await excess().setValue('')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(update.mock.lastCall?.[1].model_pricing[0]).toMatchObject({
+      free_reference_images: null,
+      excess_image_price: null
+    })
+    await clickButton(wrapper, 'common.edit')
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(free().element.value).toBe('')
+    expect(excess().element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('keeps reference image pricing out of account statistics rules', async () => {
+    const wrapper = await createPricingForm()
+    await clickButton(wrapper, '+ admin.channels.form.addRule')
+    await wrapper.findAll('label').filter(label => label.text().includes('OpenAI group')).at(-1)!
+      .get('input[type="checkbox"]').setValue(true)
+    await wrapper.findAll('button').filter(button => button.text() === '+ common.add').at(-1)!.trigger('click')
+    const ruleCard = wrapper.findAllComponents(PricingEntryCard).at(-1)!
+    const modelInput = ruleCard.get('input[placeholder="admin.channels.form.modelsPlaceholder"]')
+    await modelInput.setValue('gpt-image-2')
+    await modelInput.trigger('keydown', { key: 'Enter' })
+    expect(ruleCard.find('input[aria-label="admin.channels.form.freeReferenceImages"]').exists()).toBe(false)
+    expect(ruleCard.find('input[aria-label="admin.channels.form.excessImagePrice"]').exists()).toBe(false)
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+
+    const rulePricing = create.mock.lastCall?.[0].account_stats_pricing_rules[0].pricing[0]
+    expect(rulePricing.models).toEqual(['gpt-image-2'])
+    expect(rulePricing).not.toHaveProperty('free_reference_images')
+    expect(rulePricing).not.toHaveProperty('excess_image_price')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['freeReferenceImages', '1.5'],
+    ['freeReferenceImages', '-1'],
+    ['freeReferenceImages', '2147483648'],
+    ['excessImagePrice', '-0.05'],
+  ])('rejects invalid reference image pricing for %s = %s', async (field, value) => {
+    const wrapper = await createPricingForm()
+    await wrapper.get(`input[aria-label="admin.channels.form.${field}"]`).setValue(value)
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(showError).toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
     wrapper.unmount()
   })

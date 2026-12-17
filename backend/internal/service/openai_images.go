@@ -220,7 +220,7 @@ func (r *OpenAIImagesRequest) StickySessionSeed() string {
 	return seed
 }
 
-func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []byte) (*OpenAIImagesRequest, error) {
+func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []byte, groupIDs ...*int64) (*OpenAIImagesRequest, error) {
 	if c == nil || c.Request == nil {
 		return nil, fmt.Errorf("missing request context")
 	}
@@ -267,11 +267,14 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 			req.Model = model
 		}
 	}
-	if err := validateCompatibleImagesModel(req.Model); err != nil {
-		return nil, err
-	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)
 	req.RequiredCapability = classifyOpenAIImagesCapability(req)
+	if err := validateCompatibleImagesModel(req.Model); err != nil {
+		if !s.isMappedSeedreamImagesModel(c.Request.Context(), req.Model, groupIDs) {
+			return nil, err
+		}
+		req.RequiredCapability = OpenAIImagesCapabilityAPIKey
+	}
 	return req, nil
 }
 
@@ -656,7 +659,7 @@ func isGeminiCompatibleImageModel(model string) bool {
 }
 
 func validateCompatibleImagesModel(model string) error {
-	if isGeminiCompatibleImageModel(model) {
+	if isGeminiCompatibleImageModel(model) || isSeedreamCompatibleImageModel(model) {
 		return nil
 	}
 	return validateOpenAIImagesModel(model)
@@ -665,7 +668,7 @@ func validateCompatibleImagesModel(model string) error {
 // RequiredCapabilityForModel also applies the API-key-only fence when channel
 // mapping introduces a compatible provider model after request parsing.
 func (req *OpenAIImagesRequest) RequiredCapabilityForModel(model string) OpenAIImagesCapability {
-	if isGeminiCompatibleImageModel(model) {
+	if isGeminiCompatibleImageModel(model) || isSeedreamCompatibleImageModel(model) {
 		return OpenAIImagesCapabilityAPIKey
 	}
 	return req.RequiredCapability
@@ -687,7 +690,7 @@ func classifyOpenAIImagesCapability(req *OpenAIImagesRequest) OpenAIImagesCapabi
 	if req == nil {
 		return OpenAIImagesCapabilityNative
 	}
-	if isGeminiCompatibleImageModel(req.Model) {
+	if isGeminiCompatibleImageModel(req.Model) || isSeedreamCompatibleImageModel(req.Model) {
 		return OpenAIImagesCapabilityAPIKey
 	}
 	if req.ExplicitModel || req.ExplicitSize {
@@ -755,6 +758,7 @@ func (s *OpenAIGatewayService) ForwardImages(
 ) (adaptiveResult *OpenAIForwardResult, adaptiveErr error) {
 	originalAdaptiveContext := ctx
 	ctx, adaptiveObservation := beginAdaptiveObservation(ctx)
+
 	if adaptiveObservation != nil {
 		defer func() {
 			observeAdaptiveOpenAIResult(originalAdaptiveContext, adaptiveObservation, account, adaptiveResult, adaptiveErr)
@@ -857,20 +861,21 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		if err != nil {
 			if streamCount > 0 {
 				return &OpenAIForwardResult{
-					RequestID:        resp.Header.Get("x-request-id"),
-					UpstreamHeaders:  resp.Header,
-					Usage:            streamUsage,
-					Model:            requestModel,
-					UpstreamModel:    upstreamModel,
-					Stream:           parsed.Stream,
-					ResponseHeaders:  resp.Header.Clone(),
-					Duration:         time.Since(startTime),
-					FirstTokenMs:     ttft,
-					ImageEndpoint:    true,
-					ImageCount:       streamCount,
-					ImageSize:        parsed.SizeTier,
-					ImageInputSize:   parsed.Size,
-					ImageOutputSizes: streamSizes,
+					RequestID:           resp.Header.Get("x-request-id"),
+					UpstreamHeaders:     resp.Header,
+					Usage:               streamUsage,
+					Model:               requestModel,
+					UpstreamModel:       upstreamModel,
+					Stream:              parsed.Stream,
+					ResponseHeaders:     resp.Header.Clone(),
+					Duration:            time.Since(startTime),
+					FirstTokenMs:        ttft,
+					ImageEndpoint:       true,
+					ImageCount:          streamCount,
+					ReferenceImageCount: parsed.successfulReferenceImageCount(streamCount),
+					ImageSize:           parsed.SizeTier,
+					ImageInputSize:      parsed.Size,
+					ImageOutputSizes:    streamSizes,
 				}, err
 			}
 			return nil, err
@@ -880,20 +885,21 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		imageOutputSizes := streamSizes
 		firstTokenMs = ttft
 		return &OpenAIForwardResult{
-			RequestID:        resp.Header.Get("x-request-id"),
-			UpstreamHeaders:  resp.Header,
-			Usage:            usage,
-			Model:            requestModel,
-			UpstreamModel:    upstreamModel,
-			Stream:           parsed.Stream,
-			ResponseHeaders:  resp.Header.Clone(),
-			Duration:         time.Since(startTime),
-			FirstTokenMs:     firstTokenMs,
-			ImageEndpoint:    true,
-			ImageCount:       imageCount,
-			ImageSize:        parsed.SizeTier,
-			ImageInputSize:   parsed.Size,
-			ImageOutputSizes: imageOutputSizes,
+			RequestID:           resp.Header.Get("x-request-id"),
+			UpstreamHeaders:     resp.Header,
+			Usage:               usage,
+			Model:               requestModel,
+			UpstreamModel:       upstreamModel,
+			Stream:              parsed.Stream,
+			ResponseHeaders:     resp.Header.Clone(),
+			Duration:            time.Since(startTime),
+			FirstTokenMs:        firstTokenMs,
+			ImageEndpoint:       true,
+			ImageCount:          imageCount,
+			ReferenceImageCount: parsed.successfulReferenceImageCount(streamCount),
+			ImageSize:           parsed.SizeTier,
+			ImageInputSize:      parsed.Size,
+			ImageOutputSizes:    imageOutputSizes,
 		}, nil
 	} else {
 		nonStreamUsage, nonStreamCount, nonStreamSizes, err := s.handleOpenAIImagesNonStreamingResponse(upstreamCtx, resp, c, account, parsed)
@@ -903,20 +909,21 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		usage = nonStreamUsage
 		imageCount = resolveBillableImageCount(nonStreamCount, parsed.N, imageCountBillingEnabled(getAPIKeyFromContext(c)))
 		return &OpenAIForwardResult{
-			RequestID:        resp.Header.Get("x-request-id"),
-			UpstreamHeaders:  resp.Header,
-			Usage:            usage,
-			Model:            requestModel,
-			UpstreamModel:    upstreamModel,
-			Stream:           parsed.Stream,
-			ResponseHeaders:  resp.Header.Clone(),
-			Duration:         time.Since(startTime),
-			FirstTokenMs:     firstTokenMs,
-			ImageEndpoint:    true,
-			ImageCount:       imageCount,
-			ImageSize:        parsed.SizeTier,
-			ImageInputSize:   parsed.Size,
-			ImageOutputSizes: nonStreamSizes,
+			RequestID:           resp.Header.Get("x-request-id"),
+			UpstreamHeaders:     resp.Header,
+			Usage:               usage,
+			Model:               requestModel,
+			UpstreamModel:       upstreamModel,
+			Stream:              parsed.Stream,
+			ResponseHeaders:     resp.Header.Clone(),
+			Duration:            time.Since(startTime),
+			FirstTokenMs:        firstTokenMs,
+			ImageEndpoint:       true,
+			ImageCount:          imageCount,
+			ReferenceImageCount: parsed.successfulReferenceImageCount(nonStreamCount),
+			ImageSize:           parsed.SizeTier,
+			ImageInputSize:      parsed.Size,
+			ImageOutputSizes:    nonStreamSizes,
 		}, nil
 	}
 }

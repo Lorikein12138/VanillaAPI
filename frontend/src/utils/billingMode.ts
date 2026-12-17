@@ -25,6 +25,7 @@ interface ImageBillingRow {
   image_count: number
   billing_mode?: string | null
   total_cost: number
+  reference_image_cost?: number
 }
 
 export function isImageUsage(row: Pick<ImageBillingRow, 'image_count' | 'billing_mode'> | null | undefined): boolean {
@@ -42,9 +43,12 @@ export function getDisplayBillingMode(row: Pick<ImageBillingRow, 'billing_mode' 
   return row?.billing_mode
 }
 
-export function imageUnitPrice(row: Pick<ImageBillingRow, 'image_count' | 'total_cost'> | null): number {
+export function imageOutputCost(row: Pick<ImageBillingRow, 'total_cost' | 'reference_image_cost'>): number {
+  return (row.total_cost ?? 0) - (row.reference_image_cost ?? 0)
+}
+
+export function imageUnitPrice(row: Pick<ImageBillingRow, 'image_count' | 'total_cost' | 'reference_image_cost'> | null): number {
   if (!row || row.image_count <= 0) return 0
-  const total = row.total_cost ?? 0
-  const price = total / row.image_count
+  const price = imageOutputCost(row) / row.image_count
   return Number.isFinite(price) ? price : 0
 }

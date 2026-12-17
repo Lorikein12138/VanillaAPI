@@ -715,6 +715,10 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 	if requestedModel == "" {
 		requestedModel = l.Model
 	}
+	var referenceImageCost *float64
+	if l.ReferenceImageCount != nil || l.ReferenceImageCost != 0 {
+		referenceImageCost = new(l.ReferenceImageCost)
+	}
 	return UsageLog{
 		ID:                        l.ID,
 		UserID:                    l.UserID,
@@ -751,6 +755,8 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		DurationMs:                l.DurationMs,
 		FirstTokenMs:              l.FirstTokenMs,
 		ImageCount:                l.ImageCount,
+		ReferenceImageCount:       l.ReferenceImageCount,
+		ReferenceImageCost:        referenceImageCost,
 		ImageSize:                 l.ImageSize,
 		ImageInputSize:            l.ImageInputSize,
 		ImageOutputSize:           l.ImageOutputSize,

@@ -73,6 +73,8 @@ type channelModelPricingRequest struct {
 	ReasoningEffortMultipliers map[string]float64         `json:"reasoning_effort_multipliers"`
 	ImageInputPrice            *float64                   `json:"image_input_price" binding:"omitempty,min=0"`
 	ImageOutputPrice           *float64                   `json:"image_output_price" binding:"omitempty,min=0"`
+	FreeReferenceImages        *int                       `json:"free_reference_images,omitempty" binding:"omitempty,min=0"`
+	ExcessImagePrice           *float64                   `json:"excess_image_price,omitempty" binding:"omitempty,min=0"`
 	PerRequestPrice            *float64                   `json:"per_request_price" binding:"omitempty,min=0"`
 	Intervals                  []pricingIntervalRequest   `json:"intervals"`
 	TimePricing                *channelTimePricingRequest `json:"time_pricing"`
@@ -150,6 +152,8 @@ type channelModelPricingResponse struct {
 	ReasoningEffortMultipliers map[string]float64          `json:"reasoning_effort_multipliers"`
 	ImageInputPrice            *float64                    `json:"image_input_price"`
 	ImageOutputPrice           *float64                    `json:"image_output_price"`
+	FreeReferenceImages        *int                        `json:"free_reference_images,omitempty"`
+	ExcessImagePrice           *float64                    `json:"excess_image_price,omitempty"`
 	PerRequestPrice            *float64                    `json:"per_request_price"`
 	Intervals                  []pricingIntervalResponse   `json:"intervals"`
 	TimePricing                *channelTimePricingResponse `json:"time_pricing"`
@@ -283,6 +287,8 @@ func pricingToResponse(p *service.ChannelModelPricing) channelModelPricingRespon
 		ReasoningEffortMultipliers: p.ReasoningEffortMultipliers,
 		ImageInputPrice:            p.ImageInputPrice,
 		ImageOutputPrice:           p.ImageOutputPrice,
+		FreeReferenceImages:        p.FreeReferenceImages,
+		ExcessImagePrice:           p.ExcessImagePrice,
 		PerRequestPrice:            p.PerRequestPrice,
 		Intervals:                  intervals,
 		TimePricing:                timePricingToResponse(p.TimePricing),
@@ -386,6 +392,8 @@ func pricingRequestToService(reqs []channelModelPricingRequest, allowChannelMult
 			ReasoningEffortMultipliers: r.ReasoningEffortMultipliers,
 			ImageInputPrice:            r.ImageInputPrice,
 			ImageOutputPrice:           r.ImageOutputPrice,
+			FreeReferenceImages:        r.FreeReferenceImages,
+			ExcessImagePrice:           r.ExcessImagePrice,
 			PerRequestPrice:            r.PerRequestPrice,
 			Intervals:                  intervals,
 			TimePricing:                timePricingRequestToService(r.TimePricing),

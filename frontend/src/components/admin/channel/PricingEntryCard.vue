@@ -268,6 +268,37 @@
           </div>
         </div>
 
+        <div v-if="enableReferenceImagePricing" class="mt-3 grid gap-2 border-t border-gray-200 pt-3 dark:border-dark-600 sm:grid-cols-2">
+          <label class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.channels.form.freeReferenceImages') }}
+            <input
+              :value="entry.free_reference_images"
+              :aria-label="t('admin.channels.form.freeReferenceImages')"
+              type="number"
+              step="1"
+              min="0"
+              max="2147483647"
+              class="input mt-0.5 text-sm"
+              placeholder="0"
+              @input="emitField('free_reference_images', ($event.target as HTMLInputElement).value)"
+            />
+          </label>
+          <label class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.channels.form.excessImagePrice') }}
+            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }}</span>
+            <input
+              :value="entry.excess_image_price"
+              :aria-label="t('admin.channels.form.excessImagePrice')"
+              type="number"
+              step="any"
+              min="0"
+              class="input mt-0.5 text-sm"
+              placeholder="0"
+              @input="emitField('excess_image_price', ($event.target as HTMLInputElement).value)"
+            />
+          </label>
+        </div>
+
         <div class="mt-3 border-t border-gray-200 pt-3 dark:border-dark-600" data-testid="reasoning-effort-multipliers">
           <div class="flex items-center justify-between gap-2">
             <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -332,6 +363,7 @@ const props = withDefaults(defineProps<{
   hideTokenIntervals?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
+  enableReferenceImagePricing?: boolean
 }>(), {
   hideTokenIntervals: false,
   enableTimePricing: false,

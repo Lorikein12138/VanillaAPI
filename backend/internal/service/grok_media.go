@@ -689,6 +689,8 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		return nil, err
 	}
 
+	mediaType, _, _ := mime.ParseMediaType(strings.TrimSpace(contentType))
+	convertedMultipartEdit := endpoint == GrokMediaEndpointImagesEdits && strings.EqualFold(mediaType, "multipart/form-data") && !gjson.ValidBytes(body)
 	body, contentType, err = prepareGrokMediaForwardBody(endpoint, body, contentType)
 	if err != nil {
 		return nil, err
@@ -785,6 +787,10 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
+	var referenceImageCount *int
+	if usage.ImageCount > 0 {
+		referenceImageCount = new(grokMediaReferenceImageCount(body, requestInfo, convertedMultipartEdit))
+	}
 	resultModel := requestModel
 	resultBillingModel := requestModel
 	if endpoint == GrokMediaEndpointVideoStatus {
@@ -808,6 +814,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		Duration:             time.Since(startTime),
 		ImageEndpoint:        usage.ImageCount > 0,
 		ImageCount:           usage.ImageCount,
+		ReferenceImageCount:  referenceImageCount,
 		ImageSize:            usage.ImageSize,
 		ImageInputSize:       usage.ImageInputSize,
 		ImageOutputSizes:     usage.ImageOutputSizes,
@@ -1070,6 +1077,17 @@ func normalizeGrokMediaJSONImageRefs(body []byte) ([]byte, error) {
 		}
 	}
 	return out, nil
+}
+
+func grokMediaReferenceImageCount(body []byte, info GrokMediaRequestInfo, convertedMultipartEdit bool) int {
+	// The multipart adapter writes image as a compatibility alias for
+	// images[0]. Other positions in the array remain distinct inputs.
+	if convertedMultipartEdit {
+		if images := gjson.GetBytes(body, "images").Array(); len(images) > 0 {
+			return len(images)
+		}
+	}
+	return len(info.InputImageURLs) + len(info.Uploads)
 }
 
 func rewriteGrokMediaJSONImageField(body []byte, path string) ([]byte, error) {

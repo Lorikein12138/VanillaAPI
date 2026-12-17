@@ -279,6 +279,36 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
+	referencePricing := m.Pricing
+	if s.resolver != nil && s.resolver.channelService != nil {
+		channel := s.resolver.channelService
+		mapping := channel.ResolveChannelMapping(ctx, g.ID, m.Name)
+		model := m.Name
+		if mapping.BillingModelSource != BillingModelSourceRequested && mapping.MappedModel != "" {
+			model = mapping.MappedModel
+		}
+		referencePricing = s.resolver.lookupChannelPricingNormalized(ctx, g.ID, model)
+	}
+	defer func() {
+		var freeImages *int
+		var excessPrice *float64
+		if referencePricing != nil {
+			freeImages = referencePricing.FreeReferenceImages
+			excessPrice = referencePricing.ExcessImagePrice
+		}
+		display := ChannelModelPricing{}
+		if m.Pricing != nil {
+			display = *m.Pricing
+		} else if referencePricing != nil {
+			display.BillingMode = referencePricing.BillingMode
+		}
+		if display.FreeReferenceImages == freeImages && display.ExcessImagePrice == excessPrice {
+			return
+		}
+		display.FreeReferenceImages = freeImages
+		display.ExcessImagePrice = excessPrice
+		m.Pricing = &display
+	}()
 	if groupPricing := matchGroupModelPricing(g, m.Name); groupPricing != nil {
 		m.Pricing = groupPricing
 		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。

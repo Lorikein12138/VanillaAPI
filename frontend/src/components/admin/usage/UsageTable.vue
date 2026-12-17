@@ -230,15 +230,23 @@
                 class="inline-flex items-center rounded px-1 py-px text-[10px] font-semibold leading-tight bg-amber-100 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/30"
               >{{ t('admin.usage.longContext') }}</span>
               <!-- Cost Detail Tooltip -->
-              <div
-                class="group relative"
-                @mouseenter="showTooltip($event, row)"
-                @mouseleave="hideTooltip"
+              <button
+                type="button"
+                class="group relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                :aria-label="t('usage.costDetails')"
+                :aria-expanded="tooltipData === row"
+                :aria-controls="tooltipData === row ? costDetailsId : undefined"
+                :aria-describedby="tooltipData === row ? costDetailsId : undefined"
+                @mouseenter="!tooltipPinned && showTooltip($event, row)"
+                @mouseleave="!tooltipPinned && hideTooltip()"
+                @click.stop="toggleCostDetails($event, row)"
+                @blur="tooltipPinned && tooltipData === row && hideTooltip()"
+                @keydown.esc.stop="hideTooltip"
               >
-                <div class="flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-100 transition-colors group-hover:bg-blue-100 dark:bg-gray-700 dark:group-hover:bg-blue-900/50">
+                <span class="flex h-4 w-4 items-center justify-center rounded-full bg-gray-100 transition-colors group-hover:bg-blue-100 dark:bg-gray-700 dark:group-hover:bg-blue-900/50" aria-hidden="true">
                   <Icon name="infoCircle" size="xs" class="text-gray-400 group-hover:text-primary-600 dark:text-gray-500 dark:group-hover:text-primary-400" />
-                </div>
-              </div>
+                </span>
+              </button>
             </div>
             <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A {{ getSiteCurrencySymbol() }}{{ accountBilled(row).toFixed(6) }}
@@ -428,8 +436,11 @@
   <!-- Cost Tooltip Portal -->
   <Teleport to="body">
     <div
-      v-if="tooltipVisible"
+      v-if="tooltipData"
+      :id="costDetailsId"
       ref="tooltipEl"
+      role="region"
+      :aria-label="t('usage.costDetails')"
       class="fixed z-[9999] pointer-events-none"
       :style="{
         left: tooltipPosition.x + 'px',
@@ -507,13 +518,23 @@
               </div>
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.imageTotalPrice') }}</span>
-                <span class="font-medium text-white">{{ getSiteCurrencySymbol() }}{{ tooltipData.total_cost?.toFixed(8) || '0.00000000' }}</span>
+                <span class="font-medium text-white">{{ getSiteCurrencySymbol() }}{{ imageOutputCost(tooltipData).toFixed(8) }}</span>
               </div>
             </template>
             <div v-else class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ t('usage.unitPrice') }}</span>
               <span class="font-medium text-sky-300">{{ getSiteCurrencySymbol() }}{{ tooltipData?.total_cost?.toFixed(8) || '0.00000000' }}</span>
             </div>
+            <template v-if="tooltipData?.reference_image_count != null">
+              <div class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.referenceImageCount') }}</span>
+                <span class="font-medium text-white">{{ tooltipData.reference_image_count }}{{ t('usage.imageUnit') }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.referenceImageCost') }}</span>
+                <span class="font-medium text-white">{{ getSiteCurrencySymbol() }}{{ (tooltipData.reference_image_cost ?? 0).toFixed(8) }}</span>
+              </div>
+            </template>
             <div v-if="tooltipData && tooltipData.cache_creation_cost > 0" class="flex items-center justify-between gap-4">
               <span class="text-gray-400">{{ t('admin.usage.cacheCreationCost') }}</span>
               <span class="font-medium text-white">{{ getSiteCurrencySymbol() }}{{ tooltipData.cache_creation_cost.toFixed(8) }}</span>
@@ -570,7 +591,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, type Ref } from 'vue'
+import { computed, nextTick, ref, shallowRef, useId, type Ref } from 'vue'
 import { getSiteCurrencySymbol } from '@/utils/siteCurrency'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -595,6 +616,7 @@ import {
   getBillingModeBadgeClass,
   isImageUsage,
   getDisplayBillingMode,
+  imageOutputCost,
   imageUnitPrice,
 } from '@/utils/billingMode'
 import {
@@ -739,10 +761,11 @@ interface UsageTooltipPosition {
 
 const initialTooltipPosition: UsageTooltipPosition = { x: 0, y: 0, arrow: null, arrowTop: 0 }
 
-const tooltipVisible = ref(false)
+const costDetailsId = `cost-details-${useId()}`
+const tooltipPinned = ref(false)
 const tooltipPosition = ref<UsageTooltipPosition>(initialTooltipPosition)
 const tooltipEl = ref<HTMLElement | null>(null)
-const tooltipData = ref<AdminUsageLog | null>(null)
+const tooltipData = shallowRef<AdminUsageLog | null>(null)
 
 // Tooltip state - token
 const tokenTooltipVisible = ref(false)
@@ -814,13 +837,21 @@ const showTooltip = (event: MouseEvent, row: AdminUsageLog) => {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   tooltipData.value = row
-  tooltipVisible.value = true
   placeTooltip(rect, tooltipEl, tooltipPosition)
 }
 
 const hideTooltip = () => {
-  tooltipVisible.value = false
+  tooltipPinned.value = false
   tooltipData.value = null
+}
+
+const toggleCostDetails = (event: MouseEvent, row: AdminUsageLog) => {
+  if (tooltipPinned.value && tooltipData.value === row) {
+    hideTooltip()
+    return
+  }
+  tooltipPinned.value = true
+  showTooltip(event, row)
 }
 
 // Token tooltip functions

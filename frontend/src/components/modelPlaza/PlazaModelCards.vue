@@ -543,6 +543,28 @@ const detailSections = computed<PriceSection[]>(() => {
     })
   }
 
+  const pricing = model.pricing
+  if (pricing && (pricing.free_reference_images != null || pricing.excess_image_price != null)) {
+    sections.push({
+      id: 'reference-images',
+      title: t('modelPlaza.detail.referenceImagePricing'),
+      groups: [{
+        prices: [
+          {
+            key: 'free_reference_images',
+            label: t('modelPlaza.detail.freeReferenceImages'),
+            value: String(pricing.free_reference_images ?? 0)
+          },
+          {
+            key: 'excess_image_price',
+            label: t('modelPlaza.detail.excessImagePrice'),
+            value: formatScaled(pricing.excess_image_price ?? 0, 1, MIN_DECIMALS) + ' ' + t('modelPlaza.table.perUnitImage')
+          }
+        ]
+      }]
+    })
+  }
+
   // Time pricing in the plaza adjusts token rates; media uses its own billing rate.
   if (token && model.pricing) {
     for (const period of timePeriods(model)) {

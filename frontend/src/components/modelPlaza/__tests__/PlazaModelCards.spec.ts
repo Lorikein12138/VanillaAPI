@@ -85,6 +85,35 @@ function section(id: string) {
 }
 
 describe('PlazaModelCards', () => {
+  it('shows reference pricing at its fixed site-currency price alongside output and resolution prices', async () => {
+    const model = tokenModel({ name: 'seedream-5.0-pro', official_pricing: null })
+    const pricing = {
+      ...model.pricing!,
+      billing_mode: 'image' as const,
+      free_reference_images: 1,
+      excess_image_price: 0.05,
+      per_request_price: 0.1,
+      intervals: [{
+        min_tokens: 0, max_tokens: null, tier_label: '2K', per_request_price: 0.1,
+        input_price: null, output_price: null, cache_write_price: null, cache_read_price: null
+      }]
+    }
+    model.pricing = pricing
+    const dialog = await openDetails(mountCards([model], 3, null, {
+      imageRateIndependent: true, imageRateMultiplier: 2
+    }))
+
+    expect(dialog.get(price('free_reference_images')).text()).toBe('1')
+    expect(dialog.get(price('excess_image_price')).text()).toContain('$0.05')
+    expect(dialog.get(section('paid')).text()).toContain('$0.20')
+    expect(dialog.text()).toContain('2K')
+  })
+
+  it('hides reference image pricing when both fields are absent', async () => {
+    const dialog = await openDetails(mountCards([tokenModel()], 1))
+    expect(dialog.find(section('reference-images')).exists()).toBe(false)
+  })
+
   it('shows four lowest-tier paid prices and opens only the selected model details', async () => {
     const first = tokenModel({ name: 'first-model' })
     const second = tokenModel({ name: 'second-model' })
