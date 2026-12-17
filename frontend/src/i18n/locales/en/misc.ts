@@ -55,8 +55,8 @@ export default {
     rollbackSourceHint: 'Online rollback is not available for source builds',
     deployScript: 'Script',
     deployDocker: 'Docker',
-    dockerEditCompose: 'Set the image in your Compose .env file',
-    dockerRecreate: 'Recreate the container'
+    dockerEditCompose: 'Run in the original deployment directory. Update VANILLAAPI_IMAGE in .env to persist the version',
+    dockerRecreate: 'Replace YOUR_COMPOSE_FILE with the original file name (e.g. docker-compose.local.yml) to keep the same data mounts'
   },
 
   // Recharge / Subscription Page

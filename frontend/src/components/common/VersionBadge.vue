@@ -716,10 +716,11 @@ const dockerRollbackCommand = computed(() => {
   if (!selectedRollbackVersion.value) return ''
   return [
     `# ${t('version.dockerEditCompose')}`,
-    `VANILLAAPI_IMAGE=${DOCKER_IMAGE}:${selectedRollbackVersion.value}`,
+    `export VANILLAAPI_IMAGE=${DOCKER_IMAGE}:${selectedRollbackVersion.value}`,
     '',
     `# ${t('version.dockerRecreate')}`,
-    'docker compose pull vanillaapi && docker compose up -d --no-deps vanillaapi'
+    'COMPOSE_PATH="./YOUR_COMPOSE_FILE"',
+    'docker compose -f "$COMPOSE_PATH" pull vanillaapi && docker compose -f "$COMPOSE_PATH" up -d --no-deps vanillaapi'
   ].join('\n')
 })
 

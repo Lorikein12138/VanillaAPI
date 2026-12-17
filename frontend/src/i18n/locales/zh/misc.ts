@@ -54,8 +54,8 @@ export default {
     rollbackSourceHint: '源码构建不支持在线回退',
     deployScript: '脚本部署',
     deployDocker: 'Docker',
-    dockerEditCompose: '在 Compose 部署目录的 .env 中设置镜像版本',
-    dockerRecreate: '重新创建容器'
+    dockerEditCompose: '在原部署目录执行。要保留版本，请同步更新 .env 中的 VANILLAAPI_IMAGE',
+    dockerRecreate: '将 YOUR_COMPOSE_FILE 替换为原部署文件名（如 docker-compose.local.yml），确保沿用原数据卷'
   },
 
   // Recharge / Subscription Page
