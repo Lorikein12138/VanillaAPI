@@ -17,7 +17,11 @@ jobs:
       github.repository == 'Lorikein12138/VanillaAPI' &&
       github.event.deleted == false
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
+    outputs:
+      current: ${{ steps.before-push.outputs.current }}
+      commit: ${{ steps.image.outputs.commit }}
+      version: ${{ steps.image.outputs.version }}
     permissions:
       contents: read
       packages: write
@@ -91,14 +95,28 @@ jobs:
             fi
             exit "$status"
           fi
-      - name: Build and verify release image
+      - name: Enable the containerd image store
+        if: ${{ steps.before-build.outputs.current == 'true' }}
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {"features":{"containerd-snapshotter":true}}
+      - name: Enable ARM64 emulation
+        if: ${{ steps.before-build.outputs.current == 'true' }}
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - name: Set up Buildx
+        if: ${{ steps.before-build.outputs.current == 'true' }}
+        uses: docker/setup-buildx-action@v4
+      - name: Build and verify both image platforms
         if: ${{ steps.before-build.outputs.current == 'true' }}
         env:
           IMAGE_REF: ${{ steps.image.outputs.ref }}
           IMAGE_VERSION: ${{ steps.image.outputs.version }}
           IMAGE_COMMIT: ${{ steps.image.outputs.commit }}
         run: |
-          docker build --file Dockerfile --platform linux/amd64 --tag "$IMAGE_REF" \
+          docker buildx build --load --provenance=false --file Dockerfile --platform linux/amd64,linux/arm64 --tag "$IMAGE_REF" \
             --build-arg VERSION="$IMAGE_VERSION" \
             --build-arg COMMIT="$IMAGE_COMMIT" \
             --build-arg GOPROXY=https://proxy.golang.org,direct \
@@ -106,8 +124,10 @@ jobs:
             --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$IMAGE_COMMIT" \
             --label org.opencontainers.image.version="$IMAGE_VERSION" .
-          reported=$(docker run --rm --network none "$IMAGE_REF" --version 2>&1)
-          grep -Fq "Sub2API $IMAGE_VERSION (commit: $IMAGE_COMMIT, built: " <<< "$reported"
+          for platform in linux/amd64 linux/arm64; do
+            reported=$(docker run --rm --pull never --platform "$platform" --network none "$IMAGE_REF" --version 2>&1)
+            grep -Fq "Sub2API $IMAGE_VERSION (commit: $IMAGE_COMMIT, built: " <<< "$reported"
+          done
       - name: Check remote ref before push
         id: before-push
         if: ${{ steps.before-build.outputs.current == 'true' }}
@@ -156,4 +176,98 @@ jobs:
             echo "::error::Registry digest mismatch for $IMAGE_REF and $hub_ref"
             exit 1
           fi
+          for ref in "$IMAGE_REF" "$hub_ref"; do
+            docker buildx imagetools inspect "$ref" --raw | jq -e '
+              [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          done
           printf '%s\n' "$IMAGE_REF" "$hub_ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  publish-binaries:
+    name: Publish GitHub Release
+    needs: publish-ghcr
+    if: ${{ startsWith(github.ref, 'refs/tags/') && needs.publish-ghcr.outputs.current == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      IMAGE_COMMIT: ${{ needs.publish-ghcr.outputs.commit }}
+      VERSION: ${{ needs.publish-ghcr.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.publish-ghcr.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '10.34.6'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Build embedded frontend
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+      - name: Cross-compile and verify release archives
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$IMAGE_COMMIT"
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          date=$(git show -s --format=%cI HEAD)
+          mkdir release
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${target%/*}
+            arch=${target#*/}
+            name="vanillaapi_${VERSION}_${os}_${arch}"
+            binary=vanillaapi
+            if [[ "$os" == windows ]]; then binary=vanillaapi.exe; fi
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -C backend -tags embed -trimpath \
+              -ldflags="-s -w -X main.Version=$VERSION -X main.Commit=$IMAGE_COMMIT -X main.Date=$date -X main.BuildType=release" \
+              -o "../$binary" ./cmd/server
+            if [[ "$target" == linux/amd64 ]]; then
+              reported=$(./vanillaapi --version 2>&1)
+              grep -Fq "Sub2API $VERSION (commit: $IMAGE_COMMIT, built: " <<< "$reported"
+            fi
+            if [[ "$os" == windows ]]; then
+              zip -qr "release/$name.zip" "$binary" LICENSE README.md deploy
+              unzip -tq "release/$name.zip"
+            else
+              tar -czf "release/$name.tar.gz" "$binary" LICENSE README.md deploy
+              tar -tzf "release/$name.tar.gz" "$binary" deploy/vanillaapi.service
+            fi
+          done
+          cd release
+          sha256sum ./*.tar.gz ./*.zip | sed 's|  \./|  |' > checksums.txt
+          test "$(wc -l < checksums.txt)" -eq 5
+          sha256sum -c checksums.txt
+      - name: Check remote tag before release
+        id: before-release
+        run: *check_remote_ref
+      - name: Upload archives and publish release
+        if: ${{ steps.before-release.outputs.current == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          # A retry may resume a partial draft. Never replace public assets.
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then
+              echo "::notice::Release $tag is already published."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes
+          fi
+          gh release upload "$tag" release/* --clobber
+          gh release edit "$tag" --draft=false

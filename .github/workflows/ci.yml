@@ -147,6 +147,23 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Validate deployment scripts and Compose templates
+        env:
+          POSTGRES_PASSWORD: ci-placeholder
+          DATABASE_PASSWORD: ci-placeholder
+          DATABASE_HOST: postgres
+          REDIS_HOST: redis
+          JWT_SECRET: ci-jwt-placeholder
+          TOTP_ENCRYPTION_KEY: ci-totp-placeholder
+        run: |
+          for script in deploy/*.sh; do
+            bash -n "$script"
+          done
+          for template in deploy/docker-compose*.yml; do
+            docker compose --env-file deploy/.env.example -f "$template" config --format json |
+              jq -e '.services.vanillaapi.environment |
+                .JWT_SECRET == env.JWT_SECRET and .TOTP_ENCRYPTION_KEY == env.TOTP_ENCRYPTION_KEY'
+          done
       - name: Build runtime image and verify entrypoint version
         run: |
           docker build --file Dockerfile --tag vanillaapi-ci \

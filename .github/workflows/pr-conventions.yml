@@ -41,18 +41,20 @@ jobs:
           TITLE_RE = re.compile(rf"(?:{TYPES})\([A-Za-z0-9./_-]+\): (\S[^\r\n]*)")
           HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002ffff\U00030000-\U000323af]")
           SHA_RE = re.compile(r"[0-9a-f]{40}")
-          WORKFLOWS = {
+          GITHUB_FILES = {
+              ".github/assets/VanillaClub-rounded-square-1024.png",
               ".github/workflows/ci.yml",
               ".github/workflows/pr-conventions.yml",
               ".github/workflows/publish-ghcr.yml",
           }
           LOCAL_ROOTS = {
-              "openspec", "tools", "deploy", "assets", "docs", "docs-local", "skills",
+              "openspec", "tools", "assets", "docs", "docs-local", "skills",
               "plugins", ".workflow", "scratchpad", "dockerfile.goreleaser", ".goreleaser.yaml",
               ".goreleaser.simple.yaml",
           }
           LOCAL_COMPONENTS = {"agents.md", "claude.md", ".claude", ".codex"}
-          LOCAL_FILES = {"frontend/audit.json", "backend/config.yaml", "backend/.installed"}
+          LOCAL_FILES = {"frontend/audit.json", "backend/config.yaml", "backend/.installed",
+                         "deploy/config.yaml", "deploy/build-and-deploy.sh", "deploy/setup-dockerhub.cmd"}
           errors = []
 
           def git(*args):
@@ -69,12 +71,13 @@ jobs:
               normalized = path.lower()
               components = normalized.split("/")
               if components[0] == ".github":
-                  return path not in WORKFLOWS
+                  return path not in GITHUB_FILES
               if (
                   components[0] in LOCAL_ROOTS
                   or LOCAL_COMPONENTS.intersection(components)
                   or normalized in LOCAL_FILES
                   or components[:2] == ["backend", "data"]
+                  or (components[0] == "deploy" and len(components) > 1 and components[1] in {"data", "postgres_data", "redis_data"})
               ):
                   return True
               filename = components[-1]

@@ -3,13 +3,65 @@
 package service
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestUpdateServiceVanillaRevisions(t *testing.T) {
+	require.Equal(t, "Lorikein12138/VanillaAPI", githubRepo)
+}
+
+func TestUpdateServiceRevisionOrder(t *testing.T) {
+	require.Less(t, compareVersions("v0.2.29-r9", "0.2.29-r10"), 0)
+	require.Less(t, compareVersions("0.2.29-r10", "0.2.30"), 0)
+	svc := newRollbackTestService("0.2.29-r11", []*GitHubRelease{
+		{TagName: "v0.2.29-r9"}, {TagName: "v0.2.29-r10"},
+	})
+	versions, err := svc.ListRollbackVersions(context.Background())
+	require.NoError(t, err)
+	require.Len(t, versions, 2)
+	require.Equal(t, "0.2.29-r10", versions[0].Version)
+}
+
+func TestUpdateServiceVanillaArchive(t *testing.T) {
+	for _, ext := range []string{".tar", ".zip"} {
+		t.Run(ext, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "archive"+ext)
+			file, err := os.Create(path)
+			require.NoError(t, err)
+			payload := []byte("vanillaapi executable")
+			if ext == ".tar" {
+				writer := tar.NewWriter(file)
+				require.NoError(t, writer.WriteHeader(&tar.Header{Name: "vanillaapi", Size: int64(len(payload))}))
+				_, err = writer.Write(payload)
+				require.NoError(t, err)
+				require.NoError(t, writer.Close())
+			} else {
+				writer := zip.NewWriter(file)
+				entry, err := writer.Create("vanillaapi.exe")
+				require.NoError(t, err)
+				_, err = entry.Write(payload)
+				require.NoError(t, err)
+				require.NoError(t, writer.Close())
+			}
+			require.NoError(t, file.Close())
+			dest := filepath.Join(dir, "installed")
+			require.NoError(t, new(UpdateService).extractBinary(path, dest))
+			actual, err := os.ReadFile(dest)
+			require.NoError(t, err)
+			require.Equal(t, payload, actual)
+		})
+	}
+}
 
 type updateServiceCacheStub struct {
 	data string
