@@ -401,6 +401,7 @@ export default {
       refundCreditAmount: 'Refund credit',
     },
     result: {
+      title: 'Payment result',
       success: 'Payment Successful',
       subscriptionSuccess: 'Subscription Successful',
       processing: 'Payment Processing',

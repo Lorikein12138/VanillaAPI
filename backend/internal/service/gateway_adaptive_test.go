@@ -469,7 +469,7 @@ func TestGatewayAdaptiveOpenAILegacyWithoutBatchWaitsOnNormalFirst(t *testing.T)
 	for range adaptiveMinimum {
 		telemetry.observe(adaptiveKey(route, &accounts[0], model), time.Now(), time.Second, true)
 	}
-	selection, err := svc.selectAccountWithLoadAwareness(ctx, nil, PlatformOpenAI, "", model, nil, false, OpenAIEndpointCapability(""), false)
+	selection, err := svc.selectAccountWithLoadAwareness(ctx, nil, PlatformOpenAI, "", model, nil, false, OpenAIEndpointCapability(""), false, OpenAIUpstreamTransportAny)
 	require.NoError(t, err)
 	require.NotNil(t, selection.WaitPlan)
 	require.Equal(t, []int64{accounts[1].ID, accounts[0].ID}, cache.attempted)

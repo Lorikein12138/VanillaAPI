@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openaivideo"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -168,7 +169,7 @@ func astraAudioInputOverride(account *Account, modelID string) (enabled, overrid
 // WS ingress has already rewritten the model field before this point.
 func (s *OpenAIGatewayService) resolveAstraFiles(ctx context.Context, c *gin.Context, a *Account, model string, body []byte) ([]byte, error) {
 	disabled := astraAudioMode(a) == "disabled"
-	if !disabled && !bytes.Contains(body, []byte(astraFilePrefix)) && !bytes.Contains(body, []byte(`\u`)) {
+	if !disabled && !bytes.Contains(body, []byte("file-")) && !bytes.Contains(body, []byte(`\u`)) {
 		return body, nil
 	}
 	type ref struct {
@@ -176,6 +177,13 @@ func (s *OpenAIGatewayService) resolveAstraFiles(ctx context.Context, c *gin.Con
 		file *stagedMedia
 	}
 	var refs []ref
+	// Borrow bridge bytes only for this conversion. No second retained copy.
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
 	var invalid bool
 	var size, audioBytes int
 	var audioBlocked bool
@@ -191,7 +199,8 @@ func (s *OpenAIGatewayService) resolveAstraFiles(ctx context.Context, c *gin.Con
 			return
 		}
 		id := part.Get("file_id").String()
-		if !strings.HasPrefix(id, astraFilePrefix) {
+		bridgeFile := openaivideo.IsStoreFileID(id) && part.Get("type").String() == "input_video_reference"
+		if !bridgeFile && !strings.HasPrefix(id, astraFilePrefix) {
 			return
 		}
 		invalid = true
@@ -200,12 +209,30 @@ func (s *OpenAIGatewayService) resolveAstraFiles(ctx context.Context, c *gin.Con
 		}
 		v, _ := c.Get("api_key")
 		key, _ := v.(*APIKey)
-		store := &s.astraFiles
-		store.Lock()
-		f := store.files[id]
-		store.Unlock()
-		if f == nil || f.owner != ownerForMedia(key) || time.Now().Unix() >= f.ExpiresAt {
-			return
+		var f *stagedMedia
+		if bridgeFile {
+			if key == nil || key.Group == nil || key.Group.Platform != PlatformOpenAI || key.GroupID == nil || key.Group.ID != *key.GroupID {
+				return
+			}
+			secret := strings.TrimSpace(key.Key)
+			if secret == "" {
+				secret = fmt.Sprintf("id:%d", key.ID)
+			}
+			owner, ok := openaivideo.DeriveOwnerHash(key.UserID, key.ID, secret)
+			data, release, found := s.VideoStore().AcquireForAstra(owner, ok, id, *key.GroupID)
+			if !found {
+				return
+			}
+			releases = append(releases, release)
+			f = &stagedMedia{AstraFile: AstraFile{ID: id, Filename: "media.mp4", Bytes: len(data)}, mime: "video/mp4", data: data, upload: make(chan struct{}, 1), remote: make(map[[32]byte]string)}
+		} else {
+			store := &s.astraFiles
+			store.Lock()
+			f = store.files[id]
+			store.Unlock()
+			if f == nil || f.owner != ownerForMedia(key) || time.Now().Unix() >= f.ExpiresAt {
+				return
+			}
 		}
 		size += f.Bytes
 		if size > AstraFileLimit {
