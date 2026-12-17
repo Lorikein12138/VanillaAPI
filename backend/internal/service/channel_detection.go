@@ -78,6 +78,7 @@ type ChannelDetectionSample struct {
 	SVG                 string                        `json:"svg,omitempty"`
 	Review              *ChannelDetectionReview       `json:"review,omitempty"`
 	VisionFailure       channelDetectionVisionFailure `json:"vision_failure,omitempty"`
+	VisionEvidence      *detectionVisionEvidence      `json:"vision_evidence,omitempty"`
 	completedMissingSVG bool
 	VisionJob           *detectionVisionJob `json:"vision_job,omitempty"`
 }

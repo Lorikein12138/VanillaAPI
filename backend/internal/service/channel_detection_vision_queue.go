@@ -27,6 +27,7 @@ type detectionVisionJob struct {
 func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfigRecord, id string) bool {
 	review := &ChannelDetectionReview{CheckedAt: sample.CheckedAt}
 	sample.Review = review
+	sample.VisionEvidence = nil
 	if !config.VisionReviewer.configured() {
 		review.Status, sample.VisionFailure = detectionReviewFailed, detectionVisionNotConfigured
 		return false
@@ -38,6 +39,7 @@ func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfi
 
 func (sample *ChannelDetectionSample) finishReview(result detectionReviewResult, failure channelDetectionVisionFailure) {
 	job := sample.VisionJob
+	sample.VisionEvidence = nil
 	if (failure == detectionVisionTransient || failure == detectionVisionTimeout) && job.Attempts < detectionVisionAttempts {
 		job.ReadyAt = time.Now().UTC().Add(time.Second << job.Attempts)
 		sample.Review.Status = detectionReviewPending
@@ -52,6 +54,9 @@ func (sample *ChannelDetectionSample) finishReview(result detectionReviewResult,
 		return
 	}
 	sample.Review.Status, sample.Review.Final, sample.Review.Source = detectionReviewComplete, result.final, result.source
+	if result.score != nil {
+		sample.VisionEvidence = &detectionVisionEvidence{SampleID: job.ID, detectionVisionScore: *result.score}
+	}
 }
 
 func (latest *channelDetectionSnapshot) interruptVisionJobs() {
