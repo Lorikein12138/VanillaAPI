@@ -41,3 +41,6 @@ openspec/changes/archive/*/source-freeze/* binary
 
 # 审查/代码窗口证据目录是工具原始输出，需逐字保留，不做空白检查
 openspec/changes/**/reports/evidence-*/** -whitespace
+
+/deploy/*.service text eol=lf
+/deploy/.env.example text eol=lf

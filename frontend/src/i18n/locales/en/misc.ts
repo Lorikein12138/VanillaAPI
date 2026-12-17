@@ -55,7 +55,7 @@ export default {
     rollbackSourceHint: 'Online rollback is not available for source builds',
     deployScript: 'Script',
     deployDocker: 'Docker',
-    dockerEditCompose: 'Edit the image tag in docker-compose.yml',
+    dockerEditCompose: 'Set the image in your Compose .env file',
     dockerRecreate: 'Recreate the container'
   },
 
