@@ -83,15 +83,19 @@ func (latest channelDetectionSnapshot) groupReview(id int64, preview *ChannelDet
 	run := latest.RunningByGroup[id]
 	if run.Owner != "" {
 		held := active.Groups[id] == run.Owner || active.LegacyOwner == run.Owner
+		started := latest.AttemptedAt[id]
+		if run.PublicStartedAt != nil {
+			started = *run.PublicStartedAt
+		}
 		switch {
 		case run.ReviewStartedAt != nil && held:
 			return &ChannelDetectionReview{CheckedAt: *run.ReviewStartedAt, Status: detectionReviewPending}, ""
 		case run.ReviewStartedAt != nil:
 			return &ChannelDetectionReview{CheckedAt: *run.ReviewStartedAt, Status: detectionReviewFailed}, detectionVisionInterrupted
 		case held:
-			return &ChannelDetectionReview{CheckedAt: latest.AttemptedAt[id], Status: detectionReviewRunning}, ""
-		case !latest.AttemptedAt[id].IsZero():
-			return &ChannelDetectionReview{CheckedAt: latest.AttemptedAt[id], Status: detectionReviewDetectionFailed}, ""
+			return &ChannelDetectionReview{CheckedAt: started, Status: detectionReviewRunning}, ""
+		case !started.IsZero():
+			return &ChannelDetectionReview{CheckedAt: started, Status: detectionReviewDetectionFailed}, ""
 		}
 	}
 	if latest.NoSend[id] && !latest.AttemptedAt[id].IsZero() &&

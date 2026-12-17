@@ -31,6 +31,9 @@ const (
 	channelDetectionLeaseTimeout          = channelDetectionRoundTimeout + time.Minute
 	ChannelDetectionDefaultSuspendMinutes = 1440
 	ChannelDetectionMaxSuspendMinutes     = 10080
+	channelDetectionDefaultPublicCooldown = 60
+	channelDetectionMaxPublicCooldown     = 10080
+	channelDetectionPublicManualSource    = "public_manual"
 	channelDetectionIdentityVersion       = 1
 	channelDetectionDailySends            = 672
 	channelDetectionRoundSends            = 2
@@ -58,6 +61,10 @@ type ChannelDetectionConfig struct {
 	VisionReviewer        *ChannelDetectionVisionConfig `json:"vision_reviewer"`
 	VisionConcurrency     *int                          `json:"vision_concurrency"`
 	VisionAPIKey          string                        `json:"-"`
+
+	PublicManualEnabled         *bool `json:"public_manual_enabled"`
+	PublicManualCooldownEnabled *bool `json:"public_manual_cooldown_enabled"`
+	PublicManualCooldownMinutes *int  `json:"public_manual_cooldown_minutes"`
 }
 
 type ChannelDetectionGroup struct {
@@ -85,6 +92,7 @@ type ChannelDetectionSample struct {
 }
 
 type ChannelDetectionPublicGroup struct {
+	GroupID         int64                   `json:"group_id,omitempty"`
 	Platform        string                  `json:"platform,omitempty"`
 	DisplayCategory string                  `json:"display_category,omitempty"`
 	Name            string                  `json:"name"`
@@ -120,7 +128,9 @@ type channelDetectionSnapshot struct {
 	Images          map[int64]channelDetectionImage   `json:"images,omitempty"`
 	ScheduleSince   map[int64]time.Time               `json:"schedule_since,omitempty"`
 	LastSlot        map[int64]time.Time               `json:"last_slot,omitempty"`
-	stored          string
+
+	PublicManualCompletedAt map[int64]time.Time `json:"public_manual_completed_at,omitempty"`
+	stored                  string
 }
 
 type channelDetectionGroups interface {
@@ -211,12 +221,15 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 		}
 	}
 	config.applyDefaults(ChannelDetectionConfig{
-		SuspendMinutes:        new(ChannelDetectionDefaultSuspendMinutes),
-		SuspensionEnabled:     new(false),
-		AutoConfirmMissingSVG: new(false),
-		DailyAnchorTime:       new(""),
-		VisionReviewer:        new(ChannelDetectionVisionConfig),
-		VisionConcurrency:     new(1),
+		SuspendMinutes:              new(ChannelDetectionDefaultSuspendMinutes),
+		SuspensionEnabled:           new(false),
+		AutoConfirmMissingSVG:       new(false),
+		DailyAnchorTime:             new(""),
+		VisionReviewer:              new(ChannelDetectionVisionConfig),
+		VisionConcurrency:           new(1),
+		PublicManualEnabled:         new(false),
+		PublicManualCooldownEnabled: new(false),
+		PublicManualCooldownMinutes: new(channelDetectionDefaultPublicCooldown),
 	})
 	if !config.validPolicy() || (config.Enabled && (config.IntervalMinutes < channelDetectionMinInterval || config.IntervalMinutes > channelDetectionMaxInterval)) {
 		return config, errDetectionConfig
@@ -225,6 +238,15 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 }
 
 func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) {
+	if c.PublicManualEnabled == nil {
+		c.PublicManualEnabled = previous.PublicManualEnabled
+	}
+	if c.PublicManualCooldownEnabled == nil {
+		c.PublicManualCooldownEnabled = previous.PublicManualCooldownEnabled
+	}
+	if c.PublicManualCooldownMinutes == nil {
+		c.PublicManualCooldownMinutes = previous.PublicManualCooldownMinutes
+	}
 	if c.VisionConcurrency == nil {
 		c.VisionConcurrency = previous.VisionConcurrency
 	}
@@ -250,11 +272,29 @@ func (c ChannelDetectionConfig) AllowsAccountSuspension() bool {
 	return c.SuspensionEnabled != nil && *c.SuspensionEnabled
 }
 
+func (c ChannelDetectionConfig) publicManualOpen() bool {
+	return c.PublicManualEnabled != nil && *c.PublicManualEnabled
+}
+
+func (c ChannelDetectionConfig) active() bool {
+	return c.Enabled || c.publicManualOpen()
+}
+
+func (c ChannelDetectionConfig) allowsRun(source string) bool {
+	if source == channelDetectionPublicManualSource {
+		return c.publicManualOpen()
+	}
+	return c.Enabled
+}
+
 func (c ChannelDetectionConfig) validPolicy() bool {
 	if c.VisionConcurrency == nil || *c.VisionConcurrency < 1 || *c.VisionConcurrency > ChannelDetectionMaxVisionConcurrency {
 		return false
 	}
 	if *c.SuspendMinutes < 1 || *c.SuspendMinutes > ChannelDetectionMaxSuspendMinutes {
+		return false
+	}
+	if *c.PublicManualCooldownMinutes < 1 || *c.PublicManualCooldownMinutes > channelDetectionMaxPublicCooldown {
 		return false
 	}
 	value := *c.DailyAnchorTime
@@ -316,7 +356,9 @@ func (s *ChannelDetection) state(ctx context.Context, withSamples bool) (string,
 		}
 	}
 	if latest.Feature != feature {
-		latest.cancelRuns()
+		cancelAll := func(string) bool { return true }
+		latest.interruptVisionJobs(cancelAll)
+		latest.cancelRuns(cancelAll)
 		latest.Feature = feature
 	}
 	return feature, config, latest, nil
@@ -324,7 +366,7 @@ func (s *ChannelDetection) state(ctx context.Context, withSamples bool) (string,
 
 func (s *ChannelDetection) PublicEnabled(ctx context.Context) (bool, error) {
 	feature, config, _, err := s.state(ctx, false)
-	return err == nil && feature != "" && config.Enabled, err
+	return err == nil && feature != "" && config.active(), err
 }
 
 func (s *ChannelDetection) Config(ctx context.Context) (ChannelDetectionConfig, error) {
@@ -375,17 +417,20 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 	}
 	scheduleChanged := current.Enabled != input.Enabled || current.IntervalMinutes != input.IntervalMinutes ||
 		*current.DailyAnchorTime != *input.DailyAnchorTime
+	publicPolicyChanged := current.publicManualOpen() != input.publicManualOpen() ||
+		*current.PublicManualCooldownEnabled != *input.PublicManualCooldownEnabled ||
+		*current.PublicManualCooldownMinutes != *input.PublicManualCooldownMinutes
 	policyChanged := current.AllowsAccountSuspension() != input.AllowsAccountSuspension() ||
 		*current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG
 	groupsChanged := !slices.Equal(current.Groups, input.Groups)
-	viewer, keyCiphertext, err := s.vision.prepareConfig(ctx, *input.VisionReviewer, input.VisionAPIKey, current, input.Groups, input.Enabled || groupsChanged)
+	viewer, keyCiphertext, err := s.vision.prepareConfig(ctx, *input.VisionReviewer, input.VisionAPIKey, current, input.Groups, input.active() || groupsChanged)
 	if err != nil {
 		return err
 	}
 	input.VisionAPIKey = ""
 	input.VisionReviewer = &viewer
 	visionChanged := *current.VisionReviewer != viewer || current.VisionKeyCiphertext != keyCiphertext
-	if !scheduleChanged && !policyChanged && !visionChanged && !groupsChanged && *current.VisionConcurrency == *input.VisionConcurrency {
+	if !scheduleChanged && !publicPolicyChanged && !policyChanged && !visionChanged && !groupsChanged && *current.VisionConcurrency == *input.VisionConcurrency {
 		return nil
 	}
 	next := channelDetectionConfigRecord{
@@ -426,17 +471,22 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 			latest = snapshot
 		}
 		guard := latest.guard(current)
-		if visionChanged || groupsChanged || !next.Enabled {
-			latest.interruptVisionJobs()
+		shouldCancelRun := func(source string) bool {
+			if source == channelDetectionPublicManualSource {
+				return !next.publicManualOpen()
+			}
+			return scheduleChanged
 		}
-		if scheduleChanged {
-			latest.cancelRuns()
-		}
+		latest.interruptVisionJobs(func(source string) bool {
+			return visionChanged || groupsChanged || !next.allowsRun(source) || shouldCancelRun(source)
+		})
+		latest.cancelRuns(shouldCancelRun)
 		latest.Revision = next.Revision
 		maps.DeleteFunc(latest.RunningByGroup, func(id int64, _ channelDetectionRun) bool { return !keep[id] })
 		maps.DeleteFunc(latest.Samples, func(id int64, _ *ChannelDetectionSample) bool { return !keep[id] })
 		maps.DeleteFunc(latest.Proofs, func(id int64, _ ChannelDetectionProof) bool { return !keep[id] })
 		maps.DeleteFunc(latest.AttemptedAt, func(id int64, _ time.Time) bool { return !keep[id] })
+		maps.DeleteFunc(latest.PublicManualCompletedAt, func(id int64, _ time.Time) bool { return !seen[id] })
 		maps.DeleteFunc(latest.NoSend, func(id int64, _ bool) bool { return !keep[id] })
 		maps.DeleteFunc(latest.Images, func(id int64, _ channelDetectionImage) bool { return !keep[id] })
 		maps.DeleteFunc(latest.ScheduleSince, func(id int64, _ time.Time) bool { return !keep[id] || scheduleChanged })
@@ -464,20 +514,24 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 	return ErrDetectionChanged
 }
 
-func (s *channelDetectionSnapshot) cancelRuns() {
-	s.interruptVisionJobs()
+func (s *channelDetectionSnapshot) cancelRuns(shouldCancel func(string) bool) {
 	for id, run := range s.RunningByGroup {
+		if !shouldCancel(run.Source) {
+			continue
+		}
+		delete(s.RunningByGroup, id)
 		switch {
+		case run.Source == channelDetectionPublicManualSource:
+			continue
 		case run.PreviousAttemptedAt != nil:
 			s.AttemptedAt[id] = *run.PreviousAttemptedAt
-		case s.Samples[id] != nil:
+		case s.Samples[id] != nil && s.Proofs[id].Source != channelDetectionPublicManualSource:
 			// Older runtime markers did not retain the previous attempt time.
 			s.AttemptedAt[id] = s.Samples[id].CheckedAt
 		default:
 			delete(s.AttemptedAt, id)
 		}
 	}
-	clear(s.RunningByGroup)
 }
 
 func (s *ChannelDetection) GroupOptions(ctx context.Context) ([]ChannelDetectionGroup, error) {
@@ -555,6 +609,9 @@ func (s *ChannelDetection) PublicGroups(ctx context.Context) ([]ChannelDetection
 	}
 	results := make([]ChannelDetectionPublicGroup, 0, len(ranked))
 	for _, group := range ranked {
+		if config.publicManualOpen() {
+			group.result.GroupID = group.id
+		}
 		results = append(results, group.result)
 	}
 	return results, nil
@@ -568,7 +625,7 @@ type channelDetectionResultGroup struct {
 }
 
 func (s *ChannelDetection) resultGroups(ctx context.Context, feature string, config channelDetectionConfigRecord, latest channelDetectionSnapshot) ([]channelDetectionResultGroup, error) {
-	if feature == "" || !config.Enabled {
+	if feature == "" || !config.active() {
 		return nil, errDetectionDisabled
 	}
 	var active ChannelDetectionActiveLeases
@@ -643,7 +700,7 @@ func (s *ChannelDetection) probeGroup(ctx context.Context, selection ChannelDete
 
 func (s *ChannelDetection) current(ctx context.Context, feature, revision string) (bool, error) {
 	currentFeature, config, _, err := s.state(ctx, false)
-	return err == nil && feature != "" && feature == currentFeature && config.Enabled && revision == config.Revision, err
+	return err == nil && feature != "" && feature == currentFeature && config.active() && revision == config.Revision, err
 }
 
 func (s *ChannelDetection) Start(gateway http.Handler) {
@@ -693,6 +750,16 @@ func (s *ChannelDetection) Stop(ctx context.Context) error {
 	}
 }
 
+func (s *ChannelDetection) wakeScheduler() {
+	s.lifecycle.Lock()
+	wake := s.wake
+	s.lifecycle.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
+}
+
 func (s *ChannelDetection) tick(ctx context.Context) {
 	if s.coordinator == nil {
 		return
@@ -700,7 +767,7 @@ func (s *ChannelDetection) tick(ctx context.Context) {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	feature, config, latest, err := s.state(checkCtx, true)
-	if err != nil || feature == "" || !config.Enabled {
+	if err != nil || feature == "" || !config.active() {
 		return
 	}
 	active, err := s.coordinator.ActiveLeases(checkCtx)
@@ -718,12 +785,13 @@ func (s *ChannelDetection) tick(ctx context.Context) {
 		if active.Groups[selection.GroupID] != "" {
 			continue
 		}
-		if sample := latest.Samples[selection.GroupID]; sample != nil && sample.VisionJob != nil {
+		if sample := latest.Samples[selection.GroupID]; sample != nil && sample.VisionJob != nil &&
+			config.allowsRun(sample.VisionJob.Source) {
 			s.runs.Add(1)
 			go func() { defer s.runs.Done(); s.processVisionJob(ctx, selection, sample.VisionJob.ID) }()
 			continue
 		}
-		if !detectionGroupDue(config, latest, selection.GroupID, active.Now, active.FeatureSince) {
+		if !config.Enabled || !detectionGroupDue(config, latest, selection.GroupID, active.Now, active.FeatureSince) {
 			continue
 		}
 		_, _ = s.admit(checkCtx, selection, latest.guard(config), "automatic")
@@ -732,9 +800,14 @@ func (s *ChannelDetection) tick(ctx context.Context) {
 
 func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetectionSelection, expected ChannelDetectionSnapshotGuard, source string) (string, error) {
 	s.lifecycle.Lock()
-	worker, gateway, wake := s.worker, s.gateway, s.wake
+	worker, gateway := s.worker, s.gateway
 	if worker == nil || worker.Err() != nil || gateway == nil || s.coordinator == nil {
 		s.lifecycle.Unlock()
+		if source == channelDetectionPublicManualSource {
+			if err := s.publicGroupError(ctx, selection); err != nil {
+				return "", err
+			}
+		}
 		return "", ErrDetectionBusy
 	}
 	s.runs.Add(1)
@@ -758,11 +831,18 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 		return "", err
 	}
 	if !acquired {
+		if source == channelDetectionPublicManualSource {
+			return "", s.publicLeaseConflict(ctx, selection)
+		}
 		return "", ErrDetectionBusy
 	}
+	var scheduledDue bool
 	defer func() {
 		if !handedOff {
 			_ = s.release(ctx, id, owner)
+			if scheduledDue {
+				s.wakeScheduler()
+			}
 		}
 	}()
 
@@ -770,6 +850,9 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 	if err != nil {
 		if errors.Is(err, errDetectionModel) {
 			err = ErrDetectionChanged
+			if source == channelDetectionPublicManualSource {
+				err = errDetectionPublicManualDisabled
+			}
 		}
 		return "", err
 	}
@@ -780,13 +863,23 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 	}
 	var previousSlot, claimedSlot time.Time
 	var hadPreviousSlot bool
+	var cooldown bool
 	started, err := s.updateRunSnapshot(ctx, run, expected, false, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
-		if sample := latest.Samples[id]; sample != nil && sample.VisionJob != nil {
-			return false
-		}
 		now := active.Now.UTC()
 		if !slices.Contains(config.Groups, selection) ||
 			(source == "automatic" && !detectionGroupDue(config, *latest, id, now, active.FeatureSince)) {
+			return false
+		}
+		if source == channelDetectionPublicManualSource && config.publicCooldownActive(*latest, id, now) {
+			cooldown = true
+			return false
+		}
+		if source == channelDetectionPublicManualSource && config.Enabled &&
+			detectionGroupDue(config, *latest, id, now, active.FeatureSince) {
+			scheduledDue = true
+			return false
+		}
+		if sample := latest.Samples[id]; sample != nil && sample.VisionJob != nil {
 			return false
 		}
 		if source == "automatic" && *config.DailyAnchorTime != "" {
@@ -797,22 +890,32 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 			claimedSlot = channelDetectionSlot(*config.DailyAnchorTime, config.IntervalMinutes, now)
 			latest.LastSlot[id] = claimedSlot
 		}
-		if config.AllowsAccountSuspension() && *config.AutoConfirmMissingSVG {
-			run.SuspensionRevision = config.SuspensionRevision
-			run.GroupPlatform = group.Platform
-		}
-		run.PreviousAttemptedAt = nil
-		if previous, exists := latest.AttemptedAt[id]; exists {
-			run.PreviousAttemptedAt = &previous
+		if source == channelDetectionPublicManualSource {
+			run.PublicStartedAt = &now
+		} else {
+			if config.AllowsAccountSuspension() && *config.AutoConfirmMissingSVG {
+				run.SuspensionRevision = config.SuspensionRevision
+				run.GroupPlatform = group.Platform
+			}
+			run.PreviousAttemptedAt = nil
+			if previous, exists := latest.AttemptedAt[id]; exists {
+				run.PreviousAttemptedAt = &previous
+			}
+			latest.AttemptedAt[id] = now
 		}
 		latest.RunningByGroup[id] = run
-		latest.AttemptedAt[id] = now
 		return true
 	})
 	if err != nil {
 		return "", err
 	}
 	if !started {
+		if cooldown {
+			return "", errDetectionPublicCooldown
+		}
+		if scheduledDue {
+			return "", ErrDetectionBusy
+		}
 		return "", ErrDetectionChanged
 	}
 
@@ -830,6 +933,9 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 				return false
 			}
 			delete(latest.RunningByGroup, id)
+			if source == channelDetectionPublicManualSource {
+				return true
+			}
 			if marker.PreviousAttemptedAt == nil {
 				delete(latest.AttemptedAt, id)
 			} else {
@@ -857,10 +963,7 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 			if queued {
 				s.processVisionJob(worker, selection, run.SampleID)
 			}
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
+			s.wakeScheduler()
 		}
 	}()
 	s.lifecycle.Unlock()
@@ -879,7 +982,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 	defer cancel()
 	currentGuard := func(ctx context.Context) (ChannelDetectionSnapshotGuard, bool, error) {
 		feature, config, latest, err := s.state(ctx, true)
-		if err != nil || feature != expected.Feature || !config.Enabled ||
+		if err != nil || feature != expected.Feature || !config.allowsRun(run.Source) ||
 			!slices.Contains(config.Groups, selection) || !latest.matchesRun(run) {
 			return ChannelDetectionSnapshotGuard{}, false, err
 		}
@@ -930,6 +1033,15 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		proof.SuspensionRevision = run.SuspensionRevision
 	}
 	noSend := !entered && sample.Pelican != "generated"
+	var publicCompletedAt time.Time
+	if run.Source == channelDetectionPublicManualSource && budget.sentUpstream() {
+		active, err := s.coordinator.ActiveLeases(writeCtx)
+		if err != nil {
+			slog.Warn("channel_detection.public_completion_clock_failed", "group_id", id, "error", err)
+			return false
+		}
+		publicCompletedAt = active.Now.UTC()
+	}
 	published, err := s.updateRunSnapshot(writeCtx, run, expected, true, func(config channelDetectionConfigRecord, latest *channelDetectionSnapshot) bool {
 		if !latest.matchesRun(run) {
 			return false
@@ -951,6 +1063,13 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewDetectionFailed}
 		} else {
 			queued = latest.Samples[id].prepareReview(config, run.SampleID)
+			if queued && run.Source == channelDetectionPublicManualSource {
+				latest.Samples[id].VisionJob.Source = run.Source
+				latest.Samples[id].VisionJob.PublicSent = !publicCompletedAt.IsZero()
+			}
+		}
+		if !queued && !publicCompletedAt.IsZero() {
+			latest.recordPublicCompletion(id, publicCompletedAt)
 		}
 		if latest.Proofs == nil {
 			latest.Proofs = make(map[int64]ChannelDetectionProof)
@@ -976,7 +1095,11 @@ func (latest channelDetectionSnapshot) matchesRun(run channelDetectionRun) bool 
 func (s *ChannelDetection) updateRunSnapshot(ctx context.Context, run channelDetectionRun, expected ChannelDetectionSnapshotGuard, publish bool, update func(channelDetectionConfigRecord, *channelDetectionSnapshot) bool) (bool, error) {
 	for ctx.Err() == nil {
 		feature, config, latest, err := s.state(ctx, true)
-		if err != nil || feature != expected.Feature || !config.Enabled ||
+		if err == nil && run.Source == channelDetectionPublicManualSource &&
+			(feature == "" || !config.publicManualOpen()) {
+			return false, errDetectionPublicManualDisabled
+		}
+		if err != nil || feature != expected.Feature || !config.allowsRun(run.Source) ||
 			(config.stored != expected.Config && !latest.matchesRun(run)) {
 			return false, err
 		}

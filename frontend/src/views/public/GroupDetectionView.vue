@@ -37,8 +37,18 @@
           <p v-else class="grid aspect-[4/3] w-full self-start place-items-center rounded-lg border border-gray-200 bg-gray-50 p-2 text-center text-sm text-gray-600 dark:border-dark-600 dark:bg-dark-900/40 dark:text-dark-300">
             {{ t('channelDetection.noSample') }}
           </p>
-          <footer v-if="group.checkedAt" class="mt-auto text-right text-xs text-gray-600 dark:text-dark-300">
-            <time :datetime="group.checkedAt" class="tabular-nums">{{ formatTime(group.checkedAt) }}</time>
+          <footer v-if="group.checkedAt || (authStore.isAuthenticated && group.group_id !== undefined)" class="mt-auto flex flex-wrap items-end gap-2">
+            <button
+              v-if="authStore.isAuthenticated && group.group_id !== undefined"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
+              :disabled="startingGroups.has(group.group_id)"
+              @click="triggerPublic(group.group_id)"
+            >
+              {{ t(startingGroups.has(group.group_id) ? 'channelDetection.triggering' : 'channelDetection.trigger') }}
+            </button>
+            <time v-if="group.checkedAt" :datetime="group.checkedAt" class="ml-auto text-right text-xs tabular-nums text-gray-600 dark:text-dark-300">{{ formatTime(group.checkedAt) }}</time>
           </footer>
         </article>
       </div>
@@ -48,17 +58,19 @@
 
 <script setup lang="ts">
 import { groupProviderRank } from '@/utils/keyGroupProviders'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { channelDetectionAPI, type DetectionReview, type PublicDetectionGroup } from '@/api/channelDetection'
 import { bindSessionSignal, staleSessionSignal } from '@/api/sessionSignal'
-import { useAuthStore } from '@/stores'
+import { useAppStore, useAuthStore } from '@/stores'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
 
 const { t, locale } = useI18n()
 const detectionStore = useChannelDetectionStore()
 const authStore = useAuthStore()
+const appStore = useAppStore()
+const startingGroups = reactive(new Set<number>())
 const results = ref<PublicDetectionGroup[]>([])
 const groups = computed(() => results.value.map(group => ({
   ...group,
@@ -86,8 +98,9 @@ let request: AbortController | undefined
 let page: AbortController | undefined
 let refreshTimer: number | undefined
 
-async function load() {
-  if (request || !pageIsCurrent()) return
+async function load(replace = false) {
+  if (!pageIsCurrent() || (request && !replace)) return
+  request?.abort()
   window.clearTimeout(refreshTimer)
   const controller = new AbortController()
   request = controller
@@ -116,6 +129,28 @@ async function load() {
   }
 }
 
+async function triggerPublic(groupID: number) {
+  const owner = page
+  if (!owner || !pageIsCurrent() || !authStore.isAuthenticated || startingGroups.has(groupID)) return
+  startingGroups.add(groupID)
+  try {
+    await channelDetectionAPI.triggerPublic(groupID, owner.signal)
+    if (owner === page && pageIsCurrent()) void load(true)
+  } catch (error) {
+    if (owner !== page || !pageIsCurrent()) return
+    const { status, reason } = (error as { status?: number; reason?: string } | null) ?? {}
+    if (status === 404) {
+      void load(true)
+    } else if (status === 429 && reason === 'CHANNEL_DETECTION_PUBLIC_COOLDOWN') {
+      appStore.showError(t('channelDetection.publicCooldown'))
+    } else {
+      appStore.showError(t(reason === 'CHANNEL_DETECTION_BUSY' ? 'channelDetection.busyRetry' : 'channelDetection.triggerError'))
+    }
+  } finally {
+    if (owner === page) startingGroups.delete(groupID)
+  }
+}
+
 function imageSource(svg: string) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
@@ -131,6 +166,7 @@ function loadIfVisible() {
 function stopPage() {
   page?.abort()
   page = undefined
+  startingGroups.clear()
   request?.abort()
   request = undefined
   window.clearTimeout(refreshTimer)

@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { advanceStoredLogin } from '@/api/sessionSignal'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   adminResults: vi.fn(),
   results: vi.fn(),
   trigger: vi.fn(),
+  triggerPublic: vi.fn(),
   setPublicEnabled: vi.fn(),
 }))
 
@@ -236,4 +238,103 @@ it('discards a pending response when a different login starts in another tab', a
   expect(wrapper.find('article').exists()).toBe(false)
   expect(wrapper.get('[role="status"]').text()).toBe('channelDetection.sessionChanged')
   expect(mocks.results).toHaveBeenCalledOnce()
+})
+
+function signIn() {
+  const auth = useAuthStore()
+  auth.user = { id: 7, role: 'user' } as NonNullable<typeof auth.user>
+  auth.token = 'signed-in'
+  return auth
+}
+
+it('triggers only exposed cards, suppresses duplicate posts per card and replaces an outdated poll', async () => {
+  signIn()
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const groups = [{ name: 'No image', group_id: 7 }, { name: 'Has image', group_id: 8, sample }, { name: 'Hidden' }]
+  let finishPoll!: (result: unknown) => void
+  let finishPost!: (result: unknown) => void
+  mocks.results.mockResolvedValueOnce(groups)
+    .mockImplementationOnce(() => new Promise(resolve => { finishPoll = resolve }))
+    .mockResolvedValueOnce([{ ...groups[0], latest_review: { status: 'running', checked_at: checkedAt } }, ...groups.slice(1)])
+    .mockResolvedValue(groups)
+  mocks.triggerPublic.mockImplementationOnce(() => new Promise(resolve => { finishPost = resolve }))
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  const [first, second, hidden] = wrapper.findAll('article')
+  const button = first.get<HTMLButtonElement>('footer button')
+  expect(second.get('footer button').exists()).toBe(true)
+  expect(hidden.find('button').exists()).toBe(false)
+
+  await vi.advanceTimersByTimeAsync(60_000)
+  const oldSignal = mocks.results.mock.lastCall?.[0] as AbortSignal
+  await button.trigger('click')
+  await button.trigger('click')
+  expect(mocks.triggerPublic.mock.calls.map(([id]) => id)).toEqual([7])
+  expect(button.element.disabled).toBe(true)
+  expect(second.get<HTMLButtonElement>('button').element.disabled).toBe(false)
+
+  finishPost({ sample_id: 'sample-7' })
+  await flushPromises()
+  expect(button.element.disabled).toBe(false)
+  expect(oldSignal.aborted).toBe(true)
+  finishPoll([])
+  await flushPromises()
+  expect(first.get('.badge').text()).toContain('channelDetection.reviewResult.running')
+  await vi.advanceTimersByTimeAsync(4_000)
+  expect(mocks.results).toHaveBeenCalledTimes(4)
+})
+
+it('shows the cooldown toast only for the matching 429 reason and refreshes on a stale 404', async () => {
+  signIn()
+  const toast = vi.spyOn(useAppStore(), 'showError')
+  mocks.results.mockResolvedValueOnce([{ name: 'One', group_id: 7 }]).mockResolvedValue([{ name: 'One' }])
+  mocks.triggerPublic.mockRejectedValueOnce({ status: 429, reason: 'CHANNEL_DETECTION_PUBLIC_COOLDOWN' })
+    .mockRejectedValueOnce({ status: 429, reason: 'RATE_LIMIT_EXCEEDED' })
+    .mockRejectedValueOnce({ status: 409, reason: 'CHANNEL_DETECTION_BUSY' })
+    .mockRejectedValueOnce({ status: 404, reason: 'CHANNEL_DETECTION_PUBLIC_MANUAL_DISABLED' })
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  const button = wrapper.get<HTMLButtonElement>('article button')
+  for (const message of ['publicCooldown', 'triggerError', 'busyRetry']) {
+    await button.trigger('click')
+    await flushPromises()
+    expect(toast).toHaveBeenLastCalledWith('channelDetection.' + message)
+    expect(button.element.disabled).toBe(false)
+  }
+  await button.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('article button').exists()).toBe(false)
+  expect(mocks.results).toHaveBeenCalledTimes(2)
+})
+
+it('aborts an old public submission and discards its toast after logout', async () => {
+  const auth = signIn()
+  const toast = vi.spyOn(useAppStore(), 'showError')
+  mocks.results.mockResolvedValue([{ name: 'One', group_id: 7 }])
+  let rejectOld!: (error: unknown) => void
+  mocks.triggerPublic.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject }))
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  await wrapper.get('article button').trigger('click')
+  const signal = mocks.triggerPublic.mock.lastCall?.[1] as AbortSignal
+  auth.user = null
+  auth.token = null
+  await flushPromises()
+  rejectOld({ status: 429, reason: 'CHANNEL_DETECTION_PUBLIC_COOLDOWN' })
+  await flushPromises()
+  expect(signal.aborted).toBe(true)
+  expect(toast).not.toHaveBeenCalled()
+  expect(wrapper.find('article button').exists()).toBe(false)
+  expect(mocks.triggerPublic).toHaveBeenCalledOnce()
+})
+
+it('shows results without trigger controls for signed-out visitors even when a group ID is present', async () => {
+  mocks.results.mockResolvedValue([{ name: 'Public result', group_id: 7, sample }])
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  expect(wrapper.get('article').text()).toContain('Public result')
+  expect(wrapper.get('article img').exists()).toBe(true)
+  expect(wrapper.find('article button').exists()).toBe(false)
+  expect(mocks.triggerPublic).not.toHaveBeenCalled()
 })

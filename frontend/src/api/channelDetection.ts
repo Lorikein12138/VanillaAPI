@@ -26,6 +26,9 @@ export interface DetectionGroupOption {
 
 export interface DetectionConfig {
   enabled: boolean
+  public_manual_enabled: boolean
+  public_manual_cooldown_enabled: boolean
+  public_manual_cooldown_minutes: number
   interval_minutes: number
   vision_concurrency: number
   suspension_enabled: boolean
@@ -90,6 +93,7 @@ type DetectionVisionFailure =
   | 'interrupted'
 
 export interface PublicDetectionGroup {
+  group_id?: number
   platform?: string
   display_category?: string
   name: string
@@ -135,6 +139,10 @@ export const channelDetectionAPI = {
   async results(signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>
       (await apiClient.get<PublicDetectionGroup[]>(publicPath, { signal: bound })).data)
+  },
+  async triggerPublic(groupID: number, signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.post<{ sample_id: string }>(`${publicPath}/groups/${groupID}/trigger`, undefined, { signal: bound })).data)
   },
   async adminResults(signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>

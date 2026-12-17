@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func RegisterChannelDetectionRoutes(v1, admin *gin.RouterGroup, detection *service.ChannelDetection, limiter *middleware.PanelRateLimiter) {
+func RegisterChannelDetectionRoutes(v1, admin *gin.RouterGroup, detection *service.ChannelDetection, jwtAuth middleware.JWTAuthMiddleware, limiter *middleware.PanelRateLimiter) {
 	public := v1.Group("/channel-detection", detectionNoStore, limiter.PublicIP())
 	public.GET("/status", func(c *gin.Context) {
 		enabled, err := detection.PublicEnabled(c.Request.Context())
@@ -25,6 +25,18 @@ func RegisterChannelDetectionRoutes(v1, admin *gin.RouterGroup, detection *servi
 		groups, err := detection.PublicGroups(c.Request.Context())
 		if !response.ErrorFrom(c, err) {
 			response.Success(c, groups)
+		}
+	})
+	authenticated := v1.Group("/channel-detection", detectionNoStore, gin.HandlerFunc(jwtAuth), limiter.Global())
+	authenticated.POST("/groups/:id/trigger", func(c *gin.Context) {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil || id <= 0 {
+			response.BadRequest(c, "Invalid group ID")
+			return
+		}
+		sampleID, err := detection.TriggerPublic(c.Request.Context(), id)
+		if !response.ErrorFrom(c, err) {
+			response.Accepted(c, gin.H{"sample_id": sampleID})
 		}
 	})
 
