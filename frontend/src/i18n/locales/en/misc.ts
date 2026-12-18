@@ -291,6 +291,11 @@ export default {
     amountLabel: 'Amount',
     paymentAmount: 'Payment Amount',
     creditedBalance: 'Credited Balance',
+    rechargeBalance: 'Top Up Balance',
+    rechargeDetails: 'Top-up Details',
+    perTransaction: '{range} per transaction',
+    variableCurrencyHint: 'Choosing an amount may switch your payment method and currency. Check the total before confirming.',
+    customShort: 'Custom',
     balanceAfterRecharge: 'Balance After Top-up',
     recentOrders: {
       title: 'Recent Orders',

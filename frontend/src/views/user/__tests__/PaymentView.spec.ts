@@ -456,6 +456,8 @@ describe('PaymentView checkout quick amounts', () => {
       global: {
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
+          AmountInput: false,
+          PaymentMethodSelector: false,
           Teleport: true,
           Transition: false,
         },
@@ -464,6 +466,125 @@ describe('PaymentView checkout quick amounts', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('shows an empty receipt without loading recent orders or preselecting an amount', async () => {
+    const wrapper = await mountRecharge({ quick_amounts: [25.5] })
+    expect(wrapper.find('recent-orders-stub').exists()).toBe(false)
+    expect(wrapper.get('input').element.value).toBe('')
+    expect(wrapper.get('[data-testid="quick-amount-25.5"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="recharge-credited-row"] dd').text()).toBe('—')
+    expect(wrapper.get('[data-testid="recharge-submit"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the active method’s own limits when a shortcut switches payment currency', async () => {
+    const base = checkoutInfoFixture().data.methods.wxpay
+    translate.mockClear()
+    const wrapper = await mountRecharge({
+      methods: {
+        alipay: { ...base, display_name: 'Card A', currency: 'CNY', single_min: 1, single_max: 20 },
+        wxpay: { ...base, display_name: 'Card B', currency: 'USD', single_min: 21, single_max: 50 },
+      },
+      quick_amounts: [10, 30],
+    })
+    expect(translate).toHaveBeenCalledWith('payment.perTransaction', { range: '¥1 – ¥20' })
+    expect(wrapper.get('section[aria-labelledby="amount-title"]').text()).toContain('Card A')
+    expect(wrapper.get('[data-testid="quick-amount-10"]').text()).toContain('CNY')
+    expect(wrapper.get('[data-testid="quick-amount-30"]').text()).toContain('USD')
+    translate.mockClear()
+    await wrapper.get('[data-testid="quick-amount-30"]').trigger('click')
+    expect(translate).toHaveBeenCalledWith('payment.perTransaction', { range: '$21 – $50' })
+    expect(wrapper.get('section[aria-labelledby="amount-title"]').text()).toContain('Card B')
+    expect(wrapper.get('[data-testid="quick-amount-10"]').text()).toContain('CNY')
+    expect(wrapper.get('[data-testid="quick-amount-30"]').text()).toContain('USD')
+  })
+
+  it('predicts the shortcut currency from the discounted gateway amount', async () => {
+    const base = checkoutInfoFixture().data.methods.wxpay
+    translate.mockClear()
+    const wrapper = await mountRecharge({
+      methods: {
+        alipay: { ...base, single_max: 20 },
+        wxpay: { ...base, single_min: 21, single_max: 50, currency: 'USD' },
+      },
+      quick_amounts: [25, 30],
+      recharge_bonus_mode: 'discount',
+      recharge_bonus_tiers: [{ min_amount: 25, bonus_percent: 20 }],
+    })
+    expect(wrapper.get('[data-testid="quick-amount-25"]').text()).toContain('CNY')
+    expect(wrapper.get('[data-testid="quick-amount-30"]').text()).toContain('USD')
+    expect(translate).toHaveBeenCalledWith('payment.rechargeBonus.payShort', { amount: '$24.00' })
+  })
+
+  it('defers shortcut pricing when currency precision can change the matching method twice', async () => {
+    const base = checkoutInfoFixture().data.methods.wxpay
+    const wrapper = await mountRecharge({
+      methods: {
+        alipay: { ...base, display_name: 'Alipay', currency: 'CNY', single_min: 1, single_max: 20.99 },
+        airwallex: { ...base, display_name: 'Airwallex', currency: 'USD', single_min: 21, single_max: 50 },
+        stripe: { ...base, display_name: 'Stripe', currency: 'JPY', single_min: 1, single_max: 10 },
+      },
+      quick_amounts: [26],
+      recharge_bonus_mode: 'discount',
+      recharge_bonus_tiers: [{ min_amount: 25, bonus_percent: 20 }],
+    })
+    await wrapper.get('button[title="Stripe"]').trigger('click')
+    const shortcut = wrapper.get('[data-testid="quick-amount-26"]')
+    expect(shortcut.text()).toBe('26')
+    expect(wrapper.get('section[aria-labelledby="amount-title"]').text()).toContain('payment.variableCurrencyHint')
+    await shortcut.trigger('click')
+    expect(wrapper.get('aside').text()).toContain('Alipay')
+    expect(wrapper.get('aside [aria-live="polite"]').text()).toContain('¥20.80')
+    expect(shortcut.text()).toBe('26')
+  })
+
+  it('disables checkout when neither gateway accepts its own rounded discount', async () => {
+    const base = checkoutInfoFixture().data.methods.wxpay
+    const wrapper = await mountRecharge({
+      methods: {
+        alipay: { ...base, currency: 'CNY', single_min: 21, single_max: 50 },
+        stripe: { ...base, currency: 'JPY', single_min: 1, single_max: 20.99 },
+      },
+      quick_amounts: [26, 30],
+      recharge_bonus_mode: 'discount',
+      recharge_bonus_tiers: [{ min_amount: 25, bonus_percent: 20 }],
+    })
+    await wrapper.get('[data-testid="quick-amount-26"]').trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toBe('payment.amountNoMethod')
+    expect(wrapper.findAll('[data-testid="payment-method-grid"] button:enabled')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="recharge-submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="quick-amount-30"]').trigger('click')
+    expect(wrapper.get('[data-testid="recharge-submit"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('aside [aria-live="polite"]').text()).toContain('¥24.00')
+  })
+
+  it('keeps the receipt in sync with method limits, fees, bonus and custom entry', async () => {
+    const base = checkoutInfoFixture().data.methods.wxpay
+    const wrapper = await mountRecharge({
+      methods: {
+        alipay: { ...base, display_name: 'Card A', single_max: 20 },
+        wxpay: { ...base, display_name: 'Card B', single_min: 21, single_max: 50, currency: 'USD' },
+      },
+      quick_amounts: [25.5],
+      balance_recharge_multiplier: 2,
+      recharge_fee_rate: 2,
+      recharge_bonus_tiers: [{ min_amount: 25, bonus_percent: 10 }],
+    })
+    const receipt = wrapper.get('aside')
+    expect(receipt.text()).toContain('Card A')
+    await wrapper.get('[data-testid="quick-amount-25.5"]').trigger('click')
+    expect(receipt.text()).toContain('Card B')
+    expect(receipt.get('[data-testid="recharge-bonus-row"]').text()).toContain('+$5.10')
+    expect(receipt.get('[data-testid="recharge-credited-row"]').text()).toContain('+$56.10')
+    expect(receipt.get('[aria-live="polite"]').text()).toContain('$26.01')
+    const submit = receipt.get('[data-testid="recharge-submit"]')
+    expect(submit.attributes('disabled')).toBeUndefined()
+    await wrapper.get('input').setValue('50.01')
+    expect(wrapper.get('input').attributes('aria-invalid')).toBe('true')
+    expect(submit.attributes('disabled')).toBeDefined()
+    await wrapper.get('input').setValue('')
+    expect(receipt.get('[data-testid="recharge-balance-after-row"] dd').text()).toBe('—')
+    expect(createOrder).not.toHaveBeenCalled()
+  })
 
   it('passes configured checkout amounts to the existing input and keeps the order payload independent of the shortcut list', async () => {
     const wrapper = await mountRecharge({ quick_amounts: [100, 25.5, 5] })
