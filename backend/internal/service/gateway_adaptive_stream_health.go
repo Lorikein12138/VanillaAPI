@@ -308,6 +308,7 @@ func observeAdaptiveStreamResult(ctx context.Context, o *adaptiveObservation, ac
 			telemetry.recordMinute(key.sample, adaptiveSample{at: now, latency: latency, success: true})
 		}
 		if route.protected && key.sample.groupID > 0 && key.sample.accountID > 0 {
+			telemetry.observeProtected(ctx, route, key.sample, adaptiveSample{at: now, latency: latency, success: true})
 			scoreKey := key.sample
 			scoreKey.scoreOnly = true
 			telemetry.observe(scoreKey, now, latency, true)
@@ -518,6 +519,7 @@ const (
 )
 
 func withAdaptiveStreamPermission(ctx context.Context, state adaptiveBindingState, eligible bool) context.Context {
+	ctx = withAdaptiveRanking(ctx, state, eligible)
 	route, ok := gatewayAdaptiveRoute(ctx)
 	shape, _ := ctx.Value(adaptiveWorkloadKey{}).(adaptiveChatShape)
 	work := shape.work

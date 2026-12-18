@@ -2419,6 +2419,14 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	useUpstreamTokenCost bool,
 ) (selection *AccountSelectionResult, decision OpenAIAccountScheduleDecision, err error) {
 	ctx = withRefusalCandidates(ctx, groupID)
+	if route, ok := gatewayAdaptiveRoute(ctx); ok && route.transport == "sse" && adaptiveTextStream(route) {
+		trace := &adaptiveDecision{reason: "baseline"}
+		if route.protected || previousResponseID != "" || ctx.Value(adaptiveNativeBindingKey{}) != nil {
+			trace.reason = "continuity"
+		}
+		ctx = context.WithValue(ctx, adaptiveDecisionKey{}, trace)
+		defer func() { trace.log(ctx, derefGroupID(groupID), decision, selection) }()
+	}
 	defer func() { err = refusalSelectionFailure(ctx, err, excludedIDs) }()
 	selection, decision, err = s.selectAccountWithSchedulerBySize(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 	if err == nil || openAIProxyStreamQuarantineBypassed(ctx) {
@@ -2716,6 +2724,7 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 
 	var stickyAccountID int64
 	accountID, binding, stickyErr := s.readStickySessionAccountID(ctx, groupID, sessionHash)
+	ctx = withAdaptiveRanking(ctx, binding, !requireCompact && len(excludedIDs) == 0 && previousResponseID == "" && !preserveStickyBinding && guardianParentAccountID == 0)
 	if stickyErr == nil && accountID > 0 {
 		stickyAccountID = accountID
 	}

@@ -86,6 +86,7 @@ func SetGatewayAdaptiveInput(ctx context.Context, body []byte) context.Context {
 // WithGatewayAdaptiveUpstreamSession protects provider-native continuity.
 func WithGatewayAdaptiveUpstreamSession(ctx context.Context, headers http.Header) context.Context {
 	if adaptiveNativeSession(headers) {
+		ctx = context.WithValue(ctx, adaptiveNativeBindingKey{}, true)
 		if shape, ok := ctx.Value(adaptiveWorkloadKey{}).(adaptiveChatShape); ok && shape.work != adaptiveWorkUnknown {
 			shape.work |= adaptiveWorkState
 			ctx = context.WithValue(ctx, adaptiveWorkloadKey{}, shape)
@@ -166,6 +167,9 @@ func withGatewayAdaptiveRoute(ctx context.Context, operation, transport string, 
 		}
 		ctx = context.WithValue(ctx, adaptiveWorkloadKey{}, shape)
 		ctx = withAdaptiveStreamEffort(ctx, payload, route.effort)
+	}
+	if len(body) > 0 && route.transport == "sse" && adaptiveTextStream(route) && !adaptiveRankingTextInput(payload) {
+		ctx = context.WithValue(ctx, adaptiveRankingMediaKey{}, true)
 	}
 	return WithGatewayAdaptiveRequestModel(context.WithValue(ctx, adaptiveRouteKey{}, route), payload.Get("model").String())
 }
@@ -440,15 +444,16 @@ type adaptiveSeries struct {
 }
 
 type adaptiveTelemetry struct {
-	minutes      adaptiveMinutes
-	mu           sync.Mutex
-	series       map[adaptiveSampleKey]*adaptiveSeries
-	history      *adaptiveHistory
-	scoreSeries  map[adaptiveSampleKey]*adaptiveSeries
-	scoreHistory *adaptiveHistory
-	exploration  adaptiveExploration
-	recovery     adaptiveRecovery
-	streamHealth adaptiveStreamHealth
+	minutes         adaptiveMinutes
+	mu              sync.Mutex
+	series          map[adaptiveSampleKey]*adaptiveSeries
+	protectedSeries map[adaptiveSampleKey]*adaptiveSeries
+	history         *adaptiveHistory
+	scoreSeries     map[adaptiveSampleKey]*adaptiveSeries
+	scoreHistory    *adaptiveHistory
+	exploration     adaptiveExploration
+	recovery        adaptiveRecovery
+	streamHealth    adaptiveStreamHealth
 }
 
 var gatewayAdaptiveTelemetry adaptiveTelemetry
@@ -498,6 +503,10 @@ func (t *adaptiveTelemetry) seriesForObservation(key adaptiveSampleKey, at time.
 	if key.scoreOnly {
 		shard = &t.scoreSeries
 	}
+	return adaptiveObservationSeries(shard, key, at)
+}
+
+func adaptiveObservationSeries(shard *map[adaptiveSampleKey]*adaptiveSeries, key adaptiveSampleKey, at time.Time) *adaptiveSeries {
 	series := (*shard)[key]
 	if series == nil {
 		if *shard == nil {
@@ -676,6 +685,8 @@ func adaptiveHealthAt(health adaptiveHealth, now time.Time) adaptiveHealth {
 type adaptivePeerMatch func(*Account, *Account) bool
 
 type adaptiveProbeOptions[T any] struct {
+	ranking      bool
+	decision     *adaptiveDecision
 	scope        adaptiveProbeScope
 	opportunity  func() bool
 	canProbe     func(*Account) bool
@@ -715,6 +726,12 @@ func rankAdaptivePoolWithProbe[T any](ctx context.Context, pool []T, account fun
 		}
 	}
 	probe.scope.groupID, _ = ctx.Value(adaptiveProbeGroupKey{}).(int64)
+	probe.ranking, _ = ctx.Value(adaptiveRankingKey{}).(bool)
+	probe.ranking = probe.ranking && ctx.Value(adaptiveStickyTrialKey{}) == nil
+	probe.decision, _ = ctx.Value(adaptiveDecisionKey{}).(*adaptiveDecision)
+	if probe.decision != nil && probe.decision.preferred != 0 {
+		probe.decision = nil
+	}
 	probe.scope.model, _ = ctx.Value(adaptiveProbeModelKey{}).(string)
 	telemetry := adaptiveTelemetryForContext(ctx)
 	now := time.Now()
@@ -793,9 +810,16 @@ func rankAdaptiveWithTelemetry[T any](telemetry *adaptiveTelemetry, route adapti
 		return probe.healthPeers != nil && sameTier(a, b) && keys[a.ID].model != "" && keys[a.ID].model == keys[b.ID].model && probe.healthPeers(a, b)
 	}
 	scores := make(map[int64]adaptiveScore, len(pool))
+	var evidence map[int64]adaptiveRankingEvidence
+	if probe.ranking {
+		evidence = make(map[int64]adaptiveRankingEvidence, len(pool))
+	}
 	telemetry.mu.Lock()
 	for id, key := range keys {
 		scores[id] = telemetry.score(key, now)
+		if probe.ranking {
+			evidence[id] = telemetry.rankingEvidence(key, now)
+		}
 	}
 	telemetry.mu.Unlock()
 
@@ -830,6 +854,7 @@ func rankAdaptiveWithTelemetry[T any](telemetry *adaptiveTelemetry, route adapti
 			pool[position] = group[j]
 		}
 	}
+	beforeHealth := account(pool[0]).ID
 	for i := 0; i < len(pool); i++ {
 		for j := i + 1; j < len(pool); j++ {
 			current, candidate := account(pool[i]), account(pool[j])
@@ -846,10 +871,29 @@ func rankAdaptiveWithTelemetry[T any](telemetry *adaptiveTelemetry, route adapti
 			}
 		}
 	}
-	if probe.streamRank != nil && probe.streamRank(pool, keys, scores) {
-		return true, 0
+	rankingPeers := func(a, b *Account) bool { return adaptiveRankingPeers(a, b, keys, sameTierPeers) }
+	beforeRanking := account(pool[0]).ID
+	reason := "baseline"
+	if probe.ranking {
+		reason = rankAdaptiveEvidence(pool, account, rankingPeers, scores, evidence)
 	}
 	baseline := account(pool[0])
+	if d := probe.decision; d != nil {
+		if beforeRanking == baseline.ID {
+			if beforeHealth != beforeRanking {
+				reason = "health"
+			} else if firstID != baseline.ID {
+				reason = "observations"
+			}
+		}
+		d.preferred, d.reason, d.evidence = baseline.ID, reason, evidence[baseline.ID]
+	}
+	if probe.streamRank != nil && probe.streamRank(pool, keys, scores) {
+		if d := probe.decision; d != nil && probe.streamChoice != nil {
+			d.probe, d.probeReason = probe.streamChoice.accountID, "slow_stream"
+		}
+		return true, 0
+	}
 	if probe.reserve != nil {
 		for i := 1; i < len(pool); i++ {
 			candidate := account(pool[i])
@@ -867,21 +911,36 @@ func rankAdaptiveWithTelemetry[T any](telemetry *adaptiveTelemetry, route adapti
 				*probe.waitOrder = slices.Clone(pool)
 			}
 			// Moving a probe preserves the order of every regular candidate.
+			if d := probe.decision; d != nil {
+				d.probe, d.probeReason = candidate.ID, "retest"
+			}
 			item := pool[i]
 			copy(pool[1:i+1], pool[:i])
 			pool[0] = item
 			return true, 1
 		}
 		if scores[baseline.ID].canRetest(now) && (probe.canProbe == nil || probe.canProbe(baseline)) {
-			probe.reserve(keys[baseline.ID])
+			if probe.reserve(keys[baseline.ID]) && probe.decision != nil {
+				probe.decision.probe, probe.decision.probeReason = baseline.ID, "retest"
+			}
 		}
 	}
-	if probe.opportunity != nil && scores[baseline.ID].known && (probe.canProbe == nil || probe.canProbe(baseline)) {
+	supplement := probe.ranking && (probe.immediate || probe.waitOrder != nil)
+	ready := scores[baseline.ID].known
+	if supplement {
+		ready = evidence[baseline.ID].sufficient() && scores[baseline.ID].health.allowsAlternative()
+	}
+	if probe.opportunity != nil && ready && (probe.canProbe == nil || probe.canProbe(baseline)) {
 		var members []adaptiveProbeMember
 		for i := 1; i < len(pool); i++ {
 			candidate := account(pool[i])
-			if !scores[candidate.ID].known && scores[candidate.ID].health.Last.IsZero() && candidate.Priority == baseline.Priority && sameTierPeers(baseline, candidate) &&
-				(probe.canProbe == nil || probe.canProbe(candidate)) {
+			score, e := scores[candidate.ID], evidence[candidate.ID]
+			eligible := !score.known && score.health.Last.IsZero() && candidate.Priority == baseline.Priority && sameTierPeers(baseline, candidate)
+			if supplement {
+				eligible = !e.sufficient() && !e.recentFailure && score.health.allowsAlternative() &&
+					!now.Before(score.health.RetryAt) && rankingPeers(baseline, candidate)
+			}
+			if eligible && (probe.canProbe == nil || probe.canProbe(candidate)) {
 				members = append(members, adaptiveProbeMember{id: candidate.ID, position: i})
 			}
 		}
@@ -892,6 +951,14 @@ func rankAdaptiveWithTelemetry[T any](telemetry *adaptiveTelemetry, route adapti
 				*probe.waitOrder = slices.Clone(pool)
 			}
 			item := pool[pick]
+			if d := probe.decision; d != nil {
+				d.probe, d.probeReason = account(item).ID, "cold_start"
+			}
+			if supplement {
+				copy(pool[1:pick+1], pool[:pick])
+				pool[0] = item
+				return true, 1
+			}
 			// Rotate only through peer positions. Every unprobed peer keeps
 			// its relative order and every other tier keeps its slot.
 			for i := pick - 1; i > 0; i-- {
@@ -1195,7 +1262,12 @@ func observeAdaptiveForwardFailure(ctx context.Context, observation *adaptiveObs
 		observation.mu.Lock()
 		if observation.adminFailure != nil && observation.calls == 1 && !observation.adminDone && !observation.streamFacts.transportRepeated && !observation.streamFacts.aborted {
 			observation.adminDone = true
-			adaptiveTelemetryForContext(ctx).recordMinute(*observation.adminFailure, adaptiveSample{at: time.Now()})
+			sample := adaptiveSample{at: time.Now()}
+			telemetry := adaptiveTelemetryForContext(ctx)
+			telemetry.recordMinute(*observation.adminFailure, sample)
+			if adaptiveFailureStatus(observation.status) && !errors.Is(err, context.DeadlineExceeded) {
+				telemetry.observeProtected(ctx, route, *observation.adminFailure, sample)
+			}
 		}
 		observation.mu.Unlock()
 	}
@@ -1364,7 +1436,12 @@ func observeAdminSuccess(ctx context.Context, o *adaptiveObservation, account *A
 		latency = observer.scoreFirst.Sub(o.first)
 	}
 	o.adminDone = true
-	adaptiveTelemetryForContext(ctx).recordMinute(adaptiveContextKey(ctx, route, account, model), adaptiveSample{at: now, latency: latency, success: true})
+	telemetry := adaptiveTelemetryForContext(ctx)
+	key, sample := adaptiveContextKey(ctx, route, account, model), adaptiveSample{at: now, latency: latency, success: true}
+	telemetry.recordMinute(key, sample)
+	if stream {
+		telemetry.observeProtected(ctx, route, key, sample)
+	}
 }
 
 func observeAdaptiveResult(ctx context.Context, observation *adaptiveObservation, account *Account, requestedModel, upstreamModel string, streaming bool, elapsed time.Duration, first *int, sentTier *string, observedTier string, err error) {
