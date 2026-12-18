@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/go.mod
+      - backend/go.sum
+      - .github/workflows/warm-go-cache.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-go-cache-main
+  cancel-in-progress: true
+
+jobs:
+  warm-go-cache:
+    name: Warm Go Cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOMAXPROCS: '3'
+      GOFLAGS: '-p=3'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        id: setup
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      # Trusted main precompiles dependencies only. PR jobs always execute fresh tests.
+      - name: Populate module and compilation caches
+        if: ${{ steps.setup.outputs.cache-hit != 'true' }}
+        working-directory: backend
+        run: |
+          go mod download
+          go test -tags=unit -exec=true -run '^$' ./...

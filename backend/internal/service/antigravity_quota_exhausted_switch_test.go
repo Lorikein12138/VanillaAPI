@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -132,14 +133,16 @@ func TestAntigravityRetryLoop_QuotaExhausted_CreditsRetryFailed_SwitchesOnce(t *
 // 不变式：没有配额耗尽关键词的裸 429 仍走默认同号重试，重试用尽后返回 429 响应。
 func TestAntigravityRetryLoop_Bare429WithoutQuotaKeyword_StillRetriesSameAccount(t *testing.T) {
 	setupBare429Test(t)
+	synctest.Test(t, func(t *testing.T) {
 
-	out := runQuotaExhaustedLoop(t, newBare429TestContext(), bare429Account(31), bareAntigravity429Body, nil)
+		out := runQuotaExhaustedLoop(t, newBare429TestContext(), bare429Account(31), bareAntigravity429Body, nil)
 
-	require.NoError(t, out.err)
-	require.NotNil(t, out.result)
-	require.Equal(t, http.StatusTooManyRequests, out.result.resp.StatusCode)
-	require.Equal(t, antigravityMaxRetries, out.calls)
-	require.Equal(t, 1, out.cooled)
+		require.NoError(t, out.err)
+		require.NotNil(t, out.result)
+		require.Equal(t, http.StatusTooManyRequests, out.result.resp.StatusCode)
+		require.Equal(t, antigravityMaxRetries, out.calls)
+		require.Equal(t, 1, out.cooled)
+	})
 }
 
 // 不变式：非 Antigravity 平台账号不进入该分支（与 shouldTriggerAntigravitySmartRetry 的平台口径一致）。

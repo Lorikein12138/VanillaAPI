@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -35,15 +36,17 @@ func TestGeminiForward_SameAccountRetriesFollowConfig(t *testing.T) {
 	for _, retries := range []int{0, 1} {
 		for _, fw := range geminiSingleCheckForwarders {
 			t.Run(fmt.Sprintf("%s/retries=%d", fw.name, retries), func(t *testing.T) {
-				svc, upstream, _ := newGeminiSingleCheckService(geminiSequenceUpstreamResponse{status: http.StatusServiceUnavailable, body: geminiRetryTest503Body})
-				svc.cfg.Gateway.MaxSameAccountRetriesGemini = retries
+				synctest.Test(t, func(t *testing.T) {
+					svc, upstream, _ := newGeminiSingleCheckService(geminiSequenceUpstreamResponse{status: http.StatusServiceUnavailable, body: geminiRetryTest503Body})
+					svc.cfg.Gateway.MaxSameAccountRetriesGemini = retries
 
-				err, _ := fw.forward(t, svc, geminiSameAccountRetryTestAccount())
+					err, _ := fw.forward(t, svc, geminiSameAccountRetryTestAccount())
 
-				var failoverErr *UpstreamFailoverError
-				require.True(t, errors.As(err, &failoverErr), "同号重试耗尽应换号，got %T: %v", err, err)
-				require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
-				require.Equal(t, retries+1, upstream.calls)
+					var failoverErr *UpstreamFailoverError
+					require.True(t, errors.As(err, &failoverErr), "同号重试耗尽应换号，got %T: %v", err, err)
+					require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
+					require.Equal(t, retries+1, upstream.calls)
+				})
 			})
 		}
 	}
@@ -59,34 +62,38 @@ func TestGeminiClaudeCompat_SignatureDowngradeDoesNotConsumeSameAccountRetries(t
 	}
 
 	t.Run("both downgrade stages run without same-account retries", func(t *testing.T) {
-		svc, upstream, _ := newGeminiSingleCheckService(
-			geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
-			geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
-			geminiSequenceUpstreamResponse{status: http.StatusOK, body: geminiRetryTestOKBody},
-		)
-		svc.cfg.Gateway.MaxSameAccountRetriesGemini = 0
+		synctest.Test(t, func(t *testing.T) {
+			svc, upstream, _ := newGeminiSingleCheckService(
+				geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
+				geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
+				geminiSequenceUpstreamResponse{status: http.StatusOK, body: geminiRetryTestOKBody},
+			)
+			svc.cfg.Gateway.MaxSameAccountRetriesGemini = 0
 
-		result, err := forward(svc)
+			result, err := forward(svc)
 
-		require.NoError(t, err)
-		require.NotNil(t, result)
-		require.Equal(t, 3, upstream.calls)
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			require.Equal(t, 3, upstream.calls)
+		})
 	})
 
 	t.Run("same-account retries are counted apart from downgrades", func(t *testing.T) {
-		svc, upstream, _ := newGeminiSingleCheckService(
-			geminiSequenceUpstreamResponse{status: http.StatusServiceUnavailable, body: geminiRetryTest503Body},
-			geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
-			geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
-			geminiSequenceUpstreamResponse{status: http.StatusServiceUnavailable, body: geminiRetryTest503Body},
-		)
-		svc.cfg.Gateway.MaxSameAccountRetriesGemini = 1
+		synctest.Test(t, func(t *testing.T) {
+			svc, upstream, _ := newGeminiSingleCheckService(
+				geminiSequenceUpstreamResponse{status: http.StatusServiceUnavailable, body: geminiRetryTest503Body},
+				geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
+				geminiSequenceUpstreamResponse{status: http.StatusBadRequest, body: geminiRetryTestSignatureBody},
+				geminiSequenceUpstreamResponse{status: http.StatusServiceUnavailable, body: geminiRetryTest503Body},
+			)
+			svc.cfg.Gateway.MaxSameAccountRetriesGemini = 1
 
-		_, err := forward(svc)
+			_, err := forward(svc)
 
-		var failoverErr *UpstreamFailoverError
-		require.True(t, errors.As(err, &failoverErr), "同号重试耗尽应换号，got %T: %v", err, err)
-		require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
-		require.Equal(t, 4, upstream.calls)
+			var failoverErr *UpstreamFailoverError
+			require.True(t, errors.As(err, &failoverErr), "同号重试耗尽应换号，got %T: %v", err, err)
+			require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
+			require.Equal(t, 4, upstream.calls)
+		})
 	})
 }

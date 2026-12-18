@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -42,7 +43,14 @@ var (
 	redisNamespaceSeq uint64
 )
 
-func TestMain(m *testing.M) { os.Exit(runIntegrationTests(m)) }
+func TestMain(m *testing.M) {
+	flag.Parse()
+	// Listing must use Go's test inventory without starting a second fixture.
+	if flag.Lookup("test.list").Value.String() != "" {
+		os.Exit(m.Run())
+	}
+	os.Exit(runIntegrationTests(m))
+}
 
 func runIntegrationTests(m *testing.M) int {
 	return runIntegrationHarnessLifecycle(func(cleanup *integrationHarnessCleanup) int {

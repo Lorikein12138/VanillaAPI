@@ -52,6 +52,7 @@ backend/vendor/
 
 # Test files
 *_test.go
+!backend/internal/web/embed_test.go
 **/*.test.js
 coverage/
 .nyc_output/
