@@ -46,6 +46,7 @@ jobs:
               ".github/workflows/ci.yml",
               ".github/workflows/pr-conventions.yml",
               ".github/workflows/publish-ghcr.yml",
+              ".github/workflows/warm-go-cache.yml",
               ".github/workflows/workflow-validation.yml",
           }
           LOCAL_ROOTS = {

@@ -1335,6 +1335,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 	ctx = withOpenAIImageSizeStickyAccount(ctx, stickyAccountID)
 	defer cancelUnacquiredAdaptiveProbe(ctx)
 	if s.concurrencyService == nil || !cfg.LoadBatchEnabled {
+		ctx = withAdaptiveRanking(ctx, binding, !requireCompact && len(excludedIDs) == 0)
 		var probe *Account
 		var choice adaptiveStreamChoice
 		account, stickyHit, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, excludedIDs, requireCompact, stickyAccountID, requiredCapability, preferLowUpstreamRate, &probe, &choice)

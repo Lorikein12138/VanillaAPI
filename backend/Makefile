@@ -1,4 +1,4 @@
-.PHONY: build generate test test-unit test-postgres test-integration test-e2e
+.PHONY: build generate test test-unit test-postgres test-repository test-gateway test-integration test-e2e
 
 VERSION ?= $(shell ./scripts/resolve-version.sh)
 LDFLAGS ?= -s -w -X main.Version=$(VERSION)
@@ -17,16 +17,15 @@ test:
 test-unit:
 	go test -tags=unit ./...
 
-# Required database cases use the postgres tag and the TestPostgres prefix.
-# Include unit-tagged helpers while running only the database tests.
+# Run the tagged migrations and the scoped admin cases against isolated fixtures.
 test-postgres:
-	@test -n "$$CHANNEL_DETECTION_TEST_DSN" || { echo "Set CHANNEL_DETECTION_TEST_DSN to an isolated PostgreSQL database."; exit 1; }
-	@status=0; \
-	output=$$(go test -tags=unit,postgres -count=1 -v ./internal/repository -run '^TestPostgres' 2>&1) || status=$$?; \
-	printf '%s\n' "$$output"; \
-	test "$$status" -eq 0 || exit "$$status"; \
-	printf '%s\n' "$$output" | grep -q '^--- PASS: TestPostgres' || { echo "No PostgreSQL integration test passed."; exit 1; }; \
-	if printf '%s\n' "$$output" | grep -q '^[[:space:]]*--- SKIP:'; then echo "A PostgreSQL integration test was skipped."; exit 1; fi
+	python3 scripts/ci_tests.py postgres
+
+test-repository:
+	python3 scripts/ci_tests.py repository
+
+test-gateway:
+	python3 scripts/ci_tests.py gateway
 
 test-integration:
 	go test -tags=integration ./...

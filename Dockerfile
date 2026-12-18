@@ -92,6 +92,17 @@ RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
     -o /app/sub2api \
     ./cmd/server
 
+# CI-only target. Reuse the runtime builder's frontend dist and Go caches.
+FROM backend-builder AS embed-tests
+COPY backend/internal/web/embed_test.go ./internal/web/
+RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
+    --mount=type=cache,id=sub2api-gobuild,target=/root/.cache/go-build \
+    test -s internal/web/dist/index.html && \
+    (CGO_ENABLED=0 go test -tags=embed -count=1 -v ./internal/web > /tmp/embed.log 2>&1 || \
+        { cat /tmp/embed.log; exit 1; }) && \
+    cat /tmp/embed.log && grep -q '^--- PASS: Test' /tmp/embed.log && \
+    ! grep -q '^[[:space:]]*--- SKIP:' /tmp/embed.log
+
 # -----------------------------------------------------------------------------
 # Stage 3: PostgreSQL Client (version-matched with docker-compose)
 # -----------------------------------------------------------------------------

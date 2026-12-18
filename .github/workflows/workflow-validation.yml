@@ -21,6 +21,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Test Go inventory and result validation
+        run: python3 backend/scripts/test_ci_tests.py
       - name: Check workflow syntax, expressions and dependencies
         run: |
           set -euo pipefail

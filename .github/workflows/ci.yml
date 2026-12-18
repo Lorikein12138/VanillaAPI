@@ -39,8 +39,16 @@ jobs:
       - name: Compile backend
         run: go build ./...
 
-  backend-unit:
-    name: Backend Unit Tests
+  backend-unit-shards:
+    name: Backend Unit Tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [service, handler, other]
+    outputs:
+      service: ${{ steps.tests.outputs.service }}
+      handler: ${{ steps.tests.outputs.handler }}
+      other: ${{ steps.tests.outputs.other }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -57,7 +65,34 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - run: make test-unit
+      - name: Run unit shard and verify inventory
+        id: tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 scripts/ci_tests.py "$SHARD"
+          echo "$SHARD=passed" >> "$GITHUB_OUTPUT"
+
+  backend-unit:
+    name: Backend Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: backend-unit-shards
+    if: ${{ always() }}
+    steps:
+      - name: Require every unit shard
+        shell: python
+        env:
+          RESULT: ${{ needs.backend-unit-shards.result }}
+          SHARDS: ${{ toJSON(needs.backend-unit-shards.outputs) }}
+        run: |
+          import json
+          import os
+
+          shards = json.loads(os.environ["SHARDS"])
+          expected = {"service": "passed", "handler": "passed", "other": "passed"}
+          if os.environ["RESULT"] != "success" or shards != expected:
+              raise SystemExit(f"Unit shards did not all succeed: {shards}")
 
   postgres-integration:
     name: PostgreSQL Integration Tests
@@ -71,10 +106,20 @@ jobs:
         image: postgres:18.1-alpine3.23
         env:
           POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: prompt_audit
         ports:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+      redis:
+        image: redis:8.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
@@ -92,7 +137,50 @@ jobs:
       - name: Run PostgreSQL integration tests
         env:
           CHANNEL_DETECTION_TEST_DSN: 'host=127.0.0.1 port=5432 user=postgres password=fixture dbname=postgres sslmode=disable'
+          SCOPED_ADMIN_TEST_DSN: 'host=127.0.0.1 port=5432 user=postgres password=fixture dbname=postgres sslmode=disable'
         run: make test-postgres
+      # The prompt audit fixture truncates its tables. Keep it outside the postgres database.
+      - name: Run prompt audit database and Redis tests
+        env:
+          PROMPT_AUDIT_TEST_POSTGRES_DSN: 'host=127.0.0.1 port=5432 user=postgres password=fixture dbname=prompt_audit sslmode=disable'
+          PROMPT_AUDIT_TEST_REDIS_ADDR: '127.0.0.1:6379'
+        run: python3 scripts/ci_tests.py audit
+
+  repository-integration:
+    name: Repository Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOMAXPROCS: '3'
+      GOFLAGS: '-p=3'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Run PostgreSQL and Redis repository tests
+        run: make -C backend test-repository
+
+  gateway-integration:
+    name: Gateway Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GOMAXPROCS: '3'
+      GOFLAGS: '-p=3'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Run Redis rate limits, local MCP OAuth and TLS construction tests
+        run: make -C backend test-gateway
 
   frontend-static:
     name: Frontend Static Checks
@@ -105,15 +193,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-        with:
-          version: '10.34.6'
+      - name: Install pnpm 10.34.6
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-audit --no-fund pnpm@10.34.6
+          echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - name: Install frontend dependencies
+        run: |
+          test "$(pnpm --version)" = '10.34.6'
+          pnpm install --frozen-lockfile
       - run: pnpm run lint:check
       - run: pnpm run typecheck
 
@@ -128,15 +220,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-        with:
-          version: '10.34.6'
+      - name: Install pnpm 10.34.6
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-audit --no-fund pnpm@10.34.6
+          echo "$RUNNER_TEMP/pnpm/node_modules/.bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - name: Install frontend dependencies
+        run: |
+          test "$(pnpm --version)" = '10.34.6'
+          pnpm install --frozen-lockfile
       - run: pnpm run test:run --maxWorkers=2 --minWorkers=1
 
   docker-smoke:
@@ -164,6 +260,12 @@ jobs:
               jq -e '.services.vanillaapi.environment |
                 .JWT_SECRET == env.JWT_SECRET and .TOTP_ENCRYPTION_KEY == env.TOTP_ENCRYPTION_KEY'
           done
+      - name: Test embedded frontend using the production build stages
+        run: |
+          docker buildx build --target embed-tests --no-cache-filter embed-tests --output type=cacheonly \
+            --build-arg COMMIT="$GITHUB_SHA" \
+            --build-arg GOPROXY=https://proxy.golang.org,direct \
+            --build-arg GOSUMDB=sum.golang.org .
       - name: Build runtime image and verify entrypoint version
         run: |
           docker build --file Dockerfile --tag vanillaapi-ci \
