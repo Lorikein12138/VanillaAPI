@@ -5,7 +5,9 @@
     </label>
     <div
       data-testid="payment-method-grid"
-      class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      role="group"
+      :aria-label="t('payment.paymentMethod')"
+      :class="compact ? 'grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 min-[800px]:flex min-[800px]:flex-wrap min-[800px]:gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'"
     >
       <button
         v-for="method in sortedMethods"
@@ -15,18 +17,21 @@
         :disabled="!method.available"
         :aria-pressed="selected === method.type"
         :class="[
-          'flex h-[60px] min-w-0 items-center gap-3 rounded-lg border px-4 text-left transition-colors',
+          'flex min-w-0 items-center rounded-lg border text-left transition-colors focus-visible:outline-primary-600',
+          compact ? 'min-h-11 gap-1.5 px-2 py-1 min-[800px]:min-h-[50px] min-[800px]:w-48 min-[800px]:max-w-[calc(50%-6px)] min-[800px]:gap-2.5 min-[800px]:px-4' : 'h-[60px] gap-3 px-4',
           !method.available
             ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-50 dark:border-dark-700 dark:bg-dark-800/50'
             : selected === method.type
-              ? 'border-gray-950 bg-gray-100/70 text-gray-950 dark:border-dark-50 dark:bg-dark-700 dark:text-dark-50'
+              ? compact
+                ? 'border-primary-500 bg-primary-50 shadow-sm dark:border-primary-400 dark:bg-primary-950/30'
+                : 'border-gray-950 bg-gray-100/70 text-gray-950 dark:border-dark-50 dark:bg-dark-700 dark:text-dark-50'
               : 'border-gray-200 bg-white text-gray-800 hover:border-gray-400 dark:border-dark-700 dark:bg-dark-800 dark:text-dark-100 dark:hover:border-dark-500',
         ]"
         @click="method.available && emit('select', method.type)"
       >
-        <img :src="methodIcon(method.type)" :alt="methodLabel(method)" class="h-7 w-7 shrink-0 object-contain" />
+        <img :src="methodIcon(method.type)" alt="" class="shrink-0 object-contain" :class="compact ? 'size-6 min-[800px]:size-7' : 'size-7'" />
         <span class="flex min-w-0 flex-1 flex-col items-start gap-1 leading-none">
-          <span data-testid="payment-method-label" class="block w-full truncate text-[15px] font-medium">
+          <span data-testid="payment-method-label" class="block w-full font-medium" :class="compact ? 'break-words text-sm' : 'truncate text-[15px]'">
             {{ methodLabel(method) }}
           </span>
           <span
@@ -40,9 +45,12 @@
         <span
           aria-hidden="true"
           :class="[
-            'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
+            'flex shrink-0 items-center justify-center rounded-full',
+            compact ? 'size-4 border' : 'size-[18px] border-[1.5px]',
             selected === method.type && method.available
-              ? 'border-gray-950 bg-gray-950 text-gray-50 dark:border-dark-50 dark:bg-dark-50 dark:text-dark-950'
+              ? compact
+                ? 'border-transparent bg-primary-600 text-white dark:bg-primary-300 dark:text-dark-950'
+                : 'border-gray-950 bg-gray-950 text-gray-50 dark:border-dark-50 dark:bg-dark-50 dark:text-dark-950'
               : 'border-gray-300 dark:border-dark-600',
           ]"
         >
@@ -73,6 +81,7 @@ export interface PaymentMethodOption {
 const props = withDefaults(defineProps<{
   methods: PaymentMethodOption[]
   selected: string
+  compact?: boolean
   /** 外部已有分区标题时隐藏组件自带标签 */
   showLabel?: boolean
 }>(), {

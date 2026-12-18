@@ -314,7 +314,12 @@ export default {
     title: '充值/订阅',
     amountLabel: '充值金额',
     paymentAmount: '支付金额',
-    creditedBalance: '到账余额',
+    rechargeBalance: '余额充值',
+    rechargeDetails: '充值明细',
+    perTransaction: '单笔 {range}',
+    variableCurrencyHint: '选择金额后，支付方式可能自动切换。币种随支付方式调整，请在确认前核对实付金额。',
+    customShort: '自定义',
+    creditedBalance: '本次到账',
     balanceAfterRecharge: '充值后余额',
     recentOrders: {
       title: '最近订单',

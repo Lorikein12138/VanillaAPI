@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div :class="['mx-auto space-y-6', rechargeFormVisible ? 'max-w-5xl' : 'max-w-4xl']">
+    <div :class="['mx-auto space-y-6', rechargeFormVisible ? 'max-w-7xl' : 'max-w-4xl']">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
@@ -64,125 +64,138 @@
                 <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
               </div>
             </template>
-            <div v-else class="flex flex-col gap-9">
-              <div class="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_320px]">
-                <div class="flex min-w-0 flex-col gap-7">
-                  <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
-                  <div
-                    v-if="renderedBonusNotice"
-                    class="flex flex-wrap items-start gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800"
-                  >
-                    <span class="mt-0.5 shrink-0 rounded-full bg-primary-600/10 px-2.5 py-0.5 text-xs font-medium tracking-wide text-primary-600 dark:bg-primary-300/15 dark:text-primary-300">{{ t('payment.rechargeBonus.noticeTag') }}</span>
-                    <div
-                      class="min-w-0 flex-1 text-[13.5px] leading-relaxed text-gray-600 dark:text-dark-300 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_p]:my-1 [&_strong]:font-semibold [&_strong]:text-gray-950 dark:[&_strong]:text-dark-50 [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
-                      data-testid="recharge-bonus-notice"
-                      v-html="renderedBonusNotice"
-                    ></div>
-                  </div>
-                  <section class="flex flex-col gap-3.5">
-                    <div class="flex items-baseline gap-2.5">
-                      <span class="text-xs tracking-widest tabular-nums text-primary-600 dark:text-primary-300">01</span>
-                      <h2 class="font-serif text-xl font-normal text-gray-950 dark:text-dark-50">{{ t('payment.amountLabel') }}</h2>
-                    </div>
-                    <AmountInput
-                      v-model="amount"
-                      :amounts="quickAmounts"
-                      :min="globalMinAmount"
-                      :max="globalMaxAmount"
-                      :bonus-tiers="rechargeBonusTiers"
-                      :bonus-mode="rechargeBonusMode"
-                      :multiplier="balanceRechargeMultiplier"
-                      :currency="selectedCurrency"
-                    />
-                    <p v-if="amountError" class="text-xs text-amber-800 dark:text-amber-300">{{ amountError }}</p>
-                  </section>
-                  <section class="flex flex-col gap-3.5">
-                    <div class="flex items-baseline gap-2.5">
-                      <span class="text-xs tracking-widest tabular-nums text-primary-600 dark:text-primary-300">02</span>
-                      <h2 class="font-serif text-xl font-normal text-gray-950 dark:text-dark-50">{{ t('payment.paymentMethod') }}</h2>
-                    </div>
-                    <PaymentMethodSelector
-                      :methods="methodOptions"
-                      :selected="selectedMethod"
-                      :show-label="false"
-                      @select="selectedMethod = $event"
-                    />
-                  </section>
+            <div v-else class="cashier grid text-sm text-gray-950 dark:text-dark-50">
+              <section class="balance-banner relative isolate col-span-full flex items-center rounded-[18px] border border-primary-500/20 py-3 pl-12 pr-[43%] dark:border-[#715042]" aria-labelledby="recharge-title">
+                <div class="owner min-w-0 pr-12">
+                  <h2 id="recharge-title" class="font-serif text-[32px] font-normal leading-tight tracking-tight">{{ t('payment.rechargeBalance') }}</h2>
+                  <p class="mt-3 flex items-center gap-2 text-gray-600 dark:text-dark-300">
+                    <Icon name="user" size="sm" class="shrink-0" />
+                    <span class="shrink-0">{{ t('payment.rechargeAccount') }}</span>
+                    <span :title="user?.username" class="truncate font-medium text-gray-950 dark:text-dark-50">{{ user?.username }}</span>
+                  </p>
                 </div>
-                <aside class="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6">
-                  <div class="flex flex-col gap-5 rounded-[10px] border border-gray-200 bg-white p-6 dark:border-dark-700 dark:bg-dark-800">
-                    <div class="flex items-end justify-between gap-3">
-                      <div class="min-w-0">
-                        <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.rechargeAccount') }}</p>
-                        <p class="mt-0.5 truncate text-[15px] text-gray-950 dark:text-dark-50">{{ user?.username || '' }}</p>
-                      </div>
-                      <div class="shrink-0 text-right">
-                        <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('payment.currentBalance') }}</p>
-                        <p class="font-serif text-[22px] leading-tight tabular-nums text-gray-950 dark:text-dark-50">{{ getSiteCurrencySymbol() }}{{ user?.balance?.toFixed(2) || '0.00' }}</p>
-                      </div>
-                    </div>
-                    <div v-if="validAmount > 0" class="flex flex-col gap-2.5 border-t border-gray-200 pt-5 text-sm dark:border-dark-700">
-                      <div class="flex justify-between gap-3">
-                        <span class="text-gray-500 dark:text-dark-400">{{ t('payment.paymentAmount') }}</span>
-                        <span :class="['tabular-nums', discountAmount > 0 ? 'text-gray-400 line-through dark:text-dark-500' : 'text-gray-950 dark:text-dark-50']">{{ formatSelectedPaymentAmount(validAmount) }}</span>
-                      </div>
-                      <div v-if="discountAmount > 0" class="flex justify-between gap-3" data-testid="recharge-discount-row">
-                        <span class="text-gray-500 dark:text-dark-400">{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                        <span class="tabular-nums text-primary-600 dark:text-primary-300">-{{ formatSelectedPaymentAmount(discountAmount) }}</span>
-                      </div>
-                      <div v-if="feeRate > 0" class="flex justify-between gap-3">
-                        <span class="text-gray-500 dark:text-dark-400">{{ t('payment.fee') }} ({{ feeRate }}%)</span>
-                        <span class="tabular-nums text-gray-950 dark:text-dark-50">{{ formatSelectedPaymentAmount(feeAmount) }}</span>
-                      </div>
-                      <div v-if="showBonusRow" class="flex justify-between gap-3" data-testid="recharge-bonus-row">
-                        <span class="text-gray-500 dark:text-dark-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
-                        <span class="tabular-nums text-primary-600 dark:text-primary-300">+{{ getSiteCurrencySymbol() }}{{ bonusQuote.bonus.toFixed(2) }}</span>
-                      </div>
-                      <div class="flex justify-between gap-3" data-testid="recharge-credited-row">
-                        <span class="text-gray-500 dark:text-dark-400">{{ t('payment.creditedBalance') }}</span>
-                        <span class="tabular-nums text-gray-950 dark:text-dark-50">+{{ getSiteCurrencySymbol() }}{{ creditedAmount.toFixed(2) }}</span>
-                      </div>
-                      <div class="flex justify-between gap-3" data-testid="recharge-balance-after-row">
-                        <span class="text-gray-500 dark:text-dark-400">{{ t('payment.balanceAfterRecharge') }}</span>
-                        <span class="font-medium tabular-nums text-gray-950 dark:text-dark-50">{{ getSiteCurrencySymbol() }}{{ balanceAfterRecharge.toFixed(2) }}</span>
-                      </div>
-                    </div>
-                    <div class="flex items-baseline justify-between gap-3 border-t border-gray-200 pt-5 dark:border-dark-700">
-                      <span class="text-sm text-gray-800 dark:text-dark-100">{{ t('payment.actualPay') }}</span>
-                      <span class="font-serif text-[32px] leading-none tabular-nums text-gray-950 dark:text-dark-50">{{ formatSelectedPaymentAmount(validAmount > 0 ? totalAmount : 0) }}</span>
-                    </div>
-                    <div class="flex flex-col gap-2.5">
-                      <button
-                        type="button"
-                        :class="['btn w-full min-h-[48px] text-[15px] font-medium tracking-wide', inkButtonClass]"
-                        data-testid="recharge-submit"
-                        :disabled="!canSubmit || submitting"
-                        @click="handleSubmitRecharge"
-                      >
-                        <span v-if="submitting" class="flex items-center justify-center gap-2">
-                          <span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
-                          {{ t('common.processing') }}
-                        </span>
-                        <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
-                      </button>
-                      <p v-if="balanceRechargeMultiplier !== 1" class="text-center text-xs tabular-nums text-gray-500 dark:text-dark-400">
-                        {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier), symbol: getSiteCurrencySymbol() }) }}
-                      </p>
-                    </div>
+                <div class="balance flex min-w-0 max-w-[55%] shrink-0 flex-col gap-1 border-l border-primary-800/20 pl-12 dark:border-primary-200/20">
+                  <span class="text-[13px] text-gray-600 dark:text-dark-300">{{ t('payment.currentBalance') }}</span>
+                  <strong class="break-words font-serif text-[44px] font-normal leading-tight tracking-tight"><small class="mr-1 text-2xl">{{ getSiteCurrencySymbol() }}</small>{{ user?.balance?.toFixed(2) || '0.00' }}</strong>
+                </div>
+              </section>
+              <div class="card cashier-panel flex flex-col">
+                <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
+                <div
+                  v-if="renderedBonusNotice"
+                  class="mb-4 flex flex-wrap items-start gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800"
+                >
+                  <span class="mt-0.5 shrink-0 rounded-full bg-primary-600/10 px-2.5 py-0.5 text-xs font-medium tracking-wide text-primary-600 dark:bg-primary-300/15 dark:text-primary-300">{{ t('payment.rechargeBonus.noticeTag') }}</span>
+                  <div
+                    class="min-w-0 flex-1 text-[13.5px] leading-relaxed text-gray-600 dark:text-dark-300 [&_a]:font-medium [&_a]:underline [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_ol]:my-1 [&_ol]:ml-5 [&_ol]:list-decimal [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_p]:my-1 [&_strong]:font-semibold [&_strong]:text-gray-950 dark:[&_strong]:text-dark-50 [&_ul]:my-1 [&_ul]:ml-5 [&_ul]:list-disc"
+                    data-testid="recharge-bonus-notice"
+                    v-html="renderedBonusNotice"
+                  ></div>
+                </div>
+                <section class="flex-1" aria-labelledby="amount-title">
+                  <div class="cashier-heading">
+                    <h3 id="amount-title">{{ t('payment.amountLabel') }}</h3>
+                    <span v-if="amountRange" class="min-w-0 break-words rounded-full bg-gray-100/65 px-2 text-right text-xs text-gray-600 dark:bg-dark-700 dark:text-dark-300 min-[800px]:px-2.5 min-[800px]:py-1 min-[800px]:text-[13px]">
+                      <template v-if="methodSpecificLimits">{{ selectedMethodLabel }} · {{ selectedCurrency }} · </template>
+                      {{ t('payment.perTransaction', { range: amountRange }) }}
+                    </span>
                   </div>
-                  <div v-if="hasHelpContent" class="rounded-[10px] border border-gray-200 px-6 py-5 dark:border-dark-700">
-                    <div class="flex flex-col gap-3">
-                      <button v-if="checkout.help_image_url" type="button"
-                        class="max-w-full self-center rounded-lg transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600"
-                        :aria-label="t('payment.helpImagePreview')" @click="previewImage = checkout.help_image_url">
-                        <img :src="checkout.help_image_url" alt="" class="max-h-40 max-w-full rounded-lg object-contain" />
-                      </button>
-                      <div v-if="checkout.help_text" class="markdown-body w-full overflow-x-auto break-words text-[13.5px]" v-html="renderedHelpText"></div>
-                    </div>
-                  </div>
-                </aside>
+                  <AmountInput
+                    v-model="amount"
+                    :amounts="quickAmounts"
+                    :min="globalMinAmount"
+                    :max="globalMaxAmount"
+                    :bonus-tiers="rechargeBonusTiers"
+                    :bonus-mode="rechargeBonusMode"
+                    :multiplier="balanceRechargeMultiplier"
+                    :currency="selectedCurrency"
+                    :shortcut-currencies="shortcutCurrencies"
+                    :defer-shortcut-quote="deferShortcutQuote"
+                    :error="amountError"
+                  />
+                </section>
+                <section class="providers border-t border-gray-200 dark:border-dark-700" aria-labelledby="method-title">
+                  <h3 id="method-title" class="cashier-heading">{{ t('payment.paymentMethod') }}</h3>
+                  <PaymentMethodSelector
+                    compact
+                    :methods="methodOptions"
+                    :selected="selectedMethod"
+                    :show-label="false"
+                    @select="selectedMethod = $event"
+                  />
+                </section>
               </div>
-              <RecentOrders index="03" />
+              <aside class="cashier-panel receipt relative flex flex-col border" :aria-label="t('payment.rechargeDetails')">
+                <div class="cashier-heading">
+                  <h3>{{ t('payment.rechargeDetails') }}</h3>
+                  <Icon name="document" class="text-primary-600 dark:text-primary-300" />
+                </div>
+                <dl class="breakdown" :class="{ 'has-adjustments': discountAmount > 0 || showBonusRow || (feeRate > 0 && validAmount > 0) }">
+                  <div>
+                    <dt>{{ t('payment.amountLabel') }}</dt>
+                    <dd :class="{ 'text-gray-500 line-through': discountAmount > 0 }">{{ validAmount > 0 ? formatSelectedPaymentAmount(validAmount) : '—' }}</dd>
+                  </div>
+                  <div class="method-row">
+                    <dt>{{ t('payment.paymentMethod') }}</dt>
+                    <dd>{{ selectedMethodLabel }}</dd>
+                  </div>
+                  <div v-if="discountAmount > 0" data-testid="recharge-discount-row">
+                    <dt>{{ t('payment.rechargeBonus.discountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</dt>
+                    <dd class="text-primary-600 dark:text-primary-300">-{{ formatSelectedPaymentAmount(discountAmount) }}</dd>
+                  </div>
+                  <div v-if="feeRate > 0 && validAmount > 0">
+                    <dt>{{ t('payment.fee') }} ({{ feeRate }}%)</dt>
+                    <dd>{{ formatSelectedPaymentAmount(feeAmount) }}</dd>
+                  </div>
+                  <div v-if="showBonusRow" data-testid="recharge-bonus-row">
+                    <dt>{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</dt>
+                    <dd class="text-primary-600 dark:text-primary-300">+{{ getSiteCurrencySymbol() }}{{ bonusQuote.bonus.toFixed(2) }}</dd>
+                  </div>
+                </dl>
+                <dl class="forecast border-gray-200 dark:border-dark-700">
+                  <div data-testid="recharge-credited-row">
+                    <dt>{{ t('payment.creditedBalance') }}</dt>
+                    <dd class="font-serif text-base text-emerald-700 dark:text-emerald-400 min-[800px]:text-2xl">{{ validAmount > 0 ? '+' + getSiteCurrencySymbol() + creditedAmount.toFixed(2) : '—' }}</dd>
+                  </div>
+                  <div data-testid="recharge-balance-after-row">
+                    <dt>{{ t('payment.balanceAfterRecharge') }}</dt>
+                    <dd class="font-medium">{{ validAmount > 0 ? getSiteCurrencySymbol() + balanceAfterRecharge.toFixed(2) : '—' }}</dd>
+                  </div>
+                </dl>
+                <div class="settlement relative mt-auto border-t border-dashed border-gray-300 pt-6 dark:border-dark-600">
+                  <div class="total flex min-w-0 items-baseline justify-between gap-3" aria-live="polite" aria-atomic="true">
+                    {{ t('payment.actualPay') }}
+                    <strong class="break-words text-right font-serif text-[40px] font-normal leading-tight tracking-tight text-primary-700 dark:text-primary-300">{{ formatSelectedPaymentAmount(validAmount > 0 ? totalAmount : 0) }}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn mt-5 min-h-12 w-full bg-primary-600 text-[15px] tracking-wide text-white enabled:hover:bg-primary-700 disabled:bg-primary-100 disabled:text-primary-800 disabled:opacity-100 dark:bg-primary-500 dark:enabled:hover:bg-primary-600 dark:disabled:bg-dark-600 dark:disabled:text-dark-300"
+                    data-testid="recharge-submit"
+                    :disabled="!canSubmit || submitting"
+                    @click="handleSubmitRecharge"
+                  >
+                    <template v-if="submitting">
+                      <span class="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+                      {{ t('common.processing') }}
+                    </template>
+                    <template v-else>{{ t('payment.createOrder') }} <Icon name="arrowRight" size="sm" /></template>
+                  </button>
+                </div>
+                <p v-if="balanceRechargeMultiplier !== 1" class="mt-3 text-center text-xs text-gray-600 dark:text-dark-300">
+                  {{ t('payment.rechargeRatePreview', { currency: selectedCurrency, usd: formatBalanceRechargeMultiplier(balanceRechargeMultiplier), symbol: getSiteCurrencySymbol() }) }}
+                </p>
+                <div v-if="hasHelpContent" class="receipt-help flex flex-col items-center gap-3">
+                  <button v-if="checkout.help_image_url" type="button"
+                    class="max-w-full rounded-lg transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600"
+                    :aria-label="t('payment.helpImagePreview')" @click="previewImage = checkout.help_image_url">
+                    <img :src="checkout.help_image_url" alt="" class="max-h-40 max-w-full rounded-lg object-contain" />
+                  </button>
+                  <div v-if="checkout.help_text" class="flex max-w-full items-start gap-1.5 text-gray-500 dark:text-dark-400">
+                    <Icon name="shield" size="sm" class="mt-0.5 shrink-0" />
+                    <div class="markdown-body min-w-0 overflow-x-auto break-words" v-html="renderedHelpText"></div>
+                  </div>
+                </div>
+              </aside>
             </div>
           </template>
           <!-- Subscribe Tab -->
@@ -370,7 +383,6 @@ import { normalizePaymentQuickAmounts } from '@/utils/paymentQuickAmounts'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
-import RecentOrders from '@/components/payment/RecentOrders.vue'
 import { METHOD_ORDER, PAYMENT_MODE_POPUP, getPaymentPopupFeatures } from '@/components/payment/providerConfig'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
@@ -389,7 +401,7 @@ import { platformAccentBarClass, platformBadgeLightClass, platformBadgeClass, pl
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
 import PaymentStatusPanel from '@/components/payment/PaymentStatusPanel.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
+import { currencySymbol, DEFAULT_PAYMENT_CURRENCY, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import { planValiditySuffix as validitySuffixOf } from '@/components/payment/validity'
 import type { PaymentMethodOption } from '@/components/payment/PaymentMethodSelector.vue'
 import { buildPaymentErrorToastMessage, describePaymentScenarioError } from './paymentUx'
@@ -707,7 +719,7 @@ function amountFitsMethod(amt: number, methodType: string): boolean {
   return true
 }
 
-// Visible methods decide the amount range shown to users.
+// Keep shortcuts available across methods so choosing one can switch the gateway.
 const globalMinAmount = computed(() => {
   const limits = Object.values(visibleMethods.value)
   if (limits.length === 0) return 0
@@ -724,6 +736,14 @@ const globalMaxAmount = computed(() => {
 // Selected method's limits (for validation and error messages)
 const selectedLimit = computed(() => visibleMethods.value[selectedMethod.value])
 const selectedCurrency = computed(() => normalizePaymentCurrency(selectedLimit.value?.currency))
+const selectedMethodLabel = computed(() =>
+  selectedLimit.value?.display_name || t(`payment.methods.${selectedMethod.value}`, selectedMethod.value)
+)
+const methodSpecificLimits = computed(() => Object.values(visibleMethods.value).some(limit =>
+  normalizePaymentCurrency(limit.currency) !== selectedCurrency.value ||
+  limit.single_min !== selectedLimit.value?.single_min ||
+  limit.single_max !== selectedLimit.value?.single_max
+))
 const localeCode = computed(() => {
   const raw = i18n.locale as unknown
   if (typeof raw === 'string') return raw
@@ -731,6 +751,16 @@ const localeCode = computed(() => {
     return String((raw as { value?: string }).value || '')
   }
   return undefined
+})
+
+const amountRange = computed(() => {
+  const min = selectedLimit.value?.single_min
+  const max = selectedLimit.value?.single_max
+  const format = (n: number) => currencySymbol(selectedCurrency.value) + n.toLocaleString(localeCode.value)
+  if (min && max) return `${format(min)} – ${format(max)}`
+  if (min) return `≥ ${format(min)}`
+  if (max) return `≤ ${format(max)}`
+  return ''
 })
 
 function currencyFractionDigits(currency: string): number {
@@ -772,16 +802,28 @@ function formatSelectedSubscriptionPaymentAmount(value: number): string {
 
 // 充值优惠：阈值按输入金额命中；赠金模式按到账基数（输入 × 倍率）加赠送，折扣模式按百分比减实付。
 // 与后端 quoteRechargeBonus 一致；渠道限额、手续费、实付都按折后基数（payBaseAmount）计算，提交仍发送输入金额。
-const bonusQuote = computed(() => quoteRechargeBonus(rechargeBonusTiers.value, validAmount.value, {
-  multiplier: balanceRechargeMultiplier.value,
-  mode: rechargeBonusMode.value,
-  currencyDigits: currencyFractionDigits(selectedCurrency.value),
-}))
+function quoteAmount(value: number, currency = selectedCurrency.value) {
+  return quoteRechargeBonus(rechargeBonusTiers.value, value, {
+    multiplier: balanceRechargeMultiplier.value,
+    mode: rechargeBonusMode.value,
+    currencyDigits: currencyFractionDigits(currency),
+  })
+}
+const bonusQuote = computed(() => quoteAmount(validAmount.value))
 const payBaseAmount = computed(() => bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
 const creditedAmount = computed(() => bonusQuote.value.credited)
 const showBonusRow = computed(() => bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
 const balanceAfterRecharge = computed(() => (user.value?.balance ?? 0) + creditedAmount.value)
+
+// 每个候选方式按自身币种舍入并校验，避免跨精度折扣在两个限额边界间反复切换。
+function rechargeFitsMethod(value: number, type: string): boolean {
+  const currency = normalizePaymentCurrency(visibleMethods.value[type]?.currency)
+  const base = value === validAmount.value && currency === selectedCurrency.value
+    ? payBaseAmount.value
+    : quoteAmount(value, currency).payBase
+  return amountFitsMethod(base, type)
+}
 
 const methodOptions = computed<PaymentMethodOption[]>(() =>
   enabledMethods.value.map((type) => {
@@ -790,7 +832,7 @@ const methodOptions = computed<PaymentMethodOption[]>(() =>
       type,
       display_name: ml?.display_name,
       fee_rate: ml?.fee_rate ?? 0,
-      available: ml?.available !== false && amountFitsMethod(payBaseAmount.value, type),
+      available: ml?.available !== false && rechargeFitsMethod(validAmount.value, type),
     }
   })
 )
@@ -810,7 +852,7 @@ const totalAmount = computed(() =>
 const amountError = computed(() => {
   if (validAmount.value <= 0) return ''
   // No method can handle this amount
-  if (!enabledMethods.value.some((m) => amountFitsMethod(payBaseAmount.value, m))) {
+  if (!methodOptions.value.some(option => option.available)) {
     return t('payment.amountNoMethod')
   }
   // Selected method can't handle this amount (but others can)
@@ -871,15 +913,36 @@ const canSubmitSubscription = computed(() =>
     && selectedLimit.value?.available !== false
 )
 
-// Auto-switch to first available method when current selection can't handle the amount
-watch(() => [payBaseAmount.value, selectedMethod.value] as const, ([amt, method]) => {
-  if (amt <= 0 || amountFitsMethod(amt, method)) return
-  const available = enabledMethods.value.find((m) => amountFitsMethod(amt, m))
-  if (available) selectedMethod.value = available
+// 快捷金额预览与实际自动切换都按折后金额匹配支付方式。
+function methodForAmount(value: number, method: string): string {
+  if (value <= 0 || rechargeFitsMethod(value, method)) return method
+  return enabledMethods.value.find(m => rechargeFitsMethod(value, m)) ?? method
+}
+
+const methodCurrencies = computed(() => new Set(
+  Object.values(visibleMethods.value).map(limit => normalizePaymentCurrency(limit.currency))
+))
+
+// 不同精度下的折扣金额以选中后的收据为准。
+const deferShortcutQuote = computed(() =>
+  rechargeBonusMode.value === 'discount' && rechargeBonusTiers.value.length > 0 &&
+  new Set(Array.from(methodCurrencies.value, currencyFractionDigits)).size > 1
+)
+
+const shortcutCurrencies = computed(() => {
+  if (deferShortcutQuote.value || methodCurrencies.value.size <= 1) return
+  const currencies: Record<number, string> = {}
+  for (const value of quickAmounts.value) {
+    const target = methodForAmount(value, selectedMethod.value)
+    currencies[value] = normalizePaymentCurrency(visibleMethods.value[target]?.currency)
+  }
+  return currencies
 })
 
-// Payment button class: follows selected payment method color
-// Submit buttons share the editorial ink style regardless of the selected method
+watch(() => [validAmount.value, selectedMethod.value] as const, ([amt, method]) => {
+  selectedMethod.value = methodForAmount(amt, method)
+})
+
 const inkButtonClass = 'bg-gray-950 text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-dark-50 dark:text-dark-950 dark:hover:bg-white'
 const hasHelpContent = computed(() => Boolean(checkout.value.help_text || checkout.value.help_image_url))
 // Recharge form renders its own two-column layout with the help card in the aside
@@ -1339,3 +1402,155 @@ onMounted(async () => {
   }
 })
 </script>
+
+<style scoped>
+.cashier {
+  --gutter: 36px;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  @apply gap-6;
+}
+
+.balance-banner {
+  min-height: clamp(160px, 21svh, 206px);
+  background: radial-gradient(ellipse at 75% 100%, #e7bea871, transparent 64%),
+    linear-gradient(113deg, #fbf1e6, #f7eada 55%, #f1d6bd);
+  box-shadow: inset 0 1px 1px #fff7ed, 0 2px 3px #39261408;
+}
+
+.dark .balance-banner {
+  background: linear-gradient(110deg, #39312c, #4b362c 55%, #664336);
+  box-shadow: inset 0 1px #ffffff0a;
+}
+
+.balance-banner::after {
+  content: '';
+  @apply pointer-events-none absolute inset-y-0 right-[3%] -z-10 w-[42%];
+  background: url('@/assets/recharge-wallet.svg') right center / contain no-repeat;
+}
+
+.cashier-panel {
+  @apply min-w-0 rounded-4xl;
+  padding: clamp(26px, 3.8svh, 40px) var(--gutter);
+}
+
+.cashier-heading { @apply mb-6 flex items-center justify-between gap-3; }
+.cashier h3 { @apply shrink-0 font-serif text-[22px] font-normal leading-7; }
+.providers { @apply mt-8 pt-7; }
+
+.receipt {
+  --paper: #fffdf8;
+  --edge: #e3dbcc;
+  background: linear-gradient(168deg, #fffaf1, var(--paper) 45%);
+  border-color: var(--edge);
+  box-shadow: 0 1px 3px #3c251607, 0 6px 14px #48352606;
+  @apply rounded-b-md;
+}
+
+.dark .receipt {
+  --paper: #34312d;
+  --edge: #4b453e;
+  background: linear-gradient(168deg, #3f3731, var(--paper) 45%);
+}
+
+/* 撕边和两侧缺口随收据高度、内边距及主题变化。 */
+.receipt::after {
+  content: '';
+  @apply absolute -inset-x-px -bottom-1.5 h-[9px];
+  background: conic-gradient(from 315deg at 50% 100%, var(--paper) 89deg, transparent 91deg) 0 0 / 14px 9px repeat-x;
+  filter: drop-shadow(0 1px var(--edge));
+}
+
+.settlement::before, .settlement::after {
+  content: '';
+  @apply absolute -top-3 h-[22px] w-3 bg-gray-50 dark:bg-dark-950;
+  border: 1px solid var(--edge);
+}
+
+.settlement::before {
+  left: calc(-1 * var(--gutter) - 1px);
+  @apply rounded-r-full border-l-0;
+}
+
+.settlement::after {
+  right: calc(-1 * var(--gutter) - 1px);
+  @apply rounded-l-full border-r-0;
+}
+
+.receipt .cashier-heading { @apply mb-7; }
+.receipt dl { @apply flex flex-col; }
+.receipt dl > div { @apply flex items-center justify-between gap-3; }
+.receipt dt { @apply text-gray-600 dark:text-dark-300; }
+.receipt dd { @apply min-w-0 break-words text-right; }
+.breakdown { @apply gap-5; }
+.forecast { @apply my-7 gap-4 border-t pt-6; }
+.receipt-help { @apply mt-4 text-[13px]; }
+.receipt-help .markdown-body { font-size: inherit; line-height: inherit; color: inherit; }
+.receipt-help :deep(p:only-child) { margin: 0; line-height: inherit; }
+.total strong::first-letter { font-size: 0.62em; }
+
+@media (max-width: 1250px), (max-height: 800px) {
+  .cashier { --gutter: 24px; @apply gap-5; }
+  .cashier-panel { @apply py-6; }
+  .cashier-heading, .receipt .cashier-heading { @apply mb-5; }
+  .providers { @apply mt-6 pt-5; }
+  .breakdown { @apply gap-4; }
+  .forecast { @apply my-5 pt-4; }
+  .settlement .btn { @apply mt-4; }
+  .receipt-help { @apply mt-3; }
+}
+
+@media (max-height: 800px) and (min-width: 800px) {
+  .cashier:only-child { margin-top: -12px; }
+  .balance-banner { min-height: 148px; }
+}
+
+@media (max-width: 1200px) {
+  .balance-banner { @apply pl-7; }
+  .owner { @apply pr-6; }
+  .balance { @apply pl-6; }
+  .balance-banner::after { right: 1%; }
+}
+
+@media (max-width: 1119px) {
+  .cashier {
+    --gutter: 20px;
+    @apply gap-4;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  }
+  .cashier-panel { @apply py-5; }
+  .balance strong { @apply text-4xl; }
+  .receipt-help { @apply text-xs; }
+}
+
+@media (max-width: 799px) {
+  .cashier {
+    --gutter: 16px;
+    @apply mx-auto max-w-xl grid-cols-1 gap-3;
+  }
+  .cashier-panel, .balance-banner { @apply rounded-lg py-3; }
+  .balance-banner { @apply min-h-0 flex-col items-start gap-2 pl-4 pr-[46%]; }
+  .balance-banner::after { @apply right-0 w-[49%]; }
+  .owner { @apply max-w-full pr-0; }
+  .owner h2 { @apply text-xl; }
+  .owner p { @apply mt-1 flex-wrap gap-1.5 text-xs; }
+  .balance { @apply max-w-full flex-row flex-wrap items-baseline gap-x-2 border-0 pl-0 text-xs; }
+  .balance strong, .total strong { @apply text-2xl; }
+  .balance small { @apply mr-0.5 text-base; }
+  .cashier-heading { @apply mb-3 gap-2; }
+  .cashier h3 { @apply text-lg; }
+  .providers { @apply mt-4 pt-4; }
+  .receipt { @apply rounded-t-[12px] rounded-b; }
+  .receipt .cashier-heading, .receipt .method-row, .receipt .breakdown:not(.has-adjustments) { display: none; }
+  .forecast, .breakdown { @apply m-0 gap-1 border-none pt-0; }
+  .has-adjustments { @apply mb-2; }
+  .settlement { @apply mt-3 flex flex-wrap items-center gap-3 pt-3; }
+  .settlement .btn { @apply mt-0 w-auto min-w-32; }
+  .total { @apply flex-auto flex-col gap-0.5 text-xs; }
+  .total strong { @apply max-w-full; }
+}
+
+@media (max-width: 365px) {
+  .balance-banner { @apply pr-[42%]; }
+  .balance-banner::after { @apply w-[44%]; }
+}
+</style>
