@@ -605,7 +605,9 @@ func TestSettingHandler_CustomHomeTemplate(t *testing.T) {
 		}
 		var resp response.Response
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-		return resp.Data.(map[string]any)
+		data, ok := resp.Data.(map[string]any)
+		require.True(t, ok)
+		return data
 	}
 
 	before, err := svc.GetAllSettings(context.Background())
