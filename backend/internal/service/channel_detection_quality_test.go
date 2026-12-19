@@ -48,7 +48,10 @@ func TestChannelDetectionQualityEvidence(t *testing.T) {
 		{"cool positive", "coherent,long,sag,pair,joined,pedal,seen,mounted,one,reach", 28, 30, 28, "none", detectionQualityNormal},
 		{"cool wing tip touches grip", "coherent,long,sag,pair,joined,pedal,seen,mounted,one,grip", 29, 30, 29, "none", detectionQualityNormal},
 		{"short wedge and hanging feet", detectionHangingFeet, 16, 13, 13, "missing_core_evidence", detectionQualityObvious},
-		{"free wing with real pedaling", "coherent,long,sag,pair,joined,pedal,seen,mounted,one,free", 25, 30, 25, "none", detectionQualityNormal},
+		{"production Economy evidence, one claimed pedal and no steering", "coherent,long,sag,pair,joined,pedal,seen,mounted,one,free", 25, 13, 13, "single_foot_without_steering", detectionQualityObvious},
+		{"one supported foot and other hidden without steering", "coherent,long,sag,pair,joined,pedal,seen,mounted,one_hidden,free", 25, 24, 24, "single_foot_unconfirmed_steering", detectionQualitySuspected},
+		{"one supported foot and other hidden with steering", "coherent,long,sag,pair,joined,pedal,seen,mounted,one_hidden,reach", 28, 30, 28, "none", detectionQualityNormal},
+		{"both feet firmly pedaling and free wing", "coherent,long,sag,pair,joined,pedal,seen,mounted,both,free", 26, 30, 26, "none", detectionQualityNormal},
 		{"occluded feet and firm grip", "coherent,long,sag,pair,joined,pedal,seen,mounted,hidden,grip", 27, 30, 27, "none", detectionQualityNormal},
 		{"occluded feet without grip", "coherent,long,sag,pair,joined,pedal,seen,mounted,hidden,reach", 26, 24, 24, "unconfirmed_pedaling", detectionQualitySuspected},
 		{"feet omitted", "coherent,long,sag,pair,joined,pedal,seen,mounted,unclear,grip", 27, 24, 24, "unconfirmed_pedaling", detectionQualitySuspected},
@@ -72,7 +75,8 @@ func TestChannelDetectionQualityEvidence(t *testing.T) {
 		{"dangle without reach", "coherent,long,sag,pair,joined,crank,seen,mounted,dangle,free", 20, 13, 13, "unsupported_feet_without_steering", detectionQualityObvious},
 		{"flat bill and no riding action", "coherent,long,flat,pair,joined,crank,seen,mounted,one,free", 22, 13, 13, "bill_defect_without_riding", detectionQualityObvious},
 		{"short bill and no riding action", "coherent,short,sag,pair,joined,pedal,seen,mounted,unclear,free", 21, 13, 13, "bill_defect_without_riding", detectionQualityObvious},
-		{"unclear pouch and no riding action", "coherent,long,unclear,pair,joined,crank,seen,mounted,one,free", 23, 24, 23, "unclear_core_evidence", detectionQualitySuspected},
+		{"unclear pouch and no riding action", "coherent,long,unclear,pair,joined,crank,seen,mounted,one,free", 23, 13, 13, "single_foot_without_steering", detectionQualityObvious},
+		{"one pedal and unclear steering", "coherent,long,sag,pair,joined,pedal,seen,mounted,one,unclear", 27, 24, 24, "single_foot_unconfirmed_steering", detectionQualitySuspected},
 		{"unclear bill", "coherent,unclear,sag,pair,joined,pedal,seen,mounted,both,grip", 29, 24, 24, "unclear_core_evidence", detectionQualitySuspected},
 		{"flat alone", "coherent,long,flat,pair,joined,pedal,seen,mounted,both,grip", 28, 24, 24, "unclear_core_evidence", detectionQualitySuspected},
 		{"unclear wheels", "coherent,long,sag,unclear,joined,pedal,seen,mounted,both,grip", 29, 24, 24, "unclear_core_evidence", detectionQualitySuspected},
@@ -99,7 +103,7 @@ func TestChannelDetectionQualityEvidence(t *testing.T) {
 			require.Equal(t, test.reason, score.CapReason)
 			require.Equal(t, test.final, score.FinalScore)
 			require.Equal(t, test.want, score.quality())
-			require.Equal(t, "pelican-riding-v4", score.RulesVersion)
+			require.Equal(t, "pelican-riding-v5", score.RulesVersion)
 		})
 	}
 }
@@ -126,7 +130,7 @@ var detectionObservationOptions = [...][]string{
 	{"coherent", "unclear", "missing", "fragmented"}, {"long", "unclear", "short"}, {"sag", "unclear", "flat"},
 	{"pair", "unclear", "missing"}, {"joined", "unclear", "broken"}, {"pedal", "crank", "unclear", "absent"},
 	{"seen", "unclear", "absent"}, {"mounted", "unclear", "apart"},
-	{"both", "one", "hidden", "unclear", "dangle", "perch", "cycling"}, {"grip", "reach", "unclear", "free"},
+	{"both", "one", "hidden", "unclear", "dangle", "perch", "cycling", "one_hidden"}, {"grip", "reach", "unclear", "free"},
 }
 
 func TestChannelDetectionQualitySingleMisreadStillObvious(t *testing.T) {
@@ -148,17 +152,17 @@ func TestChannelDetectionQualitySingleMisreadStillObvious(t *testing.T) {
 			}
 		}
 	}
-	require.Equal(t, 54, variants)
+	require.Equal(t, 56, variants)
 }
 
 func TestChannelDetectionQualityExhaustiveScoring(t *testing.T) {
 	// Each row follows the corresponding wire values in detectionObservationOptions.
 	points := [...][]int{
 		{4, 2, 0, 0}, {2, 1, 0}, {2, 1, 0}, {2, 1, 0}, {2, 1, 0},
-		{3, 2, 1, 0}, {2, 1, 0}, {4, 2, 0}, {5, 4, 2, 2, 0, 0, 3}, {4, 3, 2, 0},
+		{3, 2, 1, 0}, {2, 1, 0}, {4, 2, 0}, {5, 4, 2, 2, 0, 0, 3, 4}, {4, 3, 2, 0},
 	}
 	counts := make(map[channelDetectionQuality]int)
-	for variant := range 326592 {
+	for variant := range 373248 {
 		var fields [10]string
 		var weights [10]int
 		n := variant
@@ -184,7 +188,7 @@ func TestChannelDetectionQualityExhaustiveScoring(t *testing.T) {
 		counts[score.quality()]++
 	}
 	require.Equal(t, map[channelDetectionQuality]int{
-		detectionQualityObvious: 296889, detectionQualitySuspected: 29684, detectionQualityNormal: 19,
+		detectionQualityObvious: 338939, detectionQualitySuspected: 34288, detectionQualityNormal: 21,
 	}, counts)
 }
 
@@ -213,7 +217,8 @@ func TestChannelDetectionQualityLegacyEvidenceRoundTrip(t *testing.T) {
 		"drive":"crank","bar":"seen","mount":"mounted","legs":"cycling","wing":"reach"},
 		"subscores":{"pelican":2,"bicycle":2,"controls":1,"support":2,"action":1},
 		"raw_score":8,"score_cap":8,"cap_reason":"riding_pose","final_score":8}`
-	for old, want := range map[string]channelDetectionQuality{v1: detectionQualitySuspected, v2: detectionQualitySuspected, v3: detectionQualityNormal} {
+	const v4 = `{"sample_id":"prior","rules_version":"pelican-riding-v4","observations":{"bird":"coherent","bill":"long","pouch":"sag","wheels":"pair","frame":"joined","drive":"pedal","bar":"seen","mount":"mounted","legs":"one","wing":"free"},"subscores":{"pelican":8,"bicycle":4,"controls":2,"support":4,"action":7},"raw_score":25,"score_cap":30,"cap_reason":"none","final_score":25}`
+	for old, want := range map[string]channelDetectionQuality{v1: detectionQualitySuspected, v2: detectionQualitySuspected, v3: detectionQualityNormal, v4: detectionQualityNormal} {
 		var sample ChannelDetectionSample
 		require.NoError(t, json.Unmarshal([]byte(`{"vision_evidence":`+old+`}`), &sample))
 		require.NotNil(t, sample.VisionEvidence)
