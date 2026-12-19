@@ -23,27 +23,33 @@ async function scrollTo(y: number) {
   await nextTick()
 }
 
-it('condenses on downward travel and expands only after a deliberate reversal', async () => {
+it('keeps the floating dock visible while morphing the brand on scroll', async () => {
   const dock = header()
   await dock.setProps({ travel: 10 })
+  expect(dock.classes()).not.toContain('scrolled')
   expect(dock.classes()).not.toContain('condensed')
   await dock.setProps({ travel: 120 })
-  expect(dock.classes()).toContain('condensed')
-  expect(dock.get('nav').attributes('inert')).toBeDefined()
-  await dock.setProps({ travel: 117 })
-  expect(dock.classes()).toContain('condensed')
-  await dock.setProps({ travel: 91 })
+  expect(dock.classes()).toContain('scrolled')
   expect(dock.classes()).not.toContain('condensed')
   expect(dock.get('nav').attributes('inert')).toBeUndefined()
+  await dock.setProps({ travel: 20 })
+  expect(dock.classes()).toContain('scrolled')
+  await dock.setProps({ travel: 0 })
+  expect(dock.classes()).not.toContain('scrolled')
 })
 
-it('leaves no drop button and restores keyboard access on Tab', async () => {
+it('keeps keyboard access available throughout the floating dock', async () => {
   const dock = header()
   await dock.setProps({ travel: 240 })
-  expect(dock.classes()).toContain('condensed')
+  expect(dock.classes()).toContain('scrolled')
+  expect(dock.classes()).not.toContain('condensed')
+  expect(dock.get('nav').attributes('inert')).toBeUndefined()
+  expect(dock.get('.brand').attributes('inert')).toBeUndefined()
+  expect(dock.get('.right').attributes('inert')).toBeUndefined()
   expect(dock.find('.drop').exists()).toBe(false)
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
   await nextTick()
+  expect(dock.classes()).toContain('scrolled')
   expect(dock.classes()).not.toContain('condensed')
   expect(dock.get('nav').attributes('inert')).toBeUndefined()
 })

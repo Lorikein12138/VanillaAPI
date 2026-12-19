@@ -790,7 +790,10 @@ export default {
         homeContentIframeWarning:
           '⚠️ iframe 模式提示：部分网站设置了 X-Frame-Options 或 CSP 安全策略，禁止被嵌入到 iframe 中。如果页面显示空白或报错，请确认目标网站允许被嵌入，或考虑使用 HTML 模式自行构建页面内容。',
         compactHome: '简洁首页',
-        compactHomeHint: '未设置自定义首页内容时，展示简洁的站点信息页面。',
+        compactHomeHint: '未填写首页内容且未启用自定义模板时，用简洁的站点信息页替代默认首页。',
+        customHome: '自定义首页',
+        customHomeHint: '启用后可选择内置模板。首页内容（HTML 或链接）优先于模板，模板优先于简洁首页。',
+        customHomeTemplate: '首页模板',
         hideCcsImportButton: '隐藏 CCS 导入按钮',
         hideCcsImportButtonHint: '启用后将在 API Keys 页面隐藏"导入 CCS"按钮'
       },

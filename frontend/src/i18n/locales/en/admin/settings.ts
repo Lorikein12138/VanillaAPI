@@ -795,7 +795,10 @@ export default {
         homeContentHint: 'Customize the home page content. Supports Markdown/HTML. If you enter a URL (starting with http:// or https://), it will be used as an iframe src to embed an external page. When set, the default status information will no longer be displayed.',
         homeContentIframeWarning: '⚠️ iframe mode note: Some websites have X-Frame-Options or CSP security policies that prevent embedding in iframes. If the page appears blank or shows an error, please verify the target website allows embedding, or consider using HTML mode to build your own content.',
         compactHome: 'Compact Home Page',
-        compactHomeHint: 'Show a restrained site identity page when no custom home page content is set.',
+        compactHomeHint: 'Replace the default home page with a simple site overview when no content or template is active.',
+        customHome: 'Custom Home Page',
+        customHomeHint: 'Choose a built-in template. Home page content (HTML or URL) takes priority over the template, which takes priority over the compact home page.',
+        customHomeTemplate: 'Home Page Template',
         hideCcsImportButton: 'Hide CCS Import Button',
         hideCcsImportButtonHint: 'When enabled, the "Import to CCS" button will be hidden on the API Keys page'
       },

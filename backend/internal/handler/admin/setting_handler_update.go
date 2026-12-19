@@ -163,6 +163,8 @@ type UpdateSettingsRequest struct {
 	DocURL                      string                `json:"doc_url"`
 	HomeContent                 string                `json:"home_content"`
 	CompactHomeEnabled          bool                  `json:"compact_home_enabled"`
+	CustomHomeEnabled           *bool                 `json:"custom_home_enabled"`
+	CustomHomeTemplate          *string               `json:"custom_home_template"`
 	HideCcsImportButton         bool                  `json:"hide_ccs_import_button"`
 	PurchaseSubscriptionEnabled *bool                 `json:"purchase_subscription_enabled"`
 	PurchaseSubscriptionURL     *string               `json:"purchase_subscription_url"`
@@ -512,6 +514,18 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	omitted := omittedSettingKeys(sentFields)
 	if req.GatewayAdaptiveSchedulingEnabled == nil {
 		omitted[service.SettingKeyGatewayAdaptiveSchedulingEnabled] = struct{}{}
+	}
+	if req.CustomHomeEnabled == nil {
+		omitted[service.SettingKeyCustomHomeEnabled] = struct{}{}
+	}
+	if req.CustomHomeTemplate == nil {
+		// Enabling on an older installation also persists the default template.
+		if req.CustomHomeEnabled == nil || !*req.CustomHomeEnabled {
+			omitted[service.SettingKeyCustomHomeTemplate] = struct{}{}
+		}
+	} else if err := service.ValidateCustomHomeTemplate(*req.CustomHomeTemplate); err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
 	if req.ModelPlazaShowOfficialPricing == nil {
 		omitted[service.SettingKeyModelPlazaShowOfficialPricing] = struct{}{}
@@ -1687,6 +1701,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		DocURL:                                 req.DocURL,
 		HomeContent:                            req.HomeContent,
 		CompactHomeEnabled:                     req.CompactHomeEnabled,
+		CustomHomeEnabled:                      boolValueOrDefault(req.CustomHomeEnabled, previousSettings.CustomHomeEnabled),
+		CustomHomeTemplate:                     stringSetting(req.CustomHomeTemplate, previousSettings.CustomHomeTemplate),
 		HideCcsImportButton:                    req.HideCcsImportButton,
 		PurchaseSubscriptionEnabled:            purchaseEnabled,
 		PurchaseSubscriptionURL:                purchaseURL,
@@ -2360,6 +2376,8 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		DocURL:                                                 updatedSettings.DocURL,
 		HomeContent:                                            updatedSettings.HomeContent,
 		CompactHomeEnabled:                                     updatedSettings.CompactHomeEnabled,
+		CustomHomeEnabled:                                      updatedSettings.CustomHomeEnabled,
+		CustomHomeTemplate:                                     updatedSettings.CustomHomeTemplate,
 		HideCcsImportButton:                                    updatedSettings.HideCcsImportButton,
 		PurchaseSubscriptionEnabled:                            updatedSettings.PurchaseSubscriptionEnabled,
 		PurchaseSubscriptionURL:                                updatedSettings.PurchaseSubscriptionURL,

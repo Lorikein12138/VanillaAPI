@@ -70,6 +70,8 @@ function buildPublicSettings(overrides: Partial<WeChatPublicSettings> = {}): WeC
     doc_url: '',
     home_content: '',
     compact_home_enabled: false,
+    custom_home_enabled: false,
+    custom_home_template: 'vanillaapi',
     hide_ccs_import_button: false,
     payment_enabled: false,
     table_default_page_size: 20,

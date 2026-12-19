@@ -67,6 +67,8 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyAPIKeyACLTrustForwardedIP:                 "true",
 		SettingKeyForwardedClientIPHeaders:                  string(forwardedClientIPHeadersJSON),
 		settingKeyForwardedClientIPModeV2:                   "true",
+		SettingKeyCustomHomeEnabled:                         "false",
+		SettingKeyCustomHomeTemplate:                        HomeTemplateVanillaAPI,
 		SettingKeySiteName:                                  "Sub2API",
 		SettingKeySiteLogo:                                  "",
 		SettingKeyPurchaseSubscriptionEnabled:               "false",
@@ -293,6 +295,17 @@ func parseForwardedClientIPHeadersSetting(value string) ([]string, error) {
 	return normalized, nil
 }
 
+const HomeTemplateVanillaAPI = "vanillaapi"
+
+// Never activate a different template for a stale or unrecognized identifier.
+func parseCustomHome(settings map[string]string) (bool, string) {
+	template := settings[SettingKeyCustomHomeTemplate]
+	if template != HomeTemplateVanillaAPI {
+		return false, HomeTemplateVanillaAPI
+	}
+	return settings[SettingKeyCustomHomeEnabled] == "true", template
+}
+
 // parseSettings 解析设置到结构体
 func (s *SettingService) parseSettings(settings map[string]string) *SystemSettings {
 	emailVerifyEnabled := settings[SettingKeyEmailVerifyEnabled] == "true"
@@ -321,6 +334,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 			forwardedClientIPHeaders = parsed
 		}
 	}
+	customHomeEnabled, customHomeTemplate := parseCustomHome(settings)
 	result := &SystemSettings{
 		RegistrationEnabled:                    settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                     emailVerifyEnabled,
@@ -370,6 +384,8 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		DocURL:                                 settings[SettingKeyDocURL],
 		HomeContent:                            settings[SettingKeyHomeContent],
 		CompactHomeEnabled:                     settings[SettingKeyCompactHomeEnabled] == "true",
+		CustomHomeEnabled:                      customHomeEnabled,
+		CustomHomeTemplate:                     customHomeTemplate,
 		HideCcsImportButton:                    settings[SettingKeyHideCcsImportButton] == "true",
 		PurchaseSubscriptionEnabled:            settings[SettingKeyPurchaseSubscriptionEnabled] == "true",
 		PurchaseSubscriptionURL:                strings.TrimSpace(settings[SettingKeyPurchaseSubscriptionURL]),

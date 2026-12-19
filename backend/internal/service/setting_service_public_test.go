@@ -334,3 +334,25 @@ func TestSettingService_GetPublicSettings_MCPEnabledFollowsExplicitPublicURL(t *
 		require.Contains(t, string(encoded), fmt.Sprintf(`"mcp_enabled":%t`, tc.want))
 	}
 }
+
+func TestSettingService_CustomHomeInjection(t *testing.T) {
+	for _, tc := range []struct {
+		template string
+		enabled  bool
+	}{
+		{"vanillaapi", true},
+		{"unknown", false},
+	} {
+		repo := &settingPublicRepoStub{values: map[string]string{
+			"custom_home_enabled": "true", "custom_home_template": tc.template,
+		}}
+		raw, err := NewSettingService(repo, &config.Config{}).GetPublicSettingsForInjection(context.Background())
+		require.NoError(t, err)
+		body, err := json.Marshal(raw)
+		require.NoError(t, err)
+		var data map[string]any
+		require.NoError(t, json.Unmarshal(body, &data))
+		require.Equal(t, tc.enabled, data["custom_home_enabled"])
+		require.Equal(t, "vanillaapi", data["custom_home_template"])
+	}
+}

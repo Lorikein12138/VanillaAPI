@@ -195,7 +195,7 @@ func TestChannelDetectionCustomVisionProtocols(t *testing.T) {
 			require.Equal(t, detectionQualityNormal, result.final)
 			require.Equal(t, detectionReviewVision, result.source)
 			require.NotNil(t, result.score)
-			require.Equal(t, 10, result.score.FinalScore)
+			require.Equal(t, 30, result.score.FinalScore)
 		})
 	}
 }

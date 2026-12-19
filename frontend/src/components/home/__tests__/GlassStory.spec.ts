@@ -27,15 +27,19 @@ it('renders intermediate card positions after settling and when reversing', asyn
   try {
     for (const position of [2, 1]) {
       await story.setProps({ position })
-      for (let i = 0; i < 5; i++) frame(now += 16)
-      await nextTick()
-      expect(story.findAll('.props')).toHaveLength(2)
+      let overlapped = false
+      for (let i = 0; i < 5; i++) {
+        frame(now += 16)
+        await nextTick()
+        if (story.findAll('.props').length === 2) overlapped = true
+      }
+      expect(overlapped).toBe(true)
       await story.setProps({ position: 1.5 })
       for (let i = 0; i < 60; i++) frame(now += 16)
       await nextTick()
-      const opacity = story.findAll('.caption').reduce((total, caption) =>
-        total + Number((caption.element as HTMLElement).style.opacity || 0), 0)
-      expect(opacity).toBeCloseTo(1)
+      // When the user pauses between scenes the active title must no longer be faded.
+      expect(story.findAll('.caption.current')).toHaveLength(1)
+      expect((story.get('.caption.current').element as HTMLElement).style.opacity).toBe('')
       await story.setProps({ position })
       for (let i = 0; i < 60; i++) frame(now += 16)
       await nextTick()

@@ -15,40 +15,19 @@ export function useStoryNavigation() {
     if (!element) return
     const root = element
     let height = root.clientHeight || window.innerHeight
-    let alignTimer: number | undefined
-    let alignTarget: number | undefined
-    let touch = false
-    function input(event: PointerEvent) {
-      touch = event.pointerType === 'touch'
-    }
-    function finishTouch() {
-      if (touch && alignTarget !== undefined) move(alignTarget)
-    }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     function readScroll() {
       height = root.clientHeight || window.innerHeight
-      const forward = root.scrollTop > travel.value
       travel.value = Math.max(0, root.scrollTop)
       const distance = travel.value / height
       // Separate the two thresholds so a small reversal cannot flash the finale.
       const end = distance >= lastScene + (atEnd.value ? .15 : .35)
       position.value = end ? finale : Math.min(distance, lastScene)
       if (!end && resources.value) resources.value.scrollTop = 0
-      window.clearTimeout(alignTimer)
-      alignTarget = undefined
-      // Leave the native scroll position alone unless text is between titles.
-      if (Math.abs(distance - Math.round(distance)) > .4 && distance < lastScene) {
-        alignTarget = forward ? Math.ceil(distance) : Math.floor(distance)
-        alignTimer = window.setTimeout(() => {
-          if (alignTarget !== undefined && !root.matches(':active')) move(alignTarget)
-        }, touch ? 100 : 360)
-      }
     }
 
     function move(next: number, instant = false) {
-      window.clearTimeout(alignTimer)
-      alignTarget = undefined
       const top = Math.max(0, Math.min(next, range)) * height
       if (instant || reduced.matches) {
         root.scrollTop = top
@@ -77,15 +56,10 @@ export function useStoryNavigation() {
     }
 
     root.style.setProperty('--story-range', range * 100 + '%')
-    root.addEventListener('pointerdown', input)
-    root.addEventListener('scrollend', finishTouch)
     root.addEventListener('scroll', readScroll, { passive: true })
     window.addEventListener('resize', resize)
     window.addEventListener('keydown', key)
     cleanup(() => {
-      window.clearTimeout(alignTimer)
-      root.removeEventListener('pointerdown', input)
-      root.removeEventListener('scrollend', finishTouch)
       root.removeEventListener('scroll', readScroll)
       window.removeEventListener('resize', resize)
       window.removeEventListener('keydown', key)

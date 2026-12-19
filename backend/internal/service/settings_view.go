@@ -157,6 +157,8 @@ type SystemSettings struct {
 	DocURL                      string
 	HomeContent                 string
 	CompactHomeEnabled          bool
+	CustomHomeEnabled           bool
+	CustomHomeTemplate          string
 	HideCcsImportButton         bool
 	PurchaseSubscriptionEnabled bool
 	PurchaseSubscriptionURL     string
@@ -365,6 +367,8 @@ type PublicSettings struct {
 	DocURL                              string
 	HomeContent                         string
 	CompactHomeEnabled                  bool
+	CustomHomeEnabled                   bool
+	CustomHomeTemplate                  string
 	HideCcsImportButton                 bool
 
 	PurchaseSubscriptionEnabled bool
