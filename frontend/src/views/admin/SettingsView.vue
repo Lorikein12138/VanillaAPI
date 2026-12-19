@@ -6736,6 +6736,36 @@
                 <Toggle v-model="form.compact_home_enabled" data-testid="compact-home-toggle" />
               </div>
 
+              <div class="space-y-4 border-t border-gray-100 pt-4 dark:border-dark-700">
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <label for="custom-home-enabled" class="font-medium text-gray-900 dark:text-white">
+                      {{ t("admin.settings.site.customHome") }}
+                    </label>
+                    <p id="custom-home-hint" class="text-sm text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.site.customHomeHint") }}
+                    </p>
+                  </div>
+                  <Toggle
+                    id="custom-home-enabled"
+                    v-model="form.custom_home_enabled"
+                    aria-describedby="custom-home-hint"
+                    data-testid="custom-home-toggle"
+                  />
+                </div>
+                <div v-if="form.custom_home_enabled">
+                  <label for="custom-home-template" class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    {{ t("admin.settings.site.customHomeTemplate") }}
+                  </label>
+                  <Select
+                    id="custom-home-template"
+                    v-model="form.custom_home_template"
+                    :aria-label="t('admin.settings.site.customHomeTemplate')"
+                    :options="[{ value: 'vanillaapi', label: 'VanillaAPI' }]"
+                  />
+                </div>
+              </div>
+
               <!-- Hide CCS Import Button -->
               <div
                 class="flex items-center justify-between border-t border-gray-100 pt-4 dark:border-dark-700"
@@ -9888,6 +9918,8 @@ const form = reactive<SettingsForm>({
   doc_url: "",
   home_content: "",
   compact_home_enabled: false,
+  custom_home_enabled: false,
+  custom_home_template: "vanillaapi",
   backend_mode_enabled: false,
   hide_ccs_import_button: false,
   payment_enabled: false,
@@ -11628,6 +11660,8 @@ async function saveSettings() {
       doc_url: form.doc_url,
       home_content: form.home_content,
       compact_home_enabled: form.compact_home_enabled,
+      custom_home_enabled: form.custom_home_enabled,
+      custom_home_template: form.custom_home_template,
       backend_mode_enabled: form.backend_mode_enabled,
       hide_ccs_import_button: form.hide_ccs_import_button,
       table_default_page_size: form.table_default_page_size,

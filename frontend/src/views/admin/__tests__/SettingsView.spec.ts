@@ -431,6 +431,8 @@ const baseSettingsResponse = {
   doc_url: "",
   home_content: "",
   compact_home_enabled: false,
+  custom_home_enabled: false,
+  custom_home_template: "vanillaapi",
   hide_ccs_import_button: false,
   table_default_page_size: 20,
   table_page_size_options: [10, 20, 50, 100],
@@ -936,6 +938,26 @@ describe("admin SettingsView payment visible method controls", () => {
         { ...menuItems[0], hide_open_button: true },
         { ...menuItems[1], hide_open_button: false },
       ],
+    }));
+    wrapper.unmount();
+  });
+
+  it("selects a built-in home template independently of compact mode", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="custom-home-toggle"]');
+    expect(toggle.element.checked).toBe(false);
+    expect(wrapper.find("#custom-home-template").exists()).toBe(false);
+    await toggle.setValue(true);
+    const template = wrapper.get<HTMLSelectElement>("#custom-home-template");
+    expect(template.element.value).toBe("vanillaapi");
+    expect(template.text()).toContain("VanillaAPI");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      custom_home_enabled: true,
+      custom_home_template: "vanillaapi",
+      compact_home_enabled: false,
     }));
     wrapper.unmount();
   });

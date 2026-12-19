@@ -54,6 +54,7 @@ function mountHome(settings: Record<string, unknown> = {}) {
   }
 
   return mount(HomeView, {
+    attachTo: document.body,
     global: {
       plugins: [createPinia()],
       stubs: {
@@ -63,6 +64,10 @@ function mountHome(settings: Record<string, unknown> = {}) {
       },
     },
   })
+}
+
+function mountVanilla(settings: Record<string, unknown> = {}) {
+  return mountHome({ custom_home_enabled: true, custom_home_template: 'vanillaapi', ...settings })
 }
 
 function compactDestination(wrapper: ReturnType<typeof mountHome>) {
@@ -93,7 +98,7 @@ describe('HomeView compact mode', () => {
   })
 
   it('renders custom HTML ahead of compact mode', () => {
-    const wrapper = mountHome({
+    const wrapper = mountVanilla({
       compact_home_enabled: true,
       home_content: '<section id="custom-home">Custom home</section>',
     })
@@ -103,7 +108,7 @@ describe('HomeView compact mode', () => {
   })
 
   it('renders custom URL content ahead of compact mode', () => {
-    const wrapper = mountHome({
+    const wrapper = mountVanilla({
       compact_home_enabled: true,
       home_content: ' https://example.com/home ',
     })
@@ -150,13 +155,44 @@ describe('HomeView compact mode', () => {
     const wrapper = mountHome(settings)
 
     expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(false)
+    expect(wrapper.find('.entry-home').exists()).toBe(false)
+    expect(wrapper.text()).toContain('home.features.unifiedGateway')
+    expect(wrapper.get('h1').text()).toContain('Test site')
+  })
+
+  it.each([false, true])('falls back on unknown template, compact=%s', (compact) => {
+    const wrapper = mountVanilla({ custom_home_template: 'unknown', compact_home_enabled: compact })
+    expect(wrapper.find('[data-testid="compact-home"]').exists()).toBe(compact)
+    expect(wrapper.find('canvas').exists()).toBe(false)
+    expect(wrapper.text().includes('home.features.unifiedGateway')).toBe(!compact)
+  })
+
+  it('ignores a disabled template and leaves navigation keys alone', async () => {
+    const wrapper = mountVanilla({ custom_home_enabled: false })
+    await flushPromises()
+    expect(wrapper.text()).toContain('home.features.unifiedGateway')
+    const event = new KeyboardEvent('keydown', { key: 'End', cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('chooses the template before compact mode and releases its key handler on unmount', async () => {
+    const wrapper = mountVanilla({ compact_home_enabled: true, home_content: '  ' })
+    await flushPromises()
     expect(wrapper.find('.entry-home').exists()).toBe(true)
     expect(wrapper.get('[data-testid="locale-switcher"]').attributes()).toHaveProperty('upward')
+    const key = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
+    wrapper.get('.credits > button').element.dispatchEvent(key)
+    expect(key.defaultPrevented).toBe(false)
+    wrapper.unmount()
+    const after = new KeyboardEvent('keydown', { key: 'End', cancelable: true })
+    window.dispatchEvent(after)
+    expect(after.defaultPrevented).toBe(false)
   })
 
   it('presents ten scenes with one heading and accessible actions', () => {
     const docs = 'https://blog.lorikein.com/docs/vanilla-api'
-    const wrapper = mountHome({ doc_url: docs, registration_enabled: true })
+    const wrapper = mountVanilla({ doc_url: docs, registration_enabled: true })
     expect(wrapper.findAll('.story h1')).toHaveLength(1)
     expect(wrapper.findAll('.story h2')).toHaveLength(9)
     expect(wrapper.get('.story h1').text()).toContain('home.entry.story.brand')
@@ -166,7 +202,7 @@ describe('HomeView compact mode', () => {
   })
 
   it('follows native scroll distance in both directions without intercepting the wheel', async () => {
-    const wrapper = mountHome()
+    const wrapper = mountVanilla()
     await flushPromises()
     const main = wrapper.get('main')
     Object.defineProperty(main.element, 'clientHeight', { value: 800 })
@@ -182,7 +218,7 @@ describe('HomeView compact mode', () => {
   })
 
   it('opens the final scene with End and resets the directory on restart', async () => {
-    const wrapper = mountHome({ model_plaza_enabled: true })
+    const wrapper = mountVanilla({ model_plaza_enabled: true })
     await flushPromises()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }))
     await flushPromises()
@@ -195,9 +231,14 @@ describe('HomeView compact mode', () => {
     expect(catalog.open).toBe(false)
   })
 
+  it('uses the configured support email in the template', () => {
+    const wrapper = mountVanilla({ contact_info: 'team@example.com' })
+    expect(wrapper.get('.resources a[href^="mailto:"]').attributes('href')).toBe('mailto:team@example.com')
+  })
+
   it('separates navigation and guest actions and keeps support links in the final scene', () => {
     const docs = 'https://blog.lorikein.com/docs/vanilla-api'
-    const wrapper = mountHome({ doc_url: docs, registration_enabled: true })
+    const wrapper = mountVanilla({ doc_url: docs, registration_enabled: true })
     expect(wrapper.get('header nav a').attributes('href')).toBe(docs)
     expect(wrapper.findAll('header nav a')).toHaveLength(1)
     expect(wrapper.get('header .right').findAllComponents(RouterLinkStub).map(l => l.props('to')))
@@ -213,7 +254,7 @@ describe('HomeView compact mode', () => {
   it.each([false, true])('shows only logout on the right when signed in (admin=%s)', async (admin) => {
     authStore.isAuthenticated = true
     authStore.isAdmin = admin
-    const header = mountHome({ doc_url: 'https://example.com/docs', registration_enabled: true }).get('header')
+    const header = mountVanilla({ doc_url: 'https://example.com/docs', registration_enabled: true }).get('header')
     expect(header.get('nav a').attributes('href')).toBe('https://example.com/docs')
     expect(header.get('nav').getComponent(RouterLinkStub).props('to'))
       .toBe(admin ? '/admin/dashboard' : '/dashboard')
@@ -224,7 +265,7 @@ describe('HomeView compact mode', () => {
   })
 
   it('only offers registration when enabled and signed out', () => {
-    const links = (enabled: boolean) => mountHome({ registration_enabled: enabled })
+    const links = (enabled: boolean) => mountVanilla({ registration_enabled: enabled })
       .findAllComponents(RouterLinkStub).map(link => link.props('to'))
     expect(links(false)).not.toContain('/register')
     expect(links(true)).toContain('/register')
@@ -286,7 +327,7 @@ describe('HomeView compact mode', () => {
   })
 
   it('does not fetch a protected catalog on the public home', () => {
-    mountHome({ model_plaza_enabled: true, model_plaza_require_auth: true })
+    mountVanilla({ model_plaza_enabled: true, model_plaza_require_auth: true })
     expect(getModelPlaza).not.toHaveBeenCalled()
   })
 
@@ -297,7 +338,7 @@ describe('HomeView compact mode', () => {
         { id: 2, models: [{name: 'claude-opus-5-5'}] },
       ]
     } as Awaited<ReturnType<typeof getModelPlaza>>)
-    const wrapper = mountHome({ model_plaza_enabled: true })
+    const wrapper = mountVanilla({ model_plaza_enabled: true })
     await flushPromises()
     expect(wrapper.findAll('.cards strong')).toHaveLength(2)
     await wrapper.findAll('.filters button')[2].trigger('click')
@@ -309,7 +350,7 @@ describe('HomeView compact mode', () => {
 
   it('keeps the home available if the model request fails', async () => {
     vi.mocked(getModelPlaza).mockRejectedValueOnce(new Error('offline'))
-    const wrapper = mountHome({ model_plaza_enabled: true })
+    const wrapper = mountVanilla({ model_plaza_enabled: true })
     await flushPromises()
     expect(wrapper.find('.catalog').exists()).toBe(false)
     expect(wrapper.findAll('.story h2')).toHaveLength(9)

@@ -49,17 +49,17 @@ const progress = ref(0)
 const mobile = ref(false)
 const current = computed(() => Math.round(progress.value))
 const visible = computed(() => [current.value-1,current.value,current.value+1]
-  .filter(s => s > 0 && s < 8 && (Math.abs(progress.value-s)<.94 || (s === 1 && progress.value < 1))))
+  .filter(s => s > 0 && s < 8 && Math.abs(progress.value-s)<.8))
 const clamp = (n:number) => Math.max(0, Math.min(n,1))
 const travel = computed(() => clamp(Math.min(progress.value,8-progress.value)*2.5))
 const visibility = computed(() => reduced.value ? Number(current.value===0 || current.value===8) : clamp((1-travel.value)*3))
+const moving = ref(0)
 function titleStyle(index: number) {
-  if (reduced.value || opening.value) return
+  if (index !== current.value || reduced.value || opening.value) return
   const offset = index - progress.value
   const distance = Math.abs(offset)
-  if (distance >= .6) return
-  const t = clamp((distance - .4) / .2)
-  const fade = t * t * (3 - 2 * t)
+  const t = clamp((distance - .38) / .12)
+  const fade = t * t * (3 - 2 * t) * .9 * moving.value
   if (!fade) return
   return {
     opacity: 1 - fade,
@@ -84,12 +84,15 @@ function placement([x,y,width,tilt]:number[], scene:number, i:number) {
   const crossesTitle = (y - 50) * delta < 0
   const stride = mobile.value && crossesTitle ? (Math.abs(y - 50) - 14) * 1.5 : 108 + (i % 4) * 13
   const flip = scene%2===0
+  const depth = i < 2 ? 2 : i < 4 || i === 6 ? 1 : 0
+  const speed = mobile.value && crossesTitle ? 1 : [.84, .96, 1.05][depth]
   return {
     left:(flip ? 100-x : x)+'%',
     top:y+'%',
     width:'min('+width+'%, '+(mobile.value? 23 : width*1.85)+'svh)',
-    opacity: reduced.value ? Number(current.value===scene) : clamp((.75-distance)*3.8),
-    transform:'translate3d(-50%,calc(-50% + '+amount*stride+'svh),0) rotate('+(flip?-1:1)*(tilt+amount*12)+'deg)',
+    zIndex:depth,
+    opacity: (reduced.value ? Number(current.value===scene) : clamp((.75-distance)*3.8)) * [.68,.92,1][depth],
+    transform:'translate3d(-50%,calc(-50% + '+amount*stride*speed+'svh),0) rotate('+(flip?-1:1)*(tilt+amount*12)+'deg)',
     animationDelay:-i*1.35+'s'
   }
 }
@@ -99,6 +102,7 @@ onMounted(()=>{
   if (!window.ResizeObserver) return
   const frame = stage.value!, canvas = surface.value!
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const touch = window.matchMedia('(pointer: coarse)')
   let lens = window.WebGL2RenderingContext ? glass(canvas) : null
   fallback.value = !lens
   let target = 0, raf = 0, lastFrame = 0
@@ -112,8 +116,11 @@ onMounted(()=>{
     const dt = Math.max(0, now - lastFrame)
     lastFrame = now
     const remaining = target - progress.value
-    const settling = !reduced.value && props.position !== 9 && Math.abs(remaining) > .0005
-    progress.value = settling ? target - remaining * Math.exp(-dt / 80) : target
+    const settling = !touch.matches && !reduced.value && props.position !== 9 && Math.abs(remaining) > .0005
+    progress.value = settling ? target - remaining * Math.exp(-dt / 45) : target
+    // Clear a paused title without realigning the viewport underneath it.
+    const nearSwitch = Math.abs(progress.value - current.value) > .38
+    moving.value = reduced.value || !nearSwitch ? 0 : Math.abs(remaining) > .001 ? 1 : Math.max(0, moving.value - dt / 135)
     if (visibility.value && lens) {
       if (dirty) {
         lens.imprint(frame.querySelector<HTMLElement>('.caption.current h1, .caption.current h2')!, props.position === 9 || document.documentElement.classList.contains('dark'),opening.value || props.position === 9)
@@ -121,7 +128,7 @@ onMounted(()=>{
       }
       lens.draw(reduced.value ? 0 : now/1000,reduced.value ? 0 : travel.value)
     }
-    if (settling || (visibility.value && lens && !reduced.value)) wake()
+    if (settling || moving.value || (visibility.value && lens && !reduced.value)) wake()
   }
   function wake() {
     if (!raf) raf=requestAnimationFrame(render)
@@ -223,6 +230,8 @@ h1 span,h2 span {display:block}
 .end-links {display:flex;justify-content:center;align-items:center;gap:1.5em;margin-top:clamp(22px,6svh,70px);font-size:clamp(13px,1.2vw,18px);z-index:1}
 .current .end-links {pointer-events:auto}
 .object {position:absolute;animation:drift 9s ease-in-out infinite;pointer-events:none}
+.object:nth-child(-n+2) :deep(.piece > *) {box-shadow:0 1cqw 1.5cqw #28221712,0 8cqw 11cqw -5cqw #28221743}
+.object:nth-child(n+5):not(:nth-child(7)){filter:blur(.6px)}
 @keyframes drift {50%{translate:0 -1.35svh}}
 .curtain {position:absolute;inset:0;background:#050505;animation:lift 1.7s cubic-bezier(.71,0,.24,1) forwards;pointer-events:none}
 .signature {color:white;mix-blend-mode:difference;font-size:min(9vw,12svh);animation:sign 1.7s both;pointer-events:none}

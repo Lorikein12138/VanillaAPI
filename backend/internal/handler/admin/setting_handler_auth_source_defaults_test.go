@@ -581,3 +581,53 @@ func TestDiffSettings_IncludesAuthSourceDefaultsAndForceEmail(t *testing.T) {
 	require.Contains(t, changed, "auth_source_default_email_grant_on_first_bind")
 	require.Contains(t, changed, "force_email_on_third_party_signup")
 }
+
+func TestSettingHandler_CustomHomeTemplate(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &settingHandlerRepoStub{values: map[string]string{}}
+	svc := service.NewSettingService(repo, &config.Config{Default: config.DefaultConfig{UserConcurrency: 5}})
+	handler := NewSettingHandler(svc, nil, nil, nil, nil, nil, nil)
+
+	request := func(method, body string, status int) map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(method, "/api/v1/admin/settings", bytes.NewBufferString(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		if method == http.MethodGet {
+			handler.GetSettings(c)
+		} else {
+			handler.UpdateSettings(c)
+		}
+		require.Equal(t, status, rec.Code)
+		if status != http.StatusOK {
+			return nil
+		}
+		var resp response.Response
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		data, ok := resp.Data.(map[string]any)
+		require.True(t, ok)
+		return data
+	}
+
+	before, err := svc.GetAllSettings(context.Background())
+	require.NoError(t, err)
+	data := request(http.MethodPut, `{"custom_home_enabled":true}`, http.StatusOK)
+	require.Equal(t, true, data["custom_home_enabled"])
+	require.Equal(t, "vanillaapi", data["custom_home_template"])
+	require.Equal(t, "true", repo.values["custom_home_enabled"])
+	require.Equal(t, "vanillaapi", repo.values["custom_home_template"])
+	after, err := svc.GetAllSettings(context.Background())
+	require.NoError(t, err)
+	require.Contains(t, diffSettings(before, after, nil, nil, UpdateSettingsRequest{}), "custom_home_enabled")
+
+	request(http.MethodPut, `{"custom_home_enabled":true,"custom_home_template":"vanillaapi"}`, http.StatusOK)
+	request(http.MethodPut, `{"compact_home_enabled":true}`, http.StatusOK)
+	request(http.MethodPut, `{"custom_home_template":"https://example.org","custom_home_enabled":false}`, http.StatusBadRequest)
+	data = request(http.MethodGet, "", http.StatusOK)
+	require.Equal(t, true, data["custom_home_enabled"])
+	require.Equal(t, "vanillaapi", data["custom_home_template"])
+	require.Equal(t, true, data["compact_home_enabled"])
+	data = request(http.MethodPut, `{"custom_home_enabled":false}`, http.StatusOK)
+	require.Equal(t, false, data["custom_home_enabled"])
+}

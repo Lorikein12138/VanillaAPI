@@ -1,7 +1,7 @@
 <template>
-  <header ref="shell" class="entry-header" :class="{ scrolled, floating, condensed }">
-    <nav v-if="$slots.left" class="left" :inert="condensed || undefined"><slot name="left" /></nav>
-    <router-link to="/" class="brand" :aria-label="name" :inert="condensed || undefined">
+  <header class="entry-header" :class="{ scrolled, floating }">
+    <nav v-if="$slots.left" class="left"><slot name="left" /></nav>
+    <router-link to="/" class="brand" :aria-label="name">
       <svg v-if="name === 'VanillaAPI'" viewBox="0 0 193 32" aria-hidden="true" fill-rule="evenodd">
 <path class="v-letter" d="M0 2H7.6L15.2 23.7 22.9 2H30.2L19 31H11.2Z"/>
 <g class="others">
@@ -14,7 +14,7 @@
 </svg>
       <span v-else class="max-w-full truncate">{{ name }}</span>
     </router-link>
-    <div class="right" :inert="condensed || undefined"><slot /></div>
+    <div class="right"><slot /></div>
   </header>
 </template>
 
@@ -22,45 +22,25 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps<{ name: string; floating?: boolean; travel?: number }>()
-const shell = ref<HTMLElement>()
 const scrolled = ref(false)
-const condensed = ref(false)
-let anchor = 0
 
-function reveal(event: KeyboardEvent) {
-  if (event.key !== 'Tab') return
-  condensed.value = false
-  anchor = props.travel ?? 0
-}
-function updateBrand() {
-  const y = window.scrollY
+function updateBrand(y: number) {
   if (y > 48 || y < 10) scrolled.value = y > 48
 }
+function updateWindowBrand() {
+  updateBrand(window.scrollY)
+}
 watch(() => props.travel, (y = 0) => {
-  if (!props.floating) return
-  // Measure travel from the last direction change, including small trackpad steps.
-  if (condensed.value) {
-    anchor = Math.max(y, anchor)
-    if (y > 12 && anchor - y < 12) return
-    condensed.value = false
-  } else {
-    anchor = Math.min(y, anchor)
-    if (y < 48 || y - anchor < 24) return
-    if (shell.value?.querySelector(':focus-visible')) return
-    condensed.value = true
-  }
-  anchor = y
+  if (props.floating) updateBrand(y)
 }, { immediate: true })
 onMounted(() => {
-  if (props.floating) window.addEventListener('keydown', reveal)
-  else {
-    updateBrand()
-    window.addEventListener('scroll', updateBrand, { passive: true })
+  if (!props.floating) {
+    updateWindowBrand()
+    window.addEventListener('scroll', updateWindowBrand, { passive: true })
   }
 })
 onUnmounted(() => {
-  window.removeEventListener('keydown', reveal)
-  window.removeEventListener('scroll', updateBrand)
+  window.removeEventListener('scroll', updateWindowBrand)
 })
 </script>
 
@@ -205,23 +185,7 @@ onUnmounted(() => {
   .floating .brand { width: min(34vw, 134px); }
 }
 
-.floating.condensed {
-  width: 44px;
-  height: 44px;
-  translate: 0 calc(-100% - 60px - env(safe-area-inset-top, 0px));
-  pointer-events: none;
-  box-shadow: inset 1px 2px 3px #fffc, inset -2px -3px 5px #382b4e25,
-    inset 0 -2px 1px #ffffff8a, 0 6px 14px #241f1726;
-  transition: width .65s cubic-bezier(.65,0,.19,1), height .48s .17s cubic-bezier(.5,0,.27,1.4),
-    translate .42s .36s cubic-bezier(.55,0,.75,.45), box-shadow .45s;
-}
-.condensed :is(.left, .right, .brand) {
-  opacity: 0;
-  transform: scale(.5);
-  filter: blur(6px);
-  transition: opacity .16s, transform .31s, filter .2s;
-}
 @media (prefers-reduced-motion: reduce) {
-  .brand *, .floating, .floating.condensed, .floating :is(.left, .right, .brand) { transition: none; }
+  .brand *, .floating, .floating :is(.left, .right, .brand) { transition: none; }
 }
 </style>

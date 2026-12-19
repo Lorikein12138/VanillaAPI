@@ -10,7 +10,7 @@ export default {
         pick: "Choose a model",
         tools: "Tools",
         restart: "Back to start",
-        brand: "{site} pairs every idea\nwith the intelligence\nit needs.",
+        brand: "The right model\nfor every idea.",
         models: "Leading models from\naround the world.\nOne API, more possibilities.",
         code: "From your first line of code\nto your next release.",
         chat: "Keep thinking in the tools\nyou already love.",

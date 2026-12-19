@@ -35,14 +35,15 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
       <div>
         <strong>{{ family[0] }}</strong>
         <small v-if="model">{{ model }}</small>
+        <small v-else-if="index < 4">{{ copy.models[index] }}</small>
       </div>
     </div>
 
     <template v-else-if="scene === 2">
       <div v-if="[0, 2, 5].includes(index)" class="shell terminal">
         <header><i class="lights" />{{ tools[index] }}<PlatformIcon v-if="toolIcons[index]" :platform="toolIcons[index] ?? undefined" /></header>
-        <code v-if="index === 0"><b>❯</b> claude<br>└ src/App.vue<br><em>+ import { ref } from 'vue'</em><br><em>+ const ready = ref(true)</em></code>
-        <code v-else-if="index === 2"><b>❯</b> opencode<br>╭─ src<br>├── App.vue<br>╰── index.ts</code>
+        <code v-if="index === 0"><b>❯</b> claude<br>└ src/api/chat.ts<br><em>+ stream: true,</em><br><em>+ input: prompt,</em></code>
+        <code v-else-if="index === 2"><b>❯</b> opencode<br>╭─ src/chat<br>├── Composer.vue<br>╰── useChat.ts</code>
         <code v-else><b>❯</b> pnpm test<br><em>✓ api.spec.ts<br>✓ chat.spec.ts</em><br>{{ copy.test }}</code>
       </div>
       <div v-else-if="index === 8" class="paper diff">
@@ -67,11 +68,11 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
           <i v-else class="avatar">{{ apps[index][0] }}</i>
           {{ apps[index] }}
         </header>
-        <span>{{ index % 2 ? copy.note : copy.prompt }}</span>
+        <span>{{ [copy.caption, copy.note, copy.invite, copy.audioNote][index] }}</span>
         <div v-if="index % 2" class="checklist">
-          <div v-for="item in copy.list" :key="item">□ &nbsp; {{ item }}</div>
+          <div v-for="item in index === 1 ? copy.list : copy.audioList" :key="item">□ &nbsp; {{ item }}</div>
         </div>
-        <div v-else>{{ copy.reply }}</div>
+        <div v-else>{{ index ? copy.invitation : copy.line }}</div>
       </div>
       <div v-else-if="index === 4" class="paper memo">
         <strong>Markdown</strong>
@@ -86,11 +87,11 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
     <template v-else-if="scene === 4">
       <div v-if="index === 0 || index === 3" class="paper tasks">
         <header>{{ index ? 'Hermes Agent' : 'OpenClaw' }} <small>{{ index ? copy.done : copy.run }}</small></header>
-        <div v-for="(task, n) in copy.agent" :key="task"><b>{{ index || n < 2 ? '✓' : '◌' }}</b>{{ task }}</div>
+        <div v-for="(task, n) in index ? copy.prints : copy.agent" :key="task"><b>{{ index || n < 2 ? '✓' : '◌' }}</b>{{ task }}</div>
       </div>
       <div v-else-if="index === 1 || index === 6" class="shell terminal">
         <header><i class="lights" />{{ index === 1 ? 'Hermes Agent' : 'OpenClaw' }}</header>
-        <code v-if="index === 1"><b>❯</b> hermes<br>├ read_file<br>├ search_files<br><em>╰ write_file ✓</em></code>
+        <code v-if="index === 1"><b>❯</b> hermes<br>├ read album.md<br>├ list prints/<br><em>╰ write index.json ✓</em></code>
         <code v-else><b>~/assets</b><br>├─ covers/<br>├─ prints/<br>└─ catalog.md</code>
       </div>
       <div v-else-if="index === 2 || index === 7" class="workflow">
@@ -103,7 +104,7 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
     <div v-else-if="scene === 5" class="print">
       <img v-if="photo" :src="photo" alt="" decoding="async" />
       <div v-if="index === 2 || index === 6" class="print-label">{{ copy.image }} <b>✓ {{ copy.done }}</b></div>
-      <div v-else-if="index === 1 || index === 7" class="print-label"><b>VA</b><code>0{{ index + 1 }} / 10</code></div>
+      <div v-else-if="index === 1 || index === 7" class="print-label"><b>{{ index === 1 ? copy.architecture : copy.palette }}</b><code>0{{ index + 1 }} / 10</code></div>
     </div>
 
     <div v-else class="paper panel" :class="{ receipt: scene === 7 && index === 2 }">
@@ -113,13 +114,16 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
           <path d="M8 46H55C105 46 110 10 181 10M55 46H181M55 46C105 46 110 82 181 82" fill="none" stroke="#b3b3ad" />
           <path class="route" :d="index ? 'M8 46H181' : 'M8 46H55C105 46 110 10 181 10'" fill="none" stroke="#178965" stroke-width="3"/>
           <circle v-for="n in 3" :key="n" cx="181" :cy="n * 36 - 26" r="7" :fill="n === (index ? 2 : 1) ? '#178965' : '#d9d9d5'"/>
+          <text v-for="n in 3" :key="'route-'+n" x="192" :y="n*36-22" font-size="10" fill="#62635d">{{ ['A','B','C'][n-1] }}</text>
           <circle cx="55" cy="46" r="16" fill="#191a16"/>
           <text x="55" y="50" fill="white" font-size="11" text-anchor="middle">VA</text>
         </svg>
         <div v-else-if="index === 1 || index === 6" class="spark">
           <strong>{{ index === 1 ? '186 ms' : '32%' }}</strong>
           <svg viewBox="0 0 180 55">
+            <path d="M0 15H180M0 35H180" stroke="currentColor" stroke-opacity=".16" stroke-dasharray="3 3"/>
             <polyline :points="bars.map((v,i) => [i*10,55-v*.56]).join(' ')" stroke="currentColor" stroke-width="3" fill="none"/>
+            <circle cx="170" cy="3.48" r="3.4" fill="currentColor"/>
           </svg>
         </div>
         <template v-else-if="index === 3 || index === 5">
@@ -142,7 +146,7 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
       <div v-else-if="index === 0 || index === 3" class="split">
         <div class="pie" :class="{ cache: index }"/>
         <div v-if="index"><strong>74%</strong></div>
-        <div v-else>● GPT<br>● Claude<br>● Gemini</div>
+        <div v-else class="legend"><span>● GPT</span><br><span>● Claude</span><br><span>● Gemini</span></div>
       </div>
       <div v-else-if="index === 2" class="ledger">
         <div v-for="(label,n) in [copy.input,copy.output,copy.cache]" :key="label">{{ label }}<span>{{ ['¥0.12', '¥0.41', '¥0.02'][n] }}</span></div>
@@ -285,6 +289,9 @@ const bars = [24, 34, 28, 41, 55, 45, 64, 68, 60, 72, 77, 50, 56, 75, 82, 70, 85
 .status b { margin-left: auto; }
 .pie { background: conic-gradient(#e17650 45%,#537def 45% 80%,#ffd551 80%); width: 40cqw; height: 40cqw; border-radius: 50%; mask-image: radial-gradient(circle, transparent 43%, black 44%); }
 .pie.cache { background: conic-gradient(#509d85 74%,#eaeee8 74%); }
+.legend span:nth-of-type(1) {color:#b85b35}
+.legend span:nth-of-type(2) {color:#4268ba}
+.legend span:nth-of-type(3) {color:#99740e}
 .ledger div { padding-block: 2cqw; font-weight: 400; }
 .ledger strong { display: block; text-align: right; border-top: .5cqw dashed #a1a09b; margin-top: 3cqw; }
 .receipt { border-radius: 0; font-family: monospace; }

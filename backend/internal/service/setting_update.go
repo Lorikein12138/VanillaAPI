@@ -106,7 +106,21 @@ func (s *SettingService) refreshCachedSettingsAfterWrite(ctx context.Context, se
 	s.refreshCachedSettings(stored)
 }
 
+func ValidateCustomHomeTemplate(template string) error {
+	if template != HomeTemplateVanillaAPI {
+		return infraerrors.BadRequest("INVALID_CUSTOM_HOME_TEMPLATE", "Unknown home template")
+	}
+	return nil
+}
+
 func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, settings *SystemSettings) (map[string]string, error) {
+	customHomeTemplate := settings.CustomHomeTemplate
+	if customHomeTemplate == "" {
+		customHomeTemplate = HomeTemplateVanillaAPI
+	}
+	if err := ValidateCustomHomeTemplate(customHomeTemplate); err != nil {
+		return nil, err
+	}
 	siteDisplayCurrency := settings.SiteDisplayCurrency
 	if siteDisplayCurrency == "" {
 		siteDisplayCurrency = SiteDisplayCurrencyUSD
@@ -359,6 +373,8 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeyDocURL] = settings.DocURL
 	updates[SettingKeyHomeContent] = settings.HomeContent
 	updates[SettingKeyCompactHomeEnabled] = strconv.FormatBool(settings.CompactHomeEnabled)
+	updates[SettingKeyCustomHomeEnabled] = strconv.FormatBool(settings.CustomHomeEnabled)
+	updates[SettingKeyCustomHomeTemplate] = customHomeTemplate
 	updates[SettingKeyHideCcsImportButton] = strconv.FormatBool(settings.HideCcsImportButton)
 	updates[SettingKeyPurchaseSubscriptionEnabled] = strconv.FormatBool(settings.PurchaseSubscriptionEnabled)
 	updates[SettingKeyPurchaseSubscriptionURL] = strings.TrimSpace(settings.PurchaseSubscriptionURL)
