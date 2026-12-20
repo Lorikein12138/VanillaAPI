@@ -427,10 +427,10 @@ func readChannelMonitorV2V0215SideEffectSnapshot(ctx context.Context, db *sql.DB
 	if err != nil {
 		return snapshot, err
 	}
-	// Historical schemas lack the optional reference-image prices. Normalize
+	// Historical schemas lack the optional reference-image and audio prices. Normalize
 	// their expected NULL defaults while retaining actual values in newer schemas.
 	snapshot.ChannelModelPrices, err = readJSON(`
-		SELECT COALESCE(jsonb_agg((jsonb_build_object('free_reference_images', NULL, 'excess_image_price', NULL) || to_jsonb(pricing_row)) - 'cache_write_12h_price' - 'ultrafast_multiplier'
+		SELECT COALESCE(jsonb_agg((jsonb_build_object('free_reference_images', NULL, 'excess_image_price', NULL, 'audio_second_price', NULL, 'audio_reference_video_second_price', NULL) || to_jsonb(pricing_row)) - 'cache_write_12h_price' - 'ultrafast_multiplier'
 			ORDER BY pricing_row.channel_id, pricing_row.platform, pricing_row.id), '[]'::jsonb)::text
 		FROM public.channel_model_pricing AS pricing_row
 		JOIN public.channels AS channel_row ON channel_row.id = pricing_row.channel_id

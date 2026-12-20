@@ -102,12 +102,38 @@ func TestAudioTaskDurableConcurrentSettlement(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Billing.InflightReservation.Enabled = true
 	user := mustCreateUser(t, client, &service.User{Email: uuid.NewString() + "@example.test", Balance: 100})
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(context.Background(), "DELETE FROM users WHERE id=$1", user.ID)
+		require.NoError(t, err)
+	})
 	group := mustCreateGroup(t, client, &service.Group{Name: uuid.NewString(), Platform: service.PlatformOpenAI, RateMultiplier: 1.2})
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(context.Background(), "DELETE FROM groups WHERE id=$1", group.ID)
+		require.NoError(t, err)
+	})
 	key := mustCreateApiKey(t, client, &service.APIKey{Key: "sk-" + uuid.NewString(), UserID: user.ID, GroupID: &group.ID, Quota: 100, RateLimit1d: 100})
+	t.Cleanup(func() {
+		ctx := context.Background()
+		for _, query := range []string{
+			"DELETE FROM audio_generation_tasks WHERE api_key_id=$1",
+			"DELETE FROM usage_billing_dedup WHERE api_key_id=$1",
+			"DELETE FROM api_keys WHERE id=$1",
+		} {
+			_, err := integrationDB.ExecContext(ctx, query, key.ID)
+			require.NoError(t, err)
+		}
+	})
 	key.Group, key.User = group, user
 	account := mustCreateAccount(t, client, &service.Account{Name: uuid.NewString(), Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Credentials: map[string]any{
 		"api_key": "initial-token", "base_url": "https://example.test/api/v3", "openai_capabilities": []string{"seedance"},
 	}})
+	t.Cleanup(func() {
+		ctx := context.Background()
+		_, err := integrationDB.ExecContext(ctx, "DELETE FROM usage_logs WHERE account_id=$1", account.ID)
+		require.NoError(t, err)
+		_, err = integrationDB.ExecContext(ctx, "DELETE FROM accounts WHERE id=$1", account.ID)
+		require.NoError(t, err)
+	})
 	apiKeys := NewAPIKeyRepository(client, integrationDB)
 	keySvc := service.NewAPIKeyService(apiKeys, nil, nil, nil, nil, nil, cfg)
 	cache := NewBillingCache(testRedis(t))
