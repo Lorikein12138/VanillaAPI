@@ -424,6 +424,10 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 			require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
 			require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, backup))
 			require.NoError(t, firstClient.Account.DeleteOneID(backup).Exec(ctx))
+			// This fixture's scheduler events must not reach the following
+			// outbox failure test, which intentionally rejects every row.
+			_, err = firstDB.ExecContext(ctx, `DELETE FROM scheduler_outbox WHERE account_id=$1`, backup)
+			require.NoError(t, err)
 		})
 		setPolicy(true, true, 35, "policy")
 		longer := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
