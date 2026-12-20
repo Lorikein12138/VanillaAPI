@@ -687,6 +687,15 @@
           <p class="input-hint">{{ t("admin.groups.form.modelTypeHint") }}</p>
         </div>
         <template v-if="!authStore.isSimpleMode">
+        <div>
+          <label for="create-group-model-plaza-price-source" class="input-label">{{ t("admin.groups.form.modelPlazaOriginalPriceSource") }}</label>
+          <Select
+            id="create-group-model-plaza-price-source"
+            v-model="createForm.model_plaza_original_price_source"
+            :options="modelPlazaPriceSourceOptions"
+          />
+          <p class="input-hint">{{ t("admin.groups.form.modelPlazaOriginalPriceSourceHint") }}</p>
+        </div>
         <GroupDisplayPlatformField
           ref="createDisplayPlatform"
           id="create-group-display-category"
@@ -2187,6 +2196,15 @@
           <p class="input-hint">{{ t("admin.groups.form.modelTypeHint") }}</p>
         </div>
         <template v-if="!authStore.isSimpleMode">
+        <div>
+          <label for="edit-group-model-plaza-price-source" class="input-label">{{ t("admin.groups.form.modelPlazaOriginalPriceSource") }}</label>
+          <Select
+            id="edit-group-model-plaza-price-source"
+            v-model="editForm.model_plaza_original_price_source"
+            :options="modelPlazaPriceSourceOptions"
+          />
+          <p class="input-hint">{{ t("admin.groups.form.modelPlazaOriginalPriceSourceHint") }}</p>
+        </div>
         <GroupDisplayPlatformField
           ref="editDisplayPlatform"
           id="edit-group-display-category"
@@ -4295,6 +4313,7 @@ import type {
   CompositeRouteMatchType,
   GroupDisplayCategory,
   GroupModelType,
+  ModelPlazaOriginalPriceSource,
   GroupI18n,
   GroupPlatform,
   SubscriptionType,
@@ -4651,6 +4670,11 @@ const platformOptions = computed(() =>
     (option) => !authStore.isSimpleMode || option.value !== "composite",
   ),
 );
+
+const modelPlazaPriceSourceOptions = computed(() => [
+  { value: "channel", label: t("admin.groups.form.modelPlazaChannelPrices") },
+  { value: "catalog", label: t("admin.groups.form.modelPlazaCatalogPrices") },
+]);
 
 const modelTypeOptions = computed(() =>
   GROUP_MODEL_TYPES.map((value) => ({ value, label: t(`modelPlaza.types.${value}`) })),
@@ -5126,6 +5150,7 @@ const createForm = reactive({
   // 展示分类（二开）：空 = 按平台自动归类
   display_category: "" as GroupDisplayCategory,
   model_type: "text" as GroupModelType,
+  model_plaza_original_price_source: "channel" as ModelPlazaOriginalPriceSource,
   max_reasoning_effort: "",
   max_reasoning_effort_over_limit: reasoningEffortOverLimitDowngrade,
   reasoning_effort_mappings: [] as ReasoningEffortMappingRow[],
@@ -5510,6 +5535,7 @@ const editForm = reactive({
   rpm_limit: 0 as number,
   display_category: undefined as GroupDisplayCategory | undefined,
   model_type: "text" as GroupModelType,
+  model_plaza_original_price_source: "channel" as ModelPlazaOriginalPriceSource,
   max_reasoning_effort: "",
   max_reasoning_effort_over_limit: reasoningEffortOverLimitDowngrade,
   reasoning_effort_mappings: [] as ReasoningEffortMappingRow[],
@@ -6015,6 +6041,7 @@ const closeCreateModal = () => {
   createForm.rpm_limit = 0;
   createForm.display_category = "";
   createForm.model_type = "text";
+  createForm.model_plaza_original_price_source = "channel";
   createForm.max_reasoning_effort = "";
   createForm.max_reasoning_effort_over_limit = reasoningEffortOverLimitDowngrade;
   createForm.reasoning_effort_mappings = [];
@@ -6341,6 +6368,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.rpm_limit = group.rpm_limit ?? 0;
   editForm.display_category = undefined;
   editForm.model_type = group.model_type ?? "text";
+  editForm.model_plaza_original_price_source = group.model_plaza_original_price_source ?? "channel";
   editForm.max_reasoning_effort = normalizeReasoningEffortForPlatform(
     group.platform,
     group.max_reasoning_effort,

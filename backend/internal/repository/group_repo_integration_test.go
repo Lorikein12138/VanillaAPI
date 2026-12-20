@@ -1305,3 +1305,21 @@ func (s *GroupRepoSuite) TestDelete_SoftDeletedGroup_lockForUpdate() {
 	s.Require().Error(err, "should fail to get soft-deleted group")
 	s.Require().ErrorIs(err, service.ErrGroupNotFound)
 }
+
+func (s *GroupRepoSuite) TestModelPlazaOriginalPriceSourceRoundTrip() {
+	group := &service.Group{Name: "plaza-source", Platform: service.PlatformOpenAI, RateMultiplier: 1, Status: service.StatusActive, SubscriptionType: service.SubscriptionTypeStandard}
+	s.Require().NoError(s.repo.Create(s.ctx, group))
+	old, err := s.repo.GetByID(s.ctx, group.ID)
+	s.Require().NoError(err)
+	s.Require().Equal("channel", old.ModelPlazaOriginalPriceSource)
+	group.ModelPlazaOriginalPriceSource = "catalog"
+	s.Require().NoError(s.repo.Update(s.ctx, group))
+	old.Name = "plaza-source-renamed"
+	old.KeepModelPlazaOriginalPriceSource = true
+	s.Require().NoError(s.repo.Update(s.ctx, old))
+	s.Require().Equal("catalog", old.ModelPlazaOriginalPriceSource)
+	got, err := s.repo.GetByID(s.ctx, group.ID)
+	s.Require().NoError(err)
+	s.Require().Equal("catalog", got.ModelPlazaOriginalPriceSource)
+	s.Require().Equal("plaza-source-renamed", got.Name)
+}

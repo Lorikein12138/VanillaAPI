@@ -221,7 +221,7 @@ const hasCustomRate = computed(
 )
 
 function billingMode(m: PlazaModel): BillingMode {
-  return (m.pricing?.billing_mode || BILLING_MODE_TOKEN) as BillingMode
+  return (m.pricing?.billing_mode || (m.original_price_source === 'catalog' && m.original_pricing?.billing_mode) || BILLING_MODE_TOKEN) as BillingMode
 }
 
 function billingModeLabel(m: PlazaModel): string {
@@ -477,7 +477,7 @@ function originalRequestField(model: PlazaModel, standard?: UserPricingInterval)
   const matching = pricing?.billing_mode === billingMode(model) ? pricing : null
   const tier = matching?.intervals.find(item => standard && tierLabel(item) === tierLabel(standard))
   const explicitOnly = matching?.billing_mode === BILLING_MODE_IMAGE && standard?.tier_label === '8K'
-  const value = tier?.per_request_price ?? (explicitOnly ? null : matching?.per_request_price)
+  const value = tier?.per_request_price ?? (explicitOnly || (model.original_price_source === 'catalog' && standard) ? null : matching?.per_request_price)
   return {
     key: 'per_request_price',
     label: billingModeLabel(model),
@@ -492,7 +492,8 @@ function originalTokenFields(model: PlazaModel, source: TokenPrices) {
 function contextGroups(model: PlazaModel, tiers: UserPricingInterval[]): PriceGroup[] {
   const configured = model.original_pricing
   if (configured?.billing_mode !== BILLING_MODE_TOKEN) {
-    return tiers.length ? tokenPriceGroups(model, paidPerMillion) : []
+    const groups = tiers.length ? tokenPriceGroups(model, paidPerMillion) : []
+    return model.original_price_source === 'catalog' ? groups.map(group => ({ ...group, original: [] })) : groups
   }
   const originals = tokenIntervals({ ...model, pricing: configured })
   if (!tiers.length && !originals.length) return []
@@ -525,7 +526,7 @@ function originalFields(model: PlazaModel): PriceField[] {
   if (!pricing || pricing.billing_mode !== billingMode(model)) return []
   if (pricing.billing_mode === BILLING_MODE_AUDIO) return audioPriceFields(model, true)
   if (pricing.billing_mode === BILLING_MODE_TOKEN) return originalTokenFields(model, pricing)
-  return [originalRequestField(model, requestIntervals(model)[0])]
+  return [originalRequestField(model, model.original_price_source === 'catalog' ? undefined : requestIntervals(model)[0])]
 }
 
 function requestTierFields(model: PlazaModel, tiers: UserPricingInterval[], original: boolean) {
@@ -554,7 +555,9 @@ const detailSections = computed(() => {
   const selected = selectedModel.value
   if (!selected) return []
 
-  const inherited = !!selected.pricing && !hasConfiguredBasePrice(selected)
+  const catalog = selected.original_price_source === 'catalog'
+  const missingCatalog = catalog && !hasConfiguredBasePrice(selected)
+  const inherited = !catalog && !!selected.pricing && !hasConfiguredBasePrice(selected)
   // The effective schedule already contains the undiscounted billing rates,
   // including inherited pricing and context tiers. Its currency is the site currency.
   const model = inherited
@@ -565,26 +568,32 @@ const detailSections = computed(() => {
   const tiers = token ? tokenIntervals(model) : requestIntervals(model)
   const context = token ? contextGroups(model, tiers) : []
   const paidCurrency = getSiteDisplayCurrency()
-  const originalCurrency = model.original_currency || paidCurrency
+  const originalCurrency = catalog ? 'USD' : model.original_currency || paidCurrency
   const comparisonUnits = {
-    originalLabel: inherited ? t('modelPlaza.detail.inheritedBasePrice') : undefined,
+    originalLabel: catalog ? t('modelPlaza.detail.catalogOriginalPrice') : inherited ? t('modelPlaza.detail.inheritedBasePrice') : undefined,
     originalUnit: token ? originalCurrency + ' · ' + t('modelPlaza.table.unitPerMillion', { currency: currencySymbol(originalCurrency) }) : originalCurrency,
     paidUnit: token ? paidCurrency + ' · ' + paidTokenUnit.value : paidCurrency
   }
+  // The catalog image price only specifies a per-image unit. If the payable
+  // summary uses a resolution tier, label its actual scope independently.
+  const catalogImageWithPaidTier = catalog && billingMode(model) === BILLING_MODE_IMAGE &&
+    model.original_pricing?.per_request_price != null && tiers.length > 0
   const sections: PriceSection[] = [{
     id: 'paid',
     title: t('modelPlaza.detail.priceComparison'),
     ...comparisonUnits,
+    originalUnit: catalogImageWithPaidTier ? originalCurrency + ' · ' + t('modelPlaza.detail.unspecifiedImageResolution') : comparisonUnits.originalUnit,
+    paidUnit: catalogImageWithPaidTier ? paidCurrency + ' · ' + tierLabel(tiers[0]) : comparisonUnits.paidUnit,
     unit: context[0]?.label,
-    hint: originalCurrency !== paidCurrency ? t('modelPlaza.detail.currencyHint') : undefined,
-    groups: !model.pricing ? [] : [{
+    hint: [missingCatalog ? t('modelPlaza.detail.catalogPriceUnavailable') : '', originalCurrency !== paidCurrency ? t('modelPlaza.detail.currencyHint') : ''].filter(Boolean).join(' '),
+    groups: !model.pricing && !model.original_pricing ? [] : [{
       label: t('modelPlaza.detail.paidPrice'),
       original: context[0]?.original ?? originalFields(model),
       prices: token
         ? context[0]?.prices ?? tokenPriceFields(model.pricing, paidPerMillion, true)
         : billingMode(model) === BILLING_MODE_AUDIO
           ? audioPriceFields(model)
-          : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing.per_request_price)]
+          : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing?.per_request_price)]
     }]
   }]
 
@@ -594,7 +603,10 @@ const detailSections = computed(() => {
       title: t(token ? 'modelPlaza.detail.contextTiers' : billingMode(model) === BILLING_MODE_PER_REQUEST ? 'modelPlaza.detail.priceTiers' : 'modelPlaza.detail.resolutionTiers'),
       ...comparisonUnits,
       unit: token && !context[0]?.original ? paidTokenUnit.value : undefined,
-      hint: token && tiers.length ? tierHint(model) : undefined,
+      hint: token ? [
+        tiers.length ? (catalog ? t('modelPlaza.detail.paidPrice') + ' · ' : '') + tierHint(model) : '',
+        catalog && model.original_long_context_basis ? t('modelPlaza.detail.catalogOriginalPrice') + ' · ' + tierHint({ ...model, long_context_basis: model.original_long_context_basis }) : ''
+      ].filter(Boolean).join(' ') : undefined,
       groups: token
         ? context
         : [{
@@ -626,11 +638,12 @@ const detailSections = computed(() => {
     sections.push({
       id: 'reference-images',
       title: t('modelPlaza.detail.referenceImagePricing'),
-      originalUnit: selected.original_currency || paidCurrency,
+      originalUnit: catalog ? undefined : selected.original_currency || paidCurrency,
       paidUnit: paidCurrency,
+      unit: catalog ? paidCurrency : undefined,
       groups: [{
         label: t('modelPlaza.detail.paidPrice'),
-        original: referenceFields(original, currencySymbol(selected.original_currency)),
+        original: catalog ? undefined : referenceFields(original, currencySymbol(selected.original_currency)),
         prices: referenceFields(pricing, getSiteCurrencySymbol())
       }]
     })

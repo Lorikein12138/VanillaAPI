@@ -1,11 +1,11 @@
 /**
  * Model Plaza API（公开端点，可匿名访问）
- * 以分组为中心的模型价目：分组信息 + 渠道原价和实付价。
+ * 以分组为中心的模型价目：分组信息 + 选定来源的原价和实付价。
  * 带 token 请求时后端会额外返回专属分组与用户专属倍率。
  */
 
 import { apiClient } from './client'
-import type { GroupDisplayCategory, GroupModelType } from '@/types'
+import type { GroupDisplayCategory, GroupModelType, ModelPlazaOriginalPriceSource } from '@/types'
 import type { UserSupportedModelPricing } from './channels'
 
 /**
@@ -36,7 +36,9 @@ export interface PlazaModel {
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */
   pricing: UserSupportedModelPricing | null
-  /** Configured channel prices before group overrides, global fallback and multipliers. */
+  /** Selected source for the original price comparison. */
+  original_price_source?: ModelPlazaOriginalPriceSource
+  original_long_context_basis?: PlazaLongContextBasis
   original_currency?: 'USD' | 'CNY' | ''
   original_pricing?: UserSupportedModelPricing | null
   /** 仅多档模型返回。 */

@@ -256,6 +256,19 @@ describe("GroupsView OpenAI forced service tier", () => {
     updateGroup.mockResolvedValue({});
   });
 
+  it('loads the catalog source and submits an explicit channel selection', async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, model_plaza_original_price_source: 'catalog' });
+    const select = wrapper.findAllComponents({ name: 'Select' }).find(
+      component => component.attributes('id') === 'edit-group-model-plaza-price-source',
+    )!;
+    expect(select.props('modelValue')).toBe('catalog');
+    expect(select.props('options').map((option: { value: string }) => option.value)).toEqual(['channel', 'catalog']);
+    select.vm.$emit('update:modelValue', 'channel');
+    await wrapper.vm.$nextTick();
+    expect(await submit(wrapper)).toMatchObject({ model_plaza_original_price_source: 'channel' });
+    wrapper.unmount();
+  });
+
   it.each(["domestic", "other"] as const)("preserves the loaded legacy %s display category", async (legacy) => {
     const wrapper = await openEditDialog({ ...sourceGroup, display_category: legacy });
     const select = wrapper.findAllComponents({ name: "Select" }).find(

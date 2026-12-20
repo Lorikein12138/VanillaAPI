@@ -587,6 +587,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if err != nil {
 		return nil, infraerrors.Newf(http.StatusBadRequest, "INVALID_REASONING_EFFORT_MAPPING", "%v", err)
 	}
+	originalPriceSource, err := normalizeModelPlazaPriceSource(input.ModelPlazaOriginalPriceSource)
+	if err != nil {
+		return nil, infraerrors.BadRequest("INVALID_MODEL_PLAZA_PRICE_SOURCE", err.Error())
+	}
 	modelType, err := normalizeGroupModelType(input.ModelType)
 	if err != nil {
 		return nil, infraerrors.BadRequest("INVALID_GROUP_MODEL_TYPE", err.Error())
@@ -782,14 +786,15 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ModelAllowlist:                  modelAllowlist,
 		// 固定账号 manifest 配置：账号绑定发生在分组创建之后，创建路径禁止开启，
 		// 成员关系无从校验（前端创建对话框也不展示）。
-		CodexModelsManifestConfig:   normalizeCodexModelsManifestConfig(platform, input.CodexModelsManifestConfig),
-		RPMLimit:                    input.RPMLimit,
-		DisplayCategory:             displayCategory,
-		DisplayPlatformIcon:         input.DisplayPlatformIcon,
-		ModelType:                   modelType,
-		MaxReasoningEffort:          maxReasoningEffort,
-		MaxReasoningEffortOverLimit: maxReasoningEffortOverLimit,
-		ReasoningEffortMappings:     reasoningEffortMappings,
+		CodexModelsManifestConfig:     normalizeCodexModelsManifestConfig(platform, input.CodexModelsManifestConfig),
+		RPMLimit:                      input.RPMLimit,
+		DisplayCategory:               displayCategory,
+		DisplayPlatformIcon:           input.DisplayPlatformIcon,
+		ModelType:                     modelType,
+		ModelPlazaOriginalPriceSource: originalPriceSource,
+		MaxReasoningEffort:            maxReasoningEffort,
+		MaxReasoningEffortOverLimit:   maxReasoningEffortOverLimit,
+		ReasoningEffortMappings:       reasoningEffortMappings,
 	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
@@ -1198,6 +1203,14 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.RPMLimit != nil {
 		group.RPMLimit = *input.RPMLimit
+	}
+	group.KeepModelPlazaOriginalPriceSource = input.ModelPlazaOriginalPriceSource == nil
+	if input.ModelPlazaOriginalPriceSource != nil {
+		source, err := normalizeModelPlazaPriceSource(*input.ModelPlazaOriginalPriceSource)
+		if err != nil {
+			return nil, infraerrors.BadRequest("INVALID_MODEL_PLAZA_PRICE_SOURCE", err.Error())
+		}
+		group.ModelPlazaOriginalPriceSource = source
 	}
 	if input.ModelType != nil {
 		modelType, err := normalizeGroupModelType(*input.ModelType)

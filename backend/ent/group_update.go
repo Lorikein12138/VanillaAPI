@@ -916,6 +916,20 @@ func (_u *GroupUpdate) ClearAudioSttPricePerHour() *GroupUpdate {
 	return _u
 }
 
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (_u *GroupUpdate) SetModelPlazaOriginalPriceSource(v string) *GroupUpdate {
+	_u.mutation.SetModelPlazaOriginalPriceSource(v)
+	return _u
+}
+
+// SetNillableModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableModelPlazaOriginalPriceSource(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetModelPlazaOriginalPriceSource(*v)
+	}
+	return _u
+}
+
 // SetLongContextPricingEnabled sets the "long_context_pricing_enabled" field.
 func (_u *GroupUpdate) SetLongContextPricingEnabled(v bool) *GroupUpdate {
 	_u.mutation.SetLongContextPricingEnabled(v)
@@ -1703,6 +1717,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "audio_stt_price_per_hour", err: fmt.Errorf(`ent: validator failed for field "Group.audio_stt_price_per_hour": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ModelPlazaOriginalPriceSource(); ok {
+		if err := group.ModelPlazaOriginalPriceSourceValidator(v); err != nil {
+			return &ValidationError{Name: "model_plaza_original_price_source", err: fmt.Errorf(`ent: validator failed for field "Group.model_plaza_original_price_source": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DisplayCategory(); ok {
 		if err := group.DisplayCategoryValidator(v); err != nil {
 			return &ValidationError{Name: "display_category", err: fmt.Errorf(`ent: validator failed for field "Group.display_category": %w`, err)}
@@ -2012,6 +2031,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.AudioSttPricePerHourCleared() {
 		_spec.ClearField(group.FieldAudioSttPricePerHour, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.ModelPlazaOriginalPriceSource(); ok {
+		_spec.SetField(group.FieldModelPlazaOriginalPriceSource, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.LongContextPricingEnabled(); ok {
 		_spec.SetField(group.FieldLongContextPricingEnabled, field.TypeBool, value)
@@ -3341,6 +3363,20 @@ func (_u *GroupUpdateOne) ClearAudioSttPricePerHour() *GroupUpdateOne {
 	return _u
 }
 
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (_u *GroupUpdateOne) SetModelPlazaOriginalPriceSource(v string) *GroupUpdateOne {
+	_u.mutation.SetModelPlazaOriginalPriceSource(v)
+	return _u
+}
+
+// SetNillableModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableModelPlazaOriginalPriceSource(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetModelPlazaOriginalPriceSource(*v)
+	}
+	return _u
+}
+
 // SetLongContextPricingEnabled sets the "long_context_pricing_enabled" field.
 func (_u *GroupUpdateOne) SetLongContextPricingEnabled(v bool) *GroupUpdateOne {
 	_u.mutation.SetLongContextPricingEnabled(v)
@@ -4141,6 +4177,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "audio_stt_price_per_hour", err: fmt.Errorf(`ent: validator failed for field "Group.audio_stt_price_per_hour": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ModelPlazaOriginalPriceSource(); ok {
+		if err := group.ModelPlazaOriginalPriceSourceValidator(v); err != nil {
+			return &ValidationError{Name: "model_plaza_original_price_source", err: fmt.Errorf(`ent: validator failed for field "Group.model_plaza_original_price_source": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DisplayCategory(); ok {
 		if err := group.DisplayCategoryValidator(v); err != nil {
 			return &ValidationError{Name: "display_category", err: fmt.Errorf(`ent: validator failed for field "Group.display_category": %w`, err)}
@@ -4467,6 +4508,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.AudioSttPricePerHourCleared() {
 		_spec.ClearField(group.FieldAudioSttPricePerHour, field.TypeFloat64)
+	}
+	if value, ok := _u.mutation.ModelPlazaOriginalPriceSource(); ok {
+		_spec.SetField(group.FieldModelPlazaOriginalPriceSource, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.LongContextPricingEnabled(); ok {
 		_spec.SetField(group.FieldLongContextPricingEnabled, field.TypeBool, value)

@@ -137,6 +137,7 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 	model := models[0].(map[string]any)
 	require.Contains(t, model, "pricing")
 	require.NotContains(t, string(raw), "private-target")
+	require.Equal(t, "channel", model["original_price_source"])
 	require.Equal(t, "CNY", model["original_currency"])
 	require.Equal(t, 0.0, model["original_pricing"].(map[string]any)["input_price"])
 	require.NotContains(t, model, "official_pricing")
@@ -280,4 +281,17 @@ func TestToModelPlazaGroupDTO_AudioMappedSeconds(t *testing.T) {
 	require.NotNil(t, dto.Models[0].Pricing)
 	require.Equal(t, 0.0375, *dto.Models[0].Pricing.AudioSecondPrice)
 	require.Equal(t, 0.1125, *dto.Models[0].Pricing.AudioReferenceVideoSecondPrice)
+}
+
+func TestToModelPlazaGroupDTO_MissingCatalogPrice(t *testing.T) {
+	g := service.PlazaGroup{Models: []service.PlazaModel{{Name: "unknown", OriginalPriceSource: "catalog", Pricing: &service.ChannelModelPricing{BillingMode: service.BillingModeToken, InputPrice: testPtr(1e-6)}}}}
+	raw, err := json.Marshal(toModelPlazaGroupDTO(&g, nil))
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	model := decoded["models"].([]any)[0].(map[string]any)
+	require.Equal(t, "catalog", model["original_price_source"])
+	require.Equal(t, "USD", model["original_currency"])
+	require.NotContains(t, model, "original_pricing")
+	require.Equal(t, 1e-6, model["pricing"].(map[string]any)["input_price"])
 }
