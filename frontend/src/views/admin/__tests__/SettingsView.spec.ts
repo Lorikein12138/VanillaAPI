@@ -1,4 +1,5 @@
 import { createPinia } from "pinia";
+import { createRouter, createMemoryHistory, RouterView, type Router } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
@@ -9,6 +10,11 @@ import enSettings from "@/i18n/locales/en/admin/settings";
 import zhCommon from "@/i18n/locales/zh/common";
 import zhSettings from "@/i18n/locales/zh/admin/settings";
 import SettingsView from "../SettingsView.vue";
+import { getSEOSettings, updateSEOSettings } from "@/api/admin/seo";
+
+vi.mock("@/api/admin/seo", () => ({
+  getSEOSettings: vi.fn(), updateSEOSettings: vi.fn(),
+}));
 
 vi.mock("@/api/admin/upstreamRefusalCooldown", () => ({
   upstreamRefusalCooldown: {
@@ -591,11 +597,12 @@ const baseSettingsResponse = {
   },
 };
 
-function mountView(attachTo?: HTMLElement) {
-  return mount(SettingsView, {
+function mountView(attachTo?: HTMLElement, initialTab?: "seo", router?: Router) {
+  return mount(router ? RouterView : SettingsView, {
     attachTo,
+    props: router ? {} : { initialTab },
     global: {
-      plugins: [createPinia()],
+      plugins: router ? [createPinia(), router] : [createPinia()],
       stubs: {
         AppLayout: AppLayoutStub,
         Select: SelectStub,
@@ -633,6 +640,90 @@ async function openSecurityTab(wrapper: ReturnType<typeof mountView>) {
   await securityTabButton?.trigger("click");
   await flushPromises();
 }
+
+describe("admin SettingsView SEO settings", () => {
+  it("selects SEO through the dock and saves through its independent form", async () => {
+    const rawSEO = { index_enabled: true, home_title: '', home_description: '', canonical_origin: '', social_image_url: '' };
+    getSettings.mockResolvedValueOnce(baseSettingsResponse);
+    vi.mocked(getSEOSettings).mockResolvedValue(rawSEO);
+    vi.mocked(updateSEOSettings).mockResolvedValue({ ...rawSEO, home_title: 'SEO title' });
+    fetchPublicSettings.mockResolvedValue({ seo: rawSEO });
+    updateSettings.mockClear();
+    const wrapper = mountView(document.body);
+    try {
+      await flushPromises();
+      expect(vi.mocked(getSEOSettings)).not.toHaveBeenCalled();
+      await wrapper.get('#settings-tab-seo').trigger('click');
+      await flushPromises();
+      const seo = wrapper.get<HTMLFormElement>('#seo-settings-form');
+      const system = wrapper.get<HTMLFormElement>('#system-settings-form');
+      expect(seo.isVisible()).toBe(true);
+      expect(system.isVisible()).toBe(false);
+      expect(system.element.contains(seo.element)).toBe(false);
+      const title = seo.get<HTMLInputElement>('#home_title');
+      await title.setValue('SEO title');
+      expect(title.element.form).toBe(seo.element);
+      title.element.form?.requestSubmit();
+      await flushPromises();
+      expect(updateSEOSettings).toHaveBeenCalledWith({ ...rawSEO, home_title: 'SEO title' });
+      expect(updateSettings).not.toHaveBeenCalled();
+      await wrapper.get('#settings-tab-general').trigger('click');
+      expect(system.isVisible()).toBe(true);
+      expect(seo.isVisible()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+  it("keeps the SEO deep link synchronized with dock selection and keyboard focus", async () => {
+    const rawSEO = { index_enabled: true, home_title: '', home_description: '', canonical_origin: '', social_image_url: '' };
+    getSettings.mockResolvedValueOnce(baseSettingsResponse);
+    vi.mocked(getSEOSettings).mockResolvedValue(rawSEO);
+    fetchPublicSettings.mockResolvedValue({ seo: rawSEO });
+    const productionRouter = (await import('@/router')).default;
+    const main = productionRouter.getRoutes().find(route => route.name === 'AdminSettings')!;
+    const legacy = productionRouter.getRoutes().find(route => route.name === 'AdminSEOSettings')!;
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: main.path, name: main.name, component: SettingsView, props: main.props.default },
+      { path: legacy.path, name: legacy.name, redirect: legacy.redirect! },
+    ] });
+    await router.push('/admin/settings/seo?keep=1#anchor');
+    const wrapper = mountView(document.body, undefined, router);
+    try {
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/admin/settings?keep=1&tab=seo#anchor');
+      expect(wrapper.get('#settings-tab-seo').attributes('aria-selected')).toBe('true');
+      await wrapper.get('#home_title').setValue('Unsaved title');
+      await wrapper.get('#settings-tab-seo').trigger('keydown', { key: 'ArrowRight' });
+      await flushPromises();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      expect(wrapper.get('#settings-tab-agreement').attributes('aria-selected')).toBe('true');
+      expect(document.activeElement?.id).toBe('settings-tab-agreement');
+      expect(router.currentRoute.value.fullPath).toBe('/admin/settings?keep=1#anchor');
+      await router.push('/admin/settings/seo?keep=1#anchor');
+      await flushPromises();
+      expect(wrapper.get('#settings-tab-seo').attributes('aria-selected')).toBe('true');
+      expect((wrapper.get('#home_title').element as HTMLInputElement).value).toBe('Unsaved title');
+      await wrapper.get('#settings-tab-general').trigger('click');
+      await wrapper.get('#settings-tab-general').trigger('keydown', { key: 'ArrowRight' });
+      await flushPromises();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      expect(router.currentRoute.value.query).toEqual({ keep: '1', tab: 'seo' });
+      expect(document.activeElement?.id).toBe('settings-tab-seo');
+      expect((wrapper.get('#home_title').element as HTMLInputElement).value).toBe('Unsaved title');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+  it("opens SEO immediately for the compatibility deep link", async () => {
+    getSettings.mockResolvedValueOnce(baseSettingsResponse);
+    vi.mocked(getSEOSettings).mockResolvedValue({ index_enabled: true, home_title: '', home_description: '', canonical_origin: '', social_image_url: '' });
+    const wrapper = mountView(undefined, 'seo');
+    await flushPromises();
+    expect(wrapper.get('#settings-tab-seo').attributes('aria-selected')).toBe('true');
+    expect(wrapper.get('#seo-settings-form').isVisible()).toBe(true);
+    wrapper.unmount();
+  });
+});
 
 describe("admin SettingsView scoped admin key placement", () => {
   it("routes native button and field-owner submissions to the cooldown settings only", async () => {

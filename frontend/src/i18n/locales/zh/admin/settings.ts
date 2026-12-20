@@ -71,6 +71,7 @@ export default {
         invalidNumbers: '计数窗口须为 1～168 小时，超限冷却须为 1～720 小时，拒绝次数须为非负整数。',
       },
       tabs: {
+        seo: 'SEO 设置',
         general: '通用设置',
         agreement: '登录条款',
         features: '功能开关',

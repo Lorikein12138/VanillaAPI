@@ -8,6 +8,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  routes: [] as Array<{ path: string; name?: string; meta?: Record<string, unknown>; redirect?: (to: { query: Record<string, string>; hash: string }) => unknown; props?: (route: { query: Record<string, string> }) => unknown }>,
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -33,7 +34,8 @@ const appStore = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   createWebHistory: vi.fn(() => ({})),
-  createRouter: vi.fn(() => ({
+  createRouter: vi.fn((options) => ({
+    routes: (routerHarness.routes = options.routes),
     beforeEach: vi.fn((guard: NavigationGuard) => {
       routerHarness.guard = guard
     }),
@@ -86,7 +88,7 @@ function createDeferred<T>() {
   return { promise, resolve }
 }
 
-function runGuard(meta: Record<string, unknown>, path: string) {
+function runGuard(meta: Record<string, unknown>, path: string, name = 'FeatureRoute') {
   if (!routerHarness.guard) {
     throw new Error('router guard was not registered')
   }
@@ -96,7 +98,7 @@ function runGuard(meta: Record<string, unknown>, path: string) {
     {
       path,
       fullPath: path,
-      name: 'FeatureRoute',
+      name,
       params: {},
       meta: { requiresAuth: true, ...meta },
     },
@@ -208,5 +210,44 @@ describe('subscription route guard (opt-out flag)', () => {
     await navigation
 
     expect(next).toHaveBeenCalledWith('/admin/dashboard')
+  })
+})
+
+describe('SEO and NotFound route access', () => {
+  it('registers the SEO settings route as admin-only', async () => {
+    const path = '/admin/settings/seo'
+    const legacy = routerHarness.routes.find(route => route.path === path)!
+    expect(legacy.redirect?.({ query: {}, hash: '' })).toEqual({ name: 'AdminSettings', query: { tab: 'seo' }, hash: '' })
+    const route = routerHarness.routes.find(route => route.name === 'AdminSettings')!
+    expect(route.props?.({ query: { tab: 'seo' } })).toEqual({ initialTab: 'seo' })
+    expect(route.meta).toMatchObject({ requiresAuth: true, requiresAdmin: true })
+    authStore.isAuthenticated = false
+    authStore.isAdmin = false
+    let result = runGuard(route.meta!, path)
+    await result.navigation
+    expect(result.next).toHaveBeenCalledWith({ path: '/login', query: { redirect: path } })
+    authStore.isAuthenticated = true
+    result = runGuard(route.meta!, path)
+    await result.navigation
+    expect(result.next).toHaveBeenCalledWith('/dashboard')
+    authStore.isAdmin = true
+    result = runGuard(route.meta!, path)
+    await result.navigation
+    expect(result.next).toHaveBeenCalledWith()
+  })
+  it('redirects public aliases to the canonical path before checking access', async () => {
+    const { navigation, next } = runGuard({ requiresAuth: false }, '/MODEL-PLAZA/')
+    await navigation
+    expect(next).toHaveBeenCalledWith({ path: '/model-plaza', query: undefined, hash: undefined, replace: true })
+  })
+  it('keeps the NotFound route accessible without authentication even in backend mode', async () => {
+    authStore.isAuthenticated = false
+    authStore.isAdmin = false
+    appStore.backendModeEnabled = true
+    const route = routerHarness.routes.find(route => route.name === 'NotFound')!
+    const { navigation, next } = runGuard(route.meta!, '/unknown', 'NotFound')
+    await navigation
+    expect(next).toHaveBeenCalledWith()
+    appStore.backendModeEnabled = false
   })
 })

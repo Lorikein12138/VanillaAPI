@@ -1,6 +1,6 @@
 import { onLocaleChange } from '@/i18n'
 import router from '@/router'
-import { resolveRouteDocumentTitle } from '@/router/title'
+import { syncRouteSEO } from '@/router/seo'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -21,6 +21,6 @@ export function installLocaleTitleSync(): () => void {
       ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
       ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
     ]
-    document.title = resolveRouteDocumentTitle(route, appStore.siteName, customMenuItems)
+    syncRouteSEO(route, appStore.cachedPublicSettings, appStore.siteName, customMenuItems)
   })
 }

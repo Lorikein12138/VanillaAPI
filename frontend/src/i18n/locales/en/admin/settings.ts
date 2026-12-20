@@ -71,6 +71,7 @@ export default {
         invalidNumbers: 'Enter 1–168 hours for the counting window, 1–720 hours for overflow, and a refusal count of zero or more.',
       },
       tabs: {
+        seo: 'SEO Settings',
         general: 'General',
         agreement: 'Agreement',
         features: 'Feature Switches',
