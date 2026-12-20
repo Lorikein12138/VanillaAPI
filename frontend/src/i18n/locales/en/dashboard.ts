@@ -718,6 +718,7 @@ export default {
       audioReferenceVideoSecondPrice: 'Audio price with reference video',
       currencyHint: 'The multiplier applies to site billing. It is not an exchange rate. List prices are shown without currency conversion.',
       originalPrice: 'Channel price',
+      inheritedBasePrice: 'Inherited base price',
       paidPrice: 'Your price',
       item: 'Billing item',
       timePricing: 'Time-based pricing',

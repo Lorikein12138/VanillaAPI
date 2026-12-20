@@ -723,6 +723,7 @@ export default {
       audioReferenceVideoSecondPrice: '含参考视频音频秒价',
       currencyHint: '倍率用于站内计费，与汇率无关。原价仅标示渠道币种，不自动换汇。',
       originalPrice: '渠道原价',
+      inheritedBasePrice: '计费基础价（继承）',
       paidPrice: '实付价',
       item: '计费项',
       timePricing: '分时计价',
