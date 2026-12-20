@@ -853,7 +853,7 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
-  it("loads, submits and reflects both display settings when payment is disabled", async () => {
+  it("keeps site currency editable and omits the retired reference price toggle", async () => {
     getSettings.mockResolvedValue({
       ...baseSettingsResponse,
       payment_enabled: false,
@@ -871,11 +871,7 @@ describe("admin SettingsView payment visible method controls", () => {
     await flushPromises();
 
     await openFeaturesTab(wrapper);
-    const toggle = wrapper.get<HTMLInputElement>("#model-plaza-show-official-pricing");
-    expect(toggle.attributes("aria-describedby")).toBe("model-plaza-show-official-pricing-hint");
-    expect(wrapper.get("#model-plaza-show-official-pricing-hint").exists()).toBe(true);
-    expect(toggle.element.checked).toBe(false);
-    await toggle.setValue(true);
+    expect(wrapper.find("#model-plaza-show-official-pricing").exists()).toBe(false);
 
     await openPaymentTab(wrapper);
     const currency = wrapper.get<HTMLSelectElement>("#site-display-currency");
@@ -897,13 +893,12 @@ describe("admin SettingsView payment visible method controls", () => {
 
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
       payment_enabled: false,
-      model_plaza_show_official_pricing: true,
       site_display_currency: "USD",
     }));
     expect(fetchPublicSettings).toHaveBeenCalledWith(true);
     expect(currency.element.value).toBe("CNY");
     await openFeaturesTab(wrapper);
-    expect(wrapper.get<HTMLInputElement>("#model-plaza-show-official-pricing").element.checked).toBe(false);
+    expect(wrapper.find("#model-plaza-show-official-pricing").exists()).toBe(false);
     wrapper.unmount();
 
     getSettings.mockResolvedValueOnce({

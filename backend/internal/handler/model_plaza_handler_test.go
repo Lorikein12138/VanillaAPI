@@ -98,6 +98,9 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 				BillingMode: service.BillingModeToken,
 				InputPrice:  testPtr(3e-6),
 			},
+			OriginalPricing: &service.ChannelModelPricing{OriginalCurrency: "CNY",
+				Models: []string{"private-target"}, InputPrice: testPtr(0),
+			},
 			OfficialPricing: &service.PlazaOfficialPricing{
 				InputPrice:     testPtr(3e-6),
 				CacheReadPrice: testPtr(3e-7),
@@ -128,19 +131,15 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 	require.Equal(t, "audio", decoded["model_type"])
 	require.Equal(t, 0.7, decoded["video_rate_multiplier"])
 
-	// 模型条目:pricing + official_pricing 并存;official 缺失字段输出 null 而非省略
+	// 对外仅包含实收和原价，忽略内部参考价。
 	models := decoded["models"].([]any)
 	require.Len(t, models, 1)
 	model := models[0].(map[string]any)
 	require.Contains(t, model, "pricing")
-	require.Contains(t, model, "official_pricing")
-	official := model["official_pricing"].(map[string]any)
-	require.Contains(t, official, "input_price")
-	require.Contains(t, official, "cache_read_price")
-	_, has1h := official["cache_write_1h_price"]
-	require.False(t, has1h, "1h 缓存写价为 nil 时应 omitempty")
-	_, hasOfficialIntervals := official["intervals"]
-	require.False(t, hasOfficialIntervals, "官方无阶梯时 intervals 应 omitempty")
+	require.NotContains(t, string(raw), "private-target")
+	require.Equal(t, "CNY", model["original_currency"])
+	require.Equal(t, 0.0, model["original_pricing"].(map[string]any)["input_price"])
+	require.NotContains(t, model, "official_pricing")
 	_, hasBasis := model["long_context_basis"]
 	require.False(t, hasBasis, "单档模型不输出 long_context_basis")
 	_, hasTimePricing := model["time_pricing"]
@@ -154,10 +153,6 @@ func TestToModelPlazaGroupDTO_UserRateAndFieldWhitelist(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rawNoRate, &decodedNoRate))
 	_, hasRate := decodedNoRate["user_rate_multiplier"]
 	require.False(t, hasRate, "无专属倍率时 user_rate_multiplier 应 omitempty")
-}
-
-func TestToModelPlazaOfficialPricing_NilPassthrough(t *testing.T) {
-	require.Nil(t, toModelPlazaOfficialPricing(nil))
 }
 
 func TestToModelPlazaGroupDTO_LongContextTiersAndBasis(t *testing.T) {
@@ -201,10 +196,8 @@ func TestToModelPlazaGroupDTO_LongContextTiersAndBasis(t *testing.T) {
 	require.Len(t, paidTiers, 2)
 	require.Equal(t, ">272K", paidTiers[1].(map[string]any)["tier_label"])
 
-	official := model["official_pricing"].(map[string]any)
-	officialTiers := official["intervals"].([]any)
-	require.Len(t, officialTiers, 2)
-	first := officialTiers[0].(map[string]any)
+	require.NotContains(t, model, "official_pricing")
+	first := paidTiers[0].(map[string]any)
 	require.Equal(t, "≤272K", first["tier_label"])
 	require.InDelta(t, 272000, first["max_tokens"].(float64), 0)
 	require.Contains(t, first, "cache_write_price", "区间 DTO 字段齐全（nil 输出 null）")

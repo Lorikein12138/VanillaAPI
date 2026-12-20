@@ -17,8 +17,7 @@ const messages = { en: enMessages, zh: zhMessages }
 const PlazaGroupSectionStub = defineComponent({
   name: 'PlazaGroupSection',
   props: {
-    group: { type: Object as PropType<ModelPlazaGroup>, required: true },
-    showOfficialPricing: Boolean
+    group: { type: Object as PropType<ModelPlazaGroup>, required: true }
   },
   setup(props) {
     return () => h('article', { 'data-group-id': String(props.group.id) }, [
@@ -30,7 +29,7 @@ const PlazaGroupSectionStub = defineComponent({
 })
 
 function model(name: string, platform = 'openai'): PlazaModel {
-  return { name, platform, pricing: null, official_pricing: null }
+  return { name, platform, pricing: null }
 }
 
 function plazaGroup(
@@ -64,7 +63,7 @@ function plazaGroup(
 }
 
 function response(groups: ModelPlazaGroup[]): ModelPlazaResponse {
-  return { description: '', model_plaza_show_official_pricing: true, groups }
+  return { description: '', groups }
 }
 
 function mountContent(
@@ -188,16 +187,6 @@ describe('ModelPlazaContent filter integration', () => {
     expect(visibleGroupIds(wrapper)).toEqual(['1', '2'])
     await wrapper.get('[data-model-type="image"]').trigger('click')
     expect(visibleGroupIds(wrapper)).toEqual(['4'])
-    wrapper.unmount()
-  })
-
-  it('passes the official pricing switch from the response to each group', async () => {
-    const data = response([plazaGroup(1, 'OpenAI group', 'openai', 1, ['model'])])
-    const { wrapper } = mountContent(data)
-    expect(wrapper.getComponent(PlazaGroupSectionStub).props('showOfficialPricing')).toBe(true)
-
-    await wrapper.setProps({ response: { ...data, model_plaza_show_official_pricing: false } })
-    expect(wrapper.getComponent(PlazaGroupSectionStub).props('showOfficialPricing')).toBe(false)
     wrapper.unmount()
   })
 

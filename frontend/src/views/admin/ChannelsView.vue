@@ -488,6 +488,7 @@
                   :platform="section.platform"
                   enable-time-pricing
                   enable-tier-multipliers
+                  enable-original-currency
                   enable-reference-image-pricing
                   @update="updatePricingEntry(sIdx, idx, $event)"
                   @remove="removePricingEntry(sIdx, idx)"
@@ -1216,6 +1217,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
         image_input_price: mTokToPerToken(entry.image_input_price),
         image_output_price: mTokToPerToken(entry.image_output_price),
+        original_currency: entry.original_currency ?? '',
         free_reference_images: toNullableNumber(entry.free_reference_images),
         excess_image_price: toNullableNumber(entry.excess_image_price),
         per_request_price: entry.per_request_price != null && entry.per_request_price !== '' ? Number(entry.per_request_price) : null,
@@ -1331,6 +1333,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
         image_input_price: perTokenToMTok(p.image_input_price),
         image_output_price: perTokenToMTok(p.image_output_price),
         per_request_price: p.per_request_price,
+        original_currency: p.original_currency ?? '',
         free_reference_images: p.free_reference_images,
         excess_image_price: p.excess_image_price,
         intervals: apiIntervalsToForm(p.intervals || []),

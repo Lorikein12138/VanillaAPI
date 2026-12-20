@@ -43,13 +43,6 @@ function ladderModel(tiers: number): PlazaModel {
       image_input_price: null,
       image_output_price: null,
       per_request_price: null,
-      intervals: []
-    },
-    official_pricing: {
-      input_price: 5e-6,
-      output_price: 3e-5,
-      cache_write_price: null,
-      cache_read_price: null,
       intervals
     }
   }
@@ -119,12 +112,6 @@ function tokenModel(name: string, platform: string): PlazaModel {
       image_output_price: null,
       per_request_price: null,
       intervals: []
-    },
-    official_pricing: {
-      input_price: 3e-6,
-      output_price: 1.5e-5,
-      cache_write_price: null,
-      cache_read_price: null
     }
   }
 }
@@ -140,8 +127,8 @@ async function showDetails(wrapper: ReturnType<typeof mountRealSection>) {
 
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 
-describe('PlazaGroupSection 长上下文说明', () => {
-  it('removes the official reference section and pricing notice and restores name order when switched off', async () => {
+describe('PlazaGroupSection 价格展示', () => {
+  it('orders models by name and omits the reference section and pricing notice', async () => {
     const expensive = ladderModel(2)
     expensive.name = 'alpha'
     const cheaper = tokenModel('zulu', 'openai')
@@ -153,13 +140,7 @@ describe('PlazaGroupSection 长上下文说明', () => {
     expect(wrapper.find('table').exists()).toBe(false)
     expect(wrapper.findAll('li > div > dl').map(prices => prices.findAll('dd').length)).toEqual([4, 4])
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain(NOTE)
-    expect(rowNames(wrapper)).toEqual(['alpha', 'zulu'])
-    const dialog = await showDetails(wrapper)
-    expect(dialog.get('[data-price-section="official"]').text()).toContain('modelPlaza.detail.officialReference')
-
-    await wrapper.setProps({ showOfficialPricing: false })
-    expect(wrapper.get('[role="dialog"]').find('[data-price-section="official"]').exists()).toBe(false)
+    expect((await showDetails(wrapper)).find('[data-price-section="official"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain(NOTE)
     expect(rowNames(wrapper)).toEqual(['zulu', 'alpha'])
     expect(wrapper.findAll('li > div > dl').map(prices => prices.findAll('dd').length)).toEqual([4, 4])
@@ -174,29 +155,7 @@ describe('PlazaGroupSection 长上下文说明', () => {
     })
     wrapper.unmount()
   })
-  it('分组关闭阶梯且组内有官方阶梯模型时显示说明', () => {
-    const wrapper = mountSection(group({ long_context_pricing_enabled: false }))
-    expect(wrapper.text()).toContain(NOTE)
-  })
 
-  it('分组开启阶梯时不显示', () => {
-    const wrapper = mountSection(group({ long_context_pricing_enabled: true }))
-    expect(wrapper.text()).not.toContain(NOTE)
-  })
-
-  it('分组关闭但没有官方阶梯模型时不显示', () => {
-    const wrapper = mountSection(
-      group({ long_context_pricing_enabled: false, models: [ladderModel(1)] })
-    )
-    expect(wrapper.text()).not.toContain(NOTE)
-  })
-
-  it('旧后端缺少开关字段时不显示', () => {
-    const g = group()
-    delete (g as Partial<ModelPlazaGroup>).long_context_pricing_enabled
-    const wrapper = mountSection(g)
-    expect(wrapper.text()).not.toContain(NOTE)
-  })
 })
 
 describe('PlazaGroupSection 高峰配置传递', () => {
@@ -267,7 +226,7 @@ describe('PlazaGroupSection Max 与 AG thinking 分组响应', () => {
     expect(max.text()).not.toContain('$2.40')
     expect(max.findAll('li > div > h3')).toHaveLength(1)
     expect((await showDetails(ag)).get('[data-price-rate] span:last-child').text()).toBe('0.8x')
-    // 输入价 3e-6 × 0.8 → $2.40(官方价列不乘倍率,恒为 $3.00)
+    // 输入价 3e-6 × 0.8 → $2.40
     expect(ag.text()).toContain('$2.40')
     expect(ag.findAll('li > div > h3')).toHaveLength(1)
   })
@@ -302,8 +261,7 @@ describe('PlazaGroupSection Max 与 AG thinking 分组响应', () => {
         image_output_price: null,
         per_request_price: 0.04,
         intervals: []
-      },
-      official_pricing: null
+      }
     }
     const wrapper = mountRealSection(agGroup({ rate_multiplier: 0.5, models: [perRequest] }))
     // 0.04 × 0.5 = 0.02;倍率列随本组 0.5x

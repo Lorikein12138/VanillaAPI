@@ -773,6 +773,11 @@ func RemovePreviousResponseIDFromBody(body []byte) []byte {
 // validateChannelConfig 校验渠道的定价和映射配置（冲突检测 + 区间校验 + 计费模式校验）。
 // Create 和 Update 共用此函数，避免重复。
 func validateChannelConfig(pricing []ChannelModelPricing, mapping map[string]map[string]string) error {
+	for _, p := range pricing {
+		if p.OriginalCurrency != "" && p.OriginalCurrency != "USD" && p.OriginalCurrency != "CNY" {
+			return infraerrors.BadRequest("INVALID_ORIGINAL_CURRENCY", "original_currency must be USD, CNY or empty")
+		}
+	}
 	if err := validatePricingEntries(pricing); err != nil {
 		return err
 	}

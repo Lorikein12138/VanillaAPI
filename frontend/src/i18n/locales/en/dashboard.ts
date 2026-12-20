@@ -716,6 +716,12 @@ export default {
       standardPrice: 'Standard price',
       audioSecondPrice: 'Standard audio price',
       audioReferenceVideoSecondPrice: 'Audio price with reference video',
+      currencyHint: 'The multiplier applies to site billing. It is not an exchange rate. List prices are shown without currency conversion.',
+      originalPrice: 'Channel price',
+      paidPrice: 'Your price',
+      item: 'Billing item',
+      timePricing: 'Time-based pricing',
+      priceComparison: 'Base pricing',
       contextTiers: 'Context tiers',
       priceTiers: 'Price tiers',
       resolutionTiers: 'Resolution tiers',
@@ -729,9 +735,7 @@ export default {
       timePeriod: 'Time-based pricing {period}',
       reasoning: 'Reasoning effort multipliers',
       reasoningHint: 'The forwarded reasoning effort determines the multiplier for the entire request’s cost and quota usage. Unconfigured levels use 1×.',
-      officialReference: 'Official reference prices',
-      peakNote: 'Peak hours {window}: billing rate ×{multiplier}',
-      longContextDisabledNote: 'Long-context tier pricing is disabled for this group: requests above the threshold are billed at the base tier; official tiers are for reference only'
+      peakNote: 'Peak hours {window}: billing rate ×{multiplier}'
     },
     table: {
       model: 'Model',
@@ -748,15 +752,14 @@ export default {
       reasoningMultiplierBadge: '{effort} ×{multiplier}',
       reasoningMultiplierHint: 'When the forwarded reasoning effort is {effort}, billing and quota usage for the request are multiplied by {multiplier}. Unconfigured levels use 1×',
       marginalBadge: 'excess-only tiers',
-      timePricingRowHint: 'Requests made within this period ({timezone} time) are billed at the prices in this row',
+      timePricingRowHint: 'Prices depend on the request start time ({timezone}). Standard prices apply outside these periods.',
       timePricingRowHintWeekdays:
-        'On weekdays (Mon–Fri) only, requests made within this period ({timezone} time) are billed at the prices in this row; weekends use the standard prices',
+        'Prices depend on the request start time ({timezone}) on weekdays (Mon–Fri). Standard prices apply on weekends and outside these periods.',
       timePricingRowHintPeak:
-        '; prices in this row exclude the peak-hour rate — where this period overlaps the peak hours {window}, the overlapping portion is additionally multiplied by ×{multiplier}',
+        ' Prices exclude the peak-hour multiplier. The portion overlapping {window} is multiplied by ×{multiplier}.',
       timePricingWeekdays: 'Weekdays',
       timePricingRateHint: 'Effective rate {rate} × period multiplier {multiplier}',
       paidPrice: 'Your Price (Discounted)',
-      officialPrice: 'Official Price',
       rate: 'Rate',
       unitPerMillion: '{currency} / 1M tokens',
       perUnitRequest: '/ request',

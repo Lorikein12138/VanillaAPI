@@ -50,6 +50,7 @@ var baselineV0216CurrentMigrationNames = []string{
 	referenceImagePricingMigration,
 	audioDurationPricingMigration,
 	audioGenerationTasksMigration,
+	channelOriginalCurrencyMigration,
 }
 
 type baselineV0216MigrationRecord struct {

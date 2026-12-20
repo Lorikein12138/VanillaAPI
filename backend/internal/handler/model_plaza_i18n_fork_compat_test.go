@@ -47,8 +47,6 @@ func TestLocalizedPlazaKeepsGroupCatalogAndPrices(t *testing.T) {
 	assertLocalizedPlazaGroupModels(t, beta, []string{plazaSharedModel, "group-b-alias"}, 0.000009, 0.000018)
 	assertPlazaCustomPrice(t, alpha, "group-a-alias", 0.000004, 0.000008)
 	assertPlazaCustomPrice(t, beta, "group-b-alias", 0.000005, 0.00001)
-	assertPlazaOfficialPrice(t, alpha, 0.000003, 0.000015)
-	assertPlazaOfficialPrice(t, beta, 0.000003, 0.000015)
 	assertPlazaNoI18nLeak(t, zh)
 
 	en := requestModelPlaza(t, router, "https://b.example", "en", false)
@@ -59,7 +57,7 @@ func TestLocalizedPlazaKeepsGroupCatalogAndPrices(t *testing.T) {
 	require.Equal(t, "Beta", enGroups[plazaBetaGroupID].Name)
 	require.Equal(t, "Beta public pool", enGroups[plazaBetaGroupID].Description)
 	require.Equal(t, plazaLanguageInvariants(t, zh.Groups), plazaLanguageInvariants(t, en.Groups),
-		"only group name/description may change between languages; model set, sources, custom/official prices and multipliers stay identical")
+		"only group name/description may change between languages; model set, sources, channel prices and multipliers stay identical")
 	assertPlazaNoI18nLeak(t, en)
 
 	authorized := requestModelPlaza(t, router, "https://a.example", "en", true)
@@ -290,9 +288,9 @@ func requestModelPlaza(t *testing.T, router http.Handler, origin, language strin
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &envelope), w.Body.String())
 	require.NotEmpty(t, envelope.Data.Groups, "the real service-to-handler response must contain catalog groups")
-	if !envelope.Data.ModelPlazaShowOfficialPricing {
-		require.Contains(t, w.Body.String(), `"official_pricing":null`)
-	}
+	require.NotContains(t, w.Body.String(), "\"official_pricing\"")
+	require.NotContains(t, w.Body.String(), "\"model_plaza_show_official_pricing\"")
+
 	return envelope.Data
 }
 
@@ -341,22 +339,6 @@ func assertPlazaCustomPrice(t *testing.T, group modelPlazaGroup, name string, in
 	t.Fatalf("group %d has no model %q", group.ID, name)
 }
 
-func assertPlazaOfficialPrice(t *testing.T, group modelPlazaGroup, input, output float64) {
-	t.Helper()
-	for _, model := range group.Models {
-		if model.Name != plazaSharedModel {
-			continue
-		}
-		require.NotNil(t, model.OfficialPricing)
-		require.NotNil(t, model.OfficialPricing.InputPrice)
-		require.NotNil(t, model.OfficialPricing.OutputPrice)
-		require.InDelta(t, input, *model.OfficialPricing.InputPrice, 1e-12)
-		require.InDelta(t, output, *model.OfficialPricing.OutputPrice, 1e-12)
-		return
-	}
-	t.Fatalf("group %d has no shared model %q", group.ID, plazaSharedModel)
-}
-
 func assertPlazaNoI18nLeak(t *testing.T, response modelPlazaResponse) {
 	t.Helper()
 	raw, err := json.Marshal(response)
@@ -374,7 +356,7 @@ func TestLocalizedPlazaPreservesVaryOrigin(t *testing.T) {
 	assertSourcesUnchanged(t)
 }
 
-func TestModelPlazaOfficialPricingSwitchAppliesOnNextRequest(t *testing.T) {
+func TestModelPlazaIgnoresLegacyOfficialPricingSetting(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	settings := map[string]string{}
 	router, _, assertSourcesUnchanged := newLocalizedPlazaScenario(t, settings)
@@ -392,24 +374,16 @@ func TestModelPlazaOfficialPricingSwitchAppliesOnNextRequest(t *testing.T) {
 			key := service.SettingKeyModelPlazaShowOfficialPricing
 			delete(settings, key)
 			on := requestModelPlaza(t, router, origin, "en", tc.authorized)
-			require.True(t, on.ModelPlazaShowOfficialPricing)
 			require.Len(t, on.Groups, tc.groupCount)
-			assertPlazaOfficialPrice(t, plazaGroupsByID(on.Groups)[plazaAlphaGroupID], 0.000003, 0.000015)
 
 			settings[key] = "false"
 			off := requestModelPlaza(t, router, origin, "en", tc.authorized)
-			require.False(t, off.ModelPlazaShowOfficialPricing)
 
 			settings[key] = "true"
 			reopened := requestModelPlaza(t, router, origin, "en", tc.authorized)
 			require.Equal(t, on, reopened)
 
-			for i := range on.Groups {
-				for j := range on.Groups[i].Models {
-					on.Groups[i].Models[j].OfficialPricing = nil
-				}
-			}
-			require.Equal(t, on.Groups, off.Groups)
+			require.Equal(t, on, off)
 			assertSourcesUnchanged(t)
 		})
 	}

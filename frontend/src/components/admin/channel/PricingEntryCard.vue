@@ -99,12 +99,24 @@
           </div>
         </div>
 
+        <div v-if="enableOriginalCurrency" class="mt-3">
+          <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.originalCurrency') }}</div>
+          <Select
+            class="mt-1 sm:w-48"
+            :aria-label="t('admin.channels.form.originalCurrency')"
+            :model-value="entry.original_currency ?? ''"
+            :options="currencyOptions"
+            @update:model-value="emitField('original_currency', String($event))"
+          />
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.originalCurrencyHint') }}</p>
+        </div>
+
         <!-- Token mode -->
         <div v-if="entry.billing_mode === 'token'">
           <!-- Default prices (fallback when no interval matches) -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.defaultPrices') }}
-            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }}/MTok</span>
+            <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}/MTok</span>
           </label>
           <div class="pricing-default-grid mt-1 grid gap-2">
             <div>
@@ -183,6 +195,7 @@
                 v-for="(iv, idx) in entry.intervals"
                 :key="idx"
                 :interval="iv"
+                :price-symbol="priceSymbol"
                 :platform="props.platform"
                 :mode="entry.billing_mode"
                 :enable-multipliers="enableTierMultipliers"
@@ -204,7 +217,7 @@
           <!-- Default per-request price -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.defaultPerRequestPrice') }}
-            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }}</span>
+            <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}</span>
           </label>
           <div class="mt-1 w-48">
             <input :value="entry.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -225,6 +238,7 @@
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
               :interval="iv"
+                :price-symbol="priceSymbol"
               :mode="entry.billing_mode"
               @update="updateInterval(idx, $event)"
               @remove="removeInterval(idx)"
@@ -238,7 +252,7 @@
         <div v-else-if="entry.billing_mode === 'audio'" class="mt-3 grid gap-2 sm:grid-cols-2">
           <label class="text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.audioSecondPrice') }}
-            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
+            <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
             <input
               :value="entry.audio_second_price"
               :aria-label="t('admin.channels.form.audioSecondPrice')"
@@ -248,7 +262,7 @@
           </label>
           <label class="text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.audioReferenceVideoSecondPrice') }}
-            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
+            <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
             <input
               :value="entry.audio_reference_video_second_price"
               :aria-label="t('admin.channels.form.audioReferenceVideoSecondPrice')"
@@ -264,7 +278,7 @@
           <!-- Default image price (per-request, same as per_request mode) -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
-            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }}</span>
+            <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}</span>
           </label>
           <div class="mt-1 w-48">
             <input :value="entry.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -285,6 +299,7 @@
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
               :interval="iv"
+                :price-symbol="priceSymbol"
               :mode="entry.billing_mode"
               @update="updateInterval(idx, $event)"
               @remove="removeInterval(idx)"
@@ -309,7 +324,7 @@
           </label>
           <label class="text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.excessImagePrice') }}
-            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }}</span>
+            <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}</span>
             <input
               :value="entry.excess_image_price"
               :aria-label="t('admin.channels.form.excessImagePrice')"
@@ -365,7 +380,7 @@
 </template>
 
 <script setup lang="ts">
-import { getSiteCurrencySymbol } from '@/utils/siteCurrency'
+import { currencySymbol } from '@/utils/siteCurrency'
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
@@ -387,6 +402,7 @@ const props = withDefaults(defineProps<{
   hideTokenIntervals?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
+  enableOriginalCurrency?: boolean
   enableReferenceImagePricing?: boolean
 }>(), {
   hideTokenIntervals: false,
@@ -401,6 +417,13 @@ const emit = defineEmits<{
 
 // Collapse state: entries with existing models default to collapsed
 const collapsed = ref(props.entry.models.length > 0)
+
+const priceSymbol = computed(() => currencySymbol(props.enableOriginalCurrency ? props.entry.original_currency : undefined))
+const currencyOptions = computed(() => [
+  { value: '', label: t('admin.channels.form.inheritSiteCurrency') },
+  { value: 'USD', label: 'USD ($)' },
+  { value: 'CNY', label: 'CNY (¥)' }
+])
 
 const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },

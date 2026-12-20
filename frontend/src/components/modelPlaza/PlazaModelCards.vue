@@ -43,82 +43,87 @@
   <BaseDialog
     :show="!!selectedModel"
     :title="selectedModel?.name ?? ''"
-    :width="detailSections.length > 1 ? 'extra-wide' : 'wide'"
+    width="extra-wide"
     @close="selectedKey = null"
   >
-    <div v-if="selectedModel" class="plaza-price-details grid gap-3 text-sm text-gray-700 dark:text-gray-200 md:grid-cols-2">
+    <div v-if="selectedModel" class="plaza-price-details space-y-6 text-sm text-gray-700 dark:text-gray-200">
       <section
-        v-for="(section, index) in detailSections"
+        v-for="section in detailSections"
         :key="section.id"
         :data-price-section="section.id"
-        class="min-w-0 rounded-xl border px-3.5 py-3"
-        :class="[
-          section.id === 'paid'
-            ? 'border-primary-500/30 bg-primary-50 dark:border-primary-500/30 dark:bg-primary-950/20'
-            : 'border-gray-200 bg-gray-50/70 dark:border-dark-700 dark:bg-dark-900/60',
-          { 'md:col-span-2': index === detailSections.length - 1 && index % 2 === 0 }
-        ]"
       >
-        <header class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-          <h4 class="font-semibold text-gray-900 dark:text-gray-50">{{ section.title }}</h4>
-          <div class="flex flex-wrap items-baseline gap-x-2 text-xs text-gray-600 dark:text-dark-300">
-            <span v-if="section.unit">{{ section.unit }}</span>
-            <span v-if="section.id === 'paid'" data-price-rate>
-              {{ t('modelPlaza.table.rate') }}
-              <span v-if="hasCustomRate && !usesIndependentMediaRate(selectedModel)" class="mr-1 line-through">{{ rateMultiplier }}x</span>
-              <span class="font-mono font-semibold text-primary-700 dark:text-primary-300">{{ requestRate(selectedModel) }}x</span>
-            </span>
-            <span v-if="section.periodRate != null" data-price-rate :title="section.periodHint">
-              {{ t('modelPlaza.table.rate') }}
-              <span class="font-mono font-semibold">{{ section.periodRate }}x</span>
-            </span>
-          </div>
+        <header class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h4 class="text-[15px] font-semibold tracking-tight text-gray-900 dark:text-gray-50">{{ section.title }}</h4>
+          <span v-if="section.unit" class="text-xs text-gray-500 dark:text-dark-300">{{ section.unit }}</span>
+          <span v-if="section.id === 'paid'" data-price-rate class="ml-auto rounded-md bg-primary-50 px-2 py-1 text-xs text-primary-800 dark:bg-primary-950/40 dark:text-primary-200">
+            {{ t('modelPlaza.table.rate') }}
+            <span v-if="hasCustomRate && !usesIndependentMediaRate(selectedModel)" class="mr-1 line-through">{{ rateMultiplier }}x</span>
+            <span class="font-mono font-semibold">{{ requestRate(selectedModel) }}x</span>
+          </span>
         </header>
-
-        <p v-if="!section.groups.length" class="mt-2 border-t border-gray-200 pt-2 text-xs text-gray-600 dark:border-dark-700 dark:text-dark-300">
-          {{ t('modelPlaza.detail.noPricing') }}
-        </p>
-        <div v-else class="mt-2 divide-y divide-gray-200 border-t border-gray-200 dark:divide-dark-700 dark:border-dark-700">
-          <template v-for="(block, blockIndex) in priceBlocks(section.groups)" :key="blockIndex">
-            <table v-if="block.groups.length > 1" class="w-full table-fixed text-xs">
-              <thead>
-                <tr>
-                  <td class="w-[42%]"></td>
-                  <th
-                    v-for="(group, groupIndex) in block.groups"
-                    :key="groupIndex"
-                    scope="col"
-                    class="py-1.5 pl-2 text-right font-semibold text-primary-700 [overflow-wrap:anywhere] dark:text-primary-300"
-                  >
-                    {{ group.label }}
+        <p v-if="!section.groups.length" class="text-xs text-gray-500 dark:text-dark-300">{{ t('modelPlaza.detail.noPricing') }}</p>
+        <div
+          v-else
+          role="region"
+          :aria-label="section.title"
+          tabindex="0"
+          class="overflow-x-auto rounded-xl border border-gray-200 focus-visible:outline-primary-500 dark:border-dark-600"
+        >
+          <table :aria-label="section.title" class="w-full text-right text-xs tabular-nums sm:text-[13px]">
+            <thead v-if="section.groups[0].label" class="bg-gray-50 text-gray-600 dark:bg-dark-800 dark:text-dark-200">
+              <tr v-if="section.compareTiers">
+                <td rowspan="2" class="text-left">{{ t('modelPlaza.detail.item') }}</td>
+                <th v-for="(group, i) in section.groups" :key="i" scope="colgroup" colspan="2" class="border-l border-gray-200 text-center dark:border-dark-600">
+                  {{ group.label }}
+                </th>
+              </tr>
+              <tr>
+                <td v-if="!section.compareTiers" class="text-left">{{ t('modelPlaza.detail.item') }}</td>
+                <template v-for="(group, i) in section.groups" :key="i">
+                  <th v-if="group.original" scope="col" :class="{ 'border-l border-gray-200 dark:border-dark-600': section.compareTiers }">
+                    {{ t('modelPlaza.detail.originalPrice') }}
+                    <span class="block text-xs font-normal">{{ section.originalUnit }}</span>
                   </th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-200/70 dark:divide-dark-700/75">
-                <tr v-for="field in block.fields" :key="field.key">
-                  <th scope="row" class="py-0.5 text-left font-normal text-gray-600 [overflow-wrap:anywhere] dark:text-dark-300">
-                    {{ field.label }}
+                  <th scope="col" :data-period="group.period" :class="{ 'text-primary-800 dark:text-primary-200': group.original }">
+                    {{ group.original ? t('modelPlaza.detail.paidPrice') : group.label }}
+                    <span v-if="group.original" class="block text-xs font-normal">{{ section.paidUnit }}</span>
+                    <span v-if="group.rate != null" data-price-rate class="block font-mono text-primary-700 dark:text-primary-300" :title="group.rateHint">
+                      {{ group.rate }}x
+                    </span>
                   </th>
+                </template>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
+              <tr
+                v-for="field in section.fields"
+                :key="field.key"
+                :class="{ 'text-gray-500 dark:text-dark-300': field.key.startsWith('cache_') }"
+              >
+                <th scope="row" class="text-left font-normal">{{ field.label }}</th>
+                <template v-for="(group, i) in section.groups" :key="i">
                   <td
-                    v-for="(group, groupIndex) in block.groups"
-                    :key="groupIndex"
-                    :data-price-field="field.key"
-                    class="py-0.5 pl-2 text-right font-mono font-semibold tabular-nums text-gray-900 [overflow-wrap:anywhere] dark:text-gray-50"
+                    v-if="group.original"
+                    :data-original-field="field.key"
+                    class="font-mono text-gray-500 dark:text-dark-300"
+                    :class="section.compareTiers ? 'border-l border-gray-200 dark:border-dark-600' : 'w-[31%]'"
                   >
-                    {{ group.prices.find(price => price.key === field.key)?.value ?? '–' }}
+                    {{ group.original.get(field.key) ?? '-' }}
                   </td>
-                </tr>
-              </tbody>
-            </table>
-            <div v-else class="py-1" data-price-group>
-              <h5 v-if="block.groups[0].label" class="mb-1 text-xs font-semibold text-primary-700 [overflow-wrap:anywhere] dark:text-primary-300">
-                {{ block.groups[0].label }}
-              </h5>
-              <PlazaPriceFields :prices="block.groups[0].prices" aligned />
-            </div>
-          </template>
+                  <td
+                    :data-period="group.period"
+                    :data-price-field="field.key"
+                    class="font-mono"
+                    :class="group.original ? 'bg-primary-50/60 font-semibold text-primary-800 dark:bg-primary-950/25 dark:text-primary-200' : 'font-medium text-gray-900 dark:text-gray-50'"
+                  >
+                    {{ group.prices.get(field.key) ?? '–' }}
+                  </td>
+                </template>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <p v-if="section.hint" class="mt-2 border-t border-gray-200 pt-2 text-xs leading-snug text-gray-600 [overflow-wrap:anywhere] dark:border-dark-700 dark:text-dark-300">{{ section.hint }}</p>
+        <p v-if="section.hint" class="mt-2 text-xs leading-relaxed text-gray-500 dark:text-dark-300">{{ section.hint }}</p>
         <section v-if="section.id === 'paid' && reasoning.length" data-price-section="reasoning" class="mt-2 border-t border-gray-200 pt-2 dark:border-dark-700">
           <div>
             <h5 class="text-xs font-semibold text-gray-900 dark:text-gray-50">{{ t('modelPlaza.detail.reasoning') }}</h5>
@@ -148,7 +153,7 @@ import PlazaPriceFields from './PlazaPriceFields.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
-import { getSiteCurrencySymbol } from '@/utils/siteCurrency'
+import { currencySymbol, getSiteCurrencySymbol, getSiteDisplayCurrency } from '@/utils/siteCurrency'
 import { platformLabel } from '@/utils/platformColors'
 import {
   BILLING_MODE_TOKEN,
@@ -172,9 +177,8 @@ function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
   })
 }
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   models: PlazaModel[]
-  showOfficialPricing?: boolean
   /** 分组平台，用于识别跨平台模型。 */
   platform?: string
   /** 分组默认倍率。 */
@@ -194,29 +198,19 @@ const props = withDefaults(defineProps<{
    */
   peakWindow?: string
   peakRateMultiplier?: number | null
-}>(), { showOfficialPricing: true })
+}>()
 
 const { t } = useI18n()
 const { copyToClipboard } = useClipboard()
 
 const PER_MILLION = 1_000_000
 
-/**
- * 展示顺序:
- * 1. token 计费的排在前,按图/按次计费的沉到末尾——它们的官方 token 价与实付的按张/按次价不同量纲,混排无意义;
- * 2. 展示官方价时,组内按官方输出价从高到低,无官方价的排最后;
- * 3. 同价按名称降序(新版本号在前,如 gpt-5.6 先于 gpt-5.5)。
- */
+/** Token 计费优先，同类模型按名称降序。 */
 const sortedModels = computed(() => {
   return [...props.models].sort((a, b) => {
     const ta = billingMode(a) === BILLING_MODE_TOKEN
     const tb = billingMode(b) === BILLING_MODE_TOKEN
     if (ta !== tb) return ta ? -1 : 1
-    if (props.showOfficialPricing) {
-      const pa = a.official_pricing?.output_price ?? -Infinity
-      const pb = b.official_pricing?.output_price ?? -Infinity
-      if (pa !== pb) return pb - pa
-    }
     return b.name.localeCompare(a.name)
   })
 })
@@ -279,12 +273,6 @@ function paidRequestPrice(m: PlazaModel, value: number | null | undefined): stri
   return formatScaled(value * requestRate(m), 1, MIN_DECIMALS)
 }
 
-/** 官方参考价不乘倍率。 */
-function official(value: number | null | undefined): string {
-  if (value == null) return '-'
-  return formatScaled(value, PER_MILLION, '$', MIN_DECIMALS)
-}
-
 /** 非 token 计费的单位后缀:按次 → “/ 次”,按图片 → “/ 张”,按视频 → “/ 秒”。 */
 function perUnitSuffix(m: PlazaModel): string {
   switch (billingMode(m)) {
@@ -297,10 +285,6 @@ function perUnitSuffix(m: PlazaModel): string {
     default:
       return t('modelPlaza.table.perUnitRequest')
   }
-}
-
-function hasOfficialCache(o: NonNullable<PlazaModel['official_pricing']>): boolean {
-  return o.cache_write_price != null || o.cache_read_price != null || o.cache_write_1h_price != null || o.cache_write_12h_price != null
 }
 
 /** 分时倍率时段(后端只给出倍率 ≠ 1 的时段,已升序)。 */
@@ -344,26 +328,12 @@ function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
   return sortByContext(pricing.intervals ?? []).map(iv => resolveIntervalPrices(iv, pricing))
 }
 
-/** 官方阶梯(后端按目录规则合成,不受分组开关影响)。 */
-function officialIntervals(m: PlazaModel): UserPricingInterval[] {
-  return sortByContext(m.official_pricing?.intervals ?? [])
-}
-
-/** 任一档带缓存价才按档渲染缓存列;否则沿用平价的写入/读取两行。 */
-function hasTierCachePricing(intervals: UserPricingInterval[]): boolean {
-  return intervals.some((iv) =>
-    iv.cache_write_price != null || iv.cache_write_1h_price != null || iv.cache_write_12h_price != null || iv.cache_read_price != null ||
-    iv.cache_write_multiplier != null || iv.cache_read_multiplier != null
-  )
-}
-
 /** 档位说明:整单按档计价,或(平台旧规则)仅超出部分按档计价。 */
 function tierHint(m: PlazaModel): string {
   return m.long_context_basis === 'marginal'
     ? t('modelPlaza.table.tierHintMarginal')
     : t('modelPlaza.table.tierHint')
 }
-
 
 /** 按次/按图模式的阶梯定价(仅保留配了按次价的档位)。 */
 function requestIntervals(m: PlazaModel): UserPricingInterval[] {
@@ -405,38 +375,39 @@ type TokenPrices = Pick<UserPricingInterval, (typeof tokenFields | typeof cacheD
 type PriceFormatter = (value: number | null | undefined) => string
 
 interface PriceField { key: string; label: string; value: string }
-interface PriceGroup { label?: string; prices: PriceField[]; shared?: boolean }
-interface PriceBlock { groups: PriceGroup[]; fields: PriceField[] }
-
-const priceFieldOrder = [...tokenFields, ...cacheDurationFields].map(({ key }) => key)
-
-function priceBlocks(groups: PriceGroup[]): PriceBlock[] {
-  const tiers = groups.filter(group => !group.shared)
-  const blocks: PriceBlock[] = []
-  for (let index = 0; index < tiers.length; index += 2) {
-    const pair = tiers.slice(index, index + 2)
-    const fields = new Map(pair.flatMap(group => group.prices.map(field => [field.key, field] as const)))
-    blocks.push({
-      groups: pair,
-      fields: priceFieldOrder.flatMap(key => {
-        const field = fields.get(key)
-        return field ? [field] : []
-      })
-    })
-  }
-  for (const group of groups.filter(group => group.shared)) {
-    blocks.push({ groups: [group], fields: [] })
-  }
-  return blocks
+interface PriceGroup {
+  label?: string
+  prices: PriceField[]
+  original?: PriceField[]
+  period?: string
+  rate?: number
+  rateHint?: string
 }
 interface PriceSection {
   id: string
   title: string
+  originalUnit?: string
+  paidUnit?: string
   unit?: string
   hint?: string
-  periodRate?: number
-  periodHint?: string
   groups: PriceGroup[]
+}
+
+function priceTable(section: PriceSection) {
+  const fields = new Map<string, PriceField>()
+  const values = (prices: PriceField[]) => new Map(prices.map(field => {
+    if (!field.key.startsWith('cache_') || field.value !== '-') fields.set(field.key, field)
+    return [field.key, field.value] as const
+  }))
+  const groups = section.groups.map(group => ({
+    ...group,
+    prices: values(group.prices),
+    original: group.original && values(group.original)
+  }))
+  const compareTiers = section.id === 'context' && !!groups[0]?.original
+  const order: string[] = [...tokenFields, ...cacheDurationFields].map(field => field.key)
+  const rows = [...fields.values()].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+  return { ...section, compareTiers, groups, fields: rows }
 }
 
 function tokenPriceFields(source: TokenPrices | null, format: PriceFormatter, includeDurations: boolean): PriceField[] {
@@ -456,16 +427,16 @@ function mediaPriceField(model: PlazaModel, value: number | null | undefined): P
   }
 }
 
-function audioPriceFields(model: PlazaModel): PriceField[] {
+function audioPriceFields(model: PlazaModel, original = false): PriceField[] {
   return ([
     { key: 'audio_second_price', label: 'audioSecondPrice' },
     { key: 'audio_reference_video_second_price', label: 'audioReferenceVideoSecondPrice' }
   ] as const).map(({ key, label }) => {
-    const value = model.pricing?.[key]
+    const value = (original ? model.original_pricing : model.pricing)?.[key]
     return {
       key,
       label: t('modelPlaza.detail.' + label),
-      value: value == null ? '-' : paidRequestPrice(model, value) + ' ' + perUnitSuffix(model)
+      value: value == null ? '-' : (original ? formatScaled(value, 1, currencySymbol(model.original_currency), MIN_DECIMALS) : paidRequestPrice(model, value)) + ' ' + perUnitSuffix(model)
     }
   })
 }
@@ -500,115 +471,193 @@ function tokenPriceGroups(model: PlazaModel, format: PriceFormatter): PriceGroup
     : [{ prices: tokenPriceFields(model.pricing, format, true) }]
 }
 
-function officialPriceGroups(model: PlazaModel): PriceGroup[] {
-  const pricing = model.official_pricing
-  if (!pricing) return []
-  const tiers = officialIntervals(model)
-  if (!tiers.length) return [{ prices: tokenPriceFields(pricing, official, true) }]
-
-  // Older catalogs can return tiered input/output with only top-level cache prices.
-  const tieredCache = hasTierCachePricing(tiers)
-  const groups: PriceGroup[] = tiers.map(tier => ({
-    label: tierLabel(tier),
-    prices: tokenPriceFields(tier, official, true).filter(({ key }) => tieredCache || !key.startsWith('cache_'))
-  }))
-  if (!tieredCache && hasOfficialCache(pricing)) {
-    groups.push({
-      label: t('modelPlaza.table.cache'),
-      shared: true,
-      prices: tokenPriceFields(pricing, official, true).filter(({ key }) => key.startsWith('cache_'))
-    })
+function originalRequestField(model: PlazaModel, standard?: UserPricingInterval): PriceField {
+  const pricing = model.original_pricing
+  const matching = pricing?.billing_mode === billingMode(model) ? pricing : null
+  const tier = matching?.intervals.find(item => standard && tierLabel(item) === tierLabel(standard))
+  const explicitOnly = matching?.billing_mode === BILLING_MODE_IMAGE && standard?.tier_label === '8K'
+  const value = tier?.per_request_price ?? (explicitOnly ? null : matching?.per_request_price)
+  return {
+    key: 'per_request_price',
+    label: billingModeLabel(model),
+    value: value == null ? '-' : formatScaled(value, 1, currencySymbol(model.original_currency), MIN_DECIMALS) + ' ' + perUnitSuffix(model)
   }
-  return groups
 }
 
-const detailSections = computed<PriceSection[]>(() => {
+function originalTokenFields(model: PlazaModel, source: TokenPrices) {
+  return tokenPriceFields(source, value => value == null ? '-' : formatScaled(value, PER_MILLION, currencySymbol(model.original_currency), MIN_DECIMALS), true)
+}
+
+function contextGroups(model: PlazaModel, tiers: UserPricingInterval[]): PriceGroup[] {
+  const configured = model.original_pricing
+  if (configured?.billing_mode !== BILLING_MODE_TOKEN) {
+    return tiers.length ? tokenPriceGroups(model, paidPerMillion) : []
+  }
+  const originals = tokenIntervals({ ...model, pricing: configured })
+  if (!tiers.length && !originals.length) return []
+
+  // Split at both sets of boundaries so one group's flat or coarser pricing never hides a channel tier.
+  const limits = new Set([0, Infinity])
+  for (const tier of [...tiers, ...originals]) {
+    limits.add(tier.min_tokens)
+    limits.add(tier.max_tokens ?? Infinity)
+  }
+  const edges = [...limits].sort((a, b) => a - b)
+  return edges.slice(1).map((max, i) => {
+    const min = edges[i]
+    const covers = (tier: UserPricingInterval) => tier.min_tokens <= min && (tier.max_tokens ?? Infinity) >= max
+    const paid = tiers.find(covers)
+    const original = originals.find(covers)
+    const exact = [paid, original].find(tier => tier?.min_tokens === min && (tier.max_tokens ?? Infinity) === max)
+    const label = max === Infinity ? '>' + formatTokenCount(min)
+      : min === 0 ? '≤' + formatTokenCount(max) : formatTokenCount(min) + '–' + formatTokenCount(max)
+    return {
+      label: exact?.tier_label || label,
+      prices: tokenPriceFields(paid ?? model.pricing, paidPerMillion, true),
+      original: originalTokenFields(model, original ?? configured)
+    }
+  })
+}
+
+function originalFields(model: PlazaModel): PriceField[] {
+  const pricing = model.original_pricing
+  if (!pricing || pricing.billing_mode !== billingMode(model)) return []
+  if (pricing.billing_mode === BILLING_MODE_AUDIO) return audioPriceFields(model, true)
+  if (pricing.billing_mode === BILLING_MODE_TOKEN) return originalTokenFields(model, pricing)
+  return [originalRequestField(model, requestIntervals(model)[0])]
+}
+
+function requestTierFields(model: PlazaModel, tiers: UserPricingInterval[], original: boolean) {
+  return tiers.map((tier, i) => ({
+    ...(original ? originalRequestField(model, tier) : mediaPriceField(model, tier.per_request_price)),
+    key: String(i),
+    label: tierLabel(tier)
+  }))
+}
+
+const detailSections = computed(() => {
   const model = selectedModel.value
   if (!model) return []
 
   const token = billingMode(model) === BILLING_MODE_TOKEN
   const tiers = token ? tokenIntervals(model) : requestIntervals(model)
+  const context = token ? contextGroups(model, tiers) : []
+  const paidCurrency = getSiteDisplayCurrency()
+  const originalCurrency = model.original_currency || paidCurrency
+  const comparisonUnits = {
+    originalUnit: token ? originalCurrency + ' · ' + t('modelPlaza.table.unitPerMillion', { currency: currencySymbol(originalCurrency) }) : originalCurrency,
+    paidUnit: token ? paidCurrency + ' · ' + paidTokenUnit.value : paidCurrency
+  }
   const sections: PriceSection[] = [{
     id: 'paid',
-    title: t('modelPlaza.table.paidPrice'),
-    unit: token ? paidTokenUnit.value : undefined,
+    title: t('modelPlaza.detail.priceComparison'),
+    ...comparisonUnits,
+    unit: context[0]?.label,
+    hint: originalCurrency !== paidCurrency ? t('modelPlaza.detail.currencyHint') : undefined,
     groups: !model.pricing ? [] : [{
+      label: t('modelPlaza.detail.paidPrice'),
+      original: context[0]?.original ?? originalFields(model),
       prices: token
-        ? tokenPriceFields(firstStandardTier(tiers) ?? model.pricing, paidPerMillion, !tiers.length)
+        ? context[0]?.prices ?? tokenPriceFields(model.pricing, paidPerMillion, true)
         : billingMode(model) === BILLING_MODE_AUDIO
           ? audioPriceFields(model)
           : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing.per_request_price)]
     }]
   }]
 
-  if (props.showOfficialPricing) {
-    sections.push({
-      id: 'official',
-      title: t('modelPlaza.detail.officialReference'),
-      unit: model.official_pricing ? t('modelPlaza.table.unitPerMillion', { currency: '$' }) : undefined,
-      hint: officialIntervals(model).length ? t('modelPlaza.table.tierHint') : undefined,
-      groups: officialPriceGroups(model)
-    })
-  }
-
-  if (tiers.length) {
+  if (token ? context.length : tiers.length) {
     sections.push({
       id: token ? 'context' : 'resolution',
       title: t(token ? 'modelPlaza.detail.contextTiers' : billingMode(model) === BILLING_MODE_PER_REQUEST ? 'modelPlaza.detail.priceTiers' : 'modelPlaza.detail.resolutionTiers'),
-      unit: token ? paidTokenUnit.value : undefined,
-      hint: token ? tierHint(model) : undefined,
+      ...comparisonUnits,
+      unit: token && !context[0]?.original ? paidTokenUnit.value : undefined,
+      hint: token && tiers.length ? tierHint(model) : undefined,
       groups: token
-        ? tokenPriceGroups(model, paidPerMillion)
-        : [{ prices: tiers.map(tier => ({ ...mediaPriceField(model, tier.per_request_price), label: tierLabel(tier) })) }]
+        ? context
+        : [{
+            label: t('modelPlaza.detail.paidPrice'),
+            original: requestTierFields(model, tiers, true),
+            prices: requestTierFields(model, tiers, false)
+          }]
     })
   }
 
   const pricing = model.pricing
-  if (pricing && (pricing.free_reference_images != null || pricing.excess_image_price != null)) {
+  const original = model.original_pricing
+  if ([pricing, original].some(p => p?.free_reference_images != null || p?.excess_image_price != null)) {
+    const referenceFields = (source: typeof original, symbol: string) => {
+      if (source?.free_reference_images == null && source?.excess_image_price == null) return []
+      return [
+        {
+          key: 'free_reference_images',
+          label: t('modelPlaza.detail.freeReferenceImages'),
+          value: String(source.free_reference_images ?? 0)
+        },
+        {
+          key: 'excess_image_price',
+          label: t('modelPlaza.detail.excessImagePrice'),
+          value: formatScaled(source.excess_image_price ?? 0, 1, symbol, MIN_DECIMALS) + ' ' + t('modelPlaza.table.perUnitImage')
+        }
+      ]
+    }
     sections.push({
       id: 'reference-images',
       title: t('modelPlaza.detail.referenceImagePricing'),
+      originalUnit: originalCurrency,
+      paidUnit: paidCurrency,
       groups: [{
-        prices: [
-          {
-            key: 'free_reference_images',
-            label: t('modelPlaza.detail.freeReferenceImages'),
-            value: String(pricing.free_reference_images ?? 0)
-          },
-          {
-            key: 'excess_image_price',
-            label: t('modelPlaza.detail.excessImagePrice'),
-            value: formatScaled(pricing.excess_image_price ?? 0, 1, MIN_DECIMALS) + ' ' + t('modelPlaza.table.perUnitImage')
-          }
-        ]
+        label: t('modelPlaza.detail.paidPrice'),
+        original: referenceFields(original, currencySymbol(originalCurrency)),
+        prices: referenceFields(pricing, getSiteCurrencySymbol())
       }]
     })
   }
 
-  // Time pricing in the plaza adjusts token rates; media uses its own billing rate.
-  if (token && model.pricing) {
-    for (const period of timePeriods(model)) {
-      sections.push({
-        id: 'period-' + formatTimeWindow(period),
-        title: t('modelPlaza.detail.timePeriod', { period: formatTimeWindow(period) }),
-        unit: paidTokenUnit.value,
-        hint: timePricingRowHint(model),
-        groups: tokenPriceGroups(model, value => paidPerMillion(value, period)),
-        periodRate: periodRate(period),
-        periodHint: t('modelPlaza.table.timePricingRateHint', { rate: effectiveRate.value, multiplier: period.multiplier })
+  if (token && model.pricing && timePeriods(model).length) {
+    sections.push({
+      id: 'time',
+      title: t('modelPlaza.detail.timePricing'),
+      unit: t('modelPlaza.detail.paidPrice') + ' · ' + paidTokenUnit.value,
+      hint: timePricingRowHint(model),
+      groups: timePeriods(model).flatMap(period => {
+        const window = formatTimeWindow(period)
+        return tokenPriceGroups(model, value => paidPerMillion(value, period)).map(group => ({
+          ...group,
+          label: [window, group.label].filter(Boolean).join(' · '),
+          period: window,
+          rate: periodRate(period),
+          rateHint: t('modelPlaza.table.timePricingRateHint', { rate: effectiveRate.value, multiplier: period.multiplier })
+        }))
       })
-    }
+    })
   }
 
-  return sections
+  return sections.map(priceTable)
 })
 </script>
 
 <style scoped>
-@media (min-width: 1280px) {
-  :global(.modal-content:has(.plaza-price-details > section:nth-child(2))) {
-    max-width: 64rem;
+.plaza-price-details :is(td, th) {
+  padding: 0.5rem 1rem;
+  white-space: nowrap;
+}
+
+.plaza-price-details tr > td:first-child:not([data-original-field]),
+.plaza-price-details th[scope="row"] {
+  width: 38%;
+  white-space: normal;
+  min-width: 6.5rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .plaza-price-details :is(td, th) {
+    padding: 0.5rem;
   }
+}
+
+:global(.modal-content:has(.plaza-price-details)) {
+  max-width: 52rem;
 }
 
 :global(.modal-body:has(> .plaza-price-details)) {
