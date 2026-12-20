@@ -118,6 +118,31 @@ describe('PlazaModelCards', () => {
     expect(paid.get(price('output_price')).text()).toBe('$7.50')
   })
 
+  it.each([false, true])('displays inherited billing base when channel prices are absent or empty (%s)', async empty => {
+    const model = tokenModel({ original_currency: 'CNY' })
+    if (empty) {
+      model.original_pricing = {
+        ...model.pricing!, input_price: null, output_price: null,
+        cache_write_price: null, cache_read_price: null
+      }
+    }
+    const paid = (await openDetails(mountCards([model], 0.05))).get(section('paid'))
+    expect(paid.get('thead').text()).toContain('modelPlaza.detail.inheritedBasePrice')
+    expect(paid.get('[data-original-field="input_price"]').text()).toBe('$3.00')
+    expect(paid.get(price('input_price')).text()).toBe('$0.15')
+  })
+
+  it('preserves configured reference-image currency when output pricing is inherited', async () => {
+    const model = tokenModel({ original_currency: 'CNY' })
+    model.pricing = { ...model.pricing!, billing_mode: 'image', per_request_price: 0.2,
+      free_reference_images: 1, excess_image_price: 0.05 }
+    model.original_pricing = { ...model.pricing, per_request_price: null }
+    const dialog = await openDetails(mountCards([model], 0.5))
+    expect(dialog.get(section('paid')).get('[data-original-field="per_request_price"]').text()).toContain('$0.20')
+    expect(dialog.get(section('paid')).get(price('per_request_price')).text()).toContain('$0.10')
+    expect(dialog.get(section('reference-images')).get('[data-original-field="excess_image_price"]').text()).toContain('¥0.05')
+  })
+
   it('shows both audio second prices using the effective group rate', async () => {
     const model = tokenModel({ name: 'seed-audio-1.5' })
     model.pricing = {
@@ -382,13 +407,13 @@ describe('PlazaModelCards', () => {
 
   it('倍率 ≠ 1 时价格列为折后实付价', async () => {
     const wrapper = mountCards([tokenModel()], 0.5)
-    const text = (await openDetails(wrapper)).text()
+    const paid = (await openDetails(wrapper)).get(section('paid'))
     // 实付 = 3 × 0.5 / 15 × 0.5
-    expect(text).toContain('$1.50')
-    expect(text).toContain('$7.50')
-    expect(text).not.toContain('$3.00')
-    expect(text).not.toContain('$15.00')
-    expect(text).toContain('0.5x')
+    expect(paid.get(price('input_price')).text()).toBe('$1.50')
+    expect(paid.get(price('output_price')).text()).toBe('$7.50')
+    expect(paid.get('[data-original-field="input_price"]').text()).toBe('$3.00')
+    expect(paid.get('[data-original-field="output_price"]').text()).toBe('$15.00')
+    expect(paid.text()).toContain('0.5x')
   })
 
   it('用户专属倍率覆盖分组倍率,并划线展示原倍率', async () => {
@@ -906,7 +931,8 @@ describe('PlazaModelCards 长上下文阶梯', () => {
   it('实付上下文档位各自显示缓存读写，并按倍率折算', async () => {
     const dialog = await openDetails(mountCards([ladderModel()], 0.5))
     const table = dialog.get(section('context')).get('table')
-    expect(table.findAll('th[scope=col]').map(column => column.text())).toEqual(['≤272K', '>272K'])
+    expect(table.findAll('th[scope=colgroup]').map(column => column.text())).toEqual(['≤272K', '>272K'])
+    expect(table.findAll('[data-original-field="input_price"]').map(cell => cell.text())).toEqual(['$5.00', '$10.00'])
     expect(table.findAll(price('cache_write_price')).map(cell => cell.text())).toEqual(['$3.125', '$6.25'])
     expect(table.findAll(price('cache_read_price')).map(cell => cell.text())).toEqual(['$0.25', '$0.50'])
     expect(table.findAll(price('input_price')).map(cell => cell.text())).toEqual(['$2.50', '$5.00'])
@@ -946,8 +972,8 @@ describe('PlazaModelCards 长上下文阶梯', () => {
         ]
       }
     })
-    const rows = (await openDetails(mountCards([model], 1))).get(section('context')).findAll('th[scope=col]')
-    expect(rows.map((r) => r.text())).toEqual(['≤100K', '≤200K', '≤1M', '>1M'])
+    const rows = (await openDetails(mountCards([model], 1))).get(section('context')).findAll('th[scope=colgroup]')
+    expect(rows.map((r) => r.text())).toEqual(['≤100K', '100K–200K', '200K–1M', '>1M'])
   })
 
   it('实付无阶梯时保留两项缓存标准价格', async () => {

@@ -81,7 +81,7 @@
                 <td v-if="!section.compareTiers" class="text-left">{{ t('modelPlaza.detail.item') }}</td>
                 <template v-for="(group, i) in section.groups" :key="i">
                   <th v-if="group.original" scope="col" :class="{ 'border-l border-gray-200 dark:border-dark-600': section.compareTiers }">
-                    {{ t('modelPlaza.detail.originalPrice') }}
+                    {{ section.originalLabel ?? t('modelPlaza.detail.originalPrice') }}
                     <span class="block text-xs font-normal">{{ section.originalUnit }}</span>
                   </th>
                   <th scope="col" :data-period="group.period" :class="{ 'text-primary-800 dark:text-primary-200': group.original }">
@@ -386,6 +386,7 @@ interface PriceGroup {
 interface PriceSection {
   id: string
   title: string
+  originalLabel?: string
   originalUnit?: string
   paidUnit?: string
   unit?: string
@@ -535,9 +536,30 @@ function requestTierFields(model: PlazaModel, tiers: UserPricingInterval[], orig
   }))
 }
 
+function hasConfiguredBasePrice(model: PlazaModel): boolean {
+  const pricing = model.original_pricing
+  if (!pricing || pricing.billing_mode !== billingMode(model)) return false
+  if (pricing.billing_mode === BILLING_MODE_TOKEN) {
+    const fields = [...tokenFields, ...cacheDurationFields]
+    return [pricing, ...tokenIntervals({ ...model, pricing })]
+      .some(tier => fields.some(({ key }) => tier[key] != null))
+  }
+  if (pricing.billing_mode === BILLING_MODE_AUDIO) {
+    return pricing.audio_second_price != null || pricing.audio_reference_video_second_price != null
+  }
+  return pricing.per_request_price != null || pricing.intervals.some(tier => tier.per_request_price != null)
+}
+
 const detailSections = computed(() => {
-  const model = selectedModel.value
-  if (!model) return []
+  const selected = selectedModel.value
+  if (!selected) return []
+
+  const inherited = !!selected.pricing && !hasConfiguredBasePrice(selected)
+  // The effective schedule already contains the undiscounted billing rates,
+  // including inherited pricing and context tiers. Its currency is the site currency.
+  const model = inherited
+    ? { ...selected, original_pricing: selected.pricing, original_currency: getSiteDisplayCurrency() }
+    : selected
 
   const token = billingMode(model) === BILLING_MODE_TOKEN
   const tiers = token ? tokenIntervals(model) : requestIntervals(model)
@@ -545,6 +567,7 @@ const detailSections = computed(() => {
   const paidCurrency = getSiteDisplayCurrency()
   const originalCurrency = model.original_currency || paidCurrency
   const comparisonUnits = {
+    originalLabel: inherited ? t('modelPlaza.detail.inheritedBasePrice') : undefined,
     originalUnit: token ? originalCurrency + ' · ' + t('modelPlaza.table.unitPerMillion', { currency: currencySymbol(originalCurrency) }) : originalCurrency,
     paidUnit: token ? paidCurrency + ' · ' + paidTokenUnit.value : paidCurrency
   }
@@ -583,7 +606,7 @@ const detailSections = computed(() => {
   }
 
   const pricing = model.pricing
-  const original = model.original_pricing
+  const original = selected.original_pricing
   if ([pricing, original].some(p => p?.free_reference_images != null || p?.excess_image_price != null)) {
     const referenceFields = (source: typeof original, symbol: string) => {
       if (source?.free_reference_images == null && source?.excess_image_price == null) return []
@@ -603,11 +626,11 @@ const detailSections = computed(() => {
     sections.push({
       id: 'reference-images',
       title: t('modelPlaza.detail.referenceImagePricing'),
-      originalUnit: originalCurrency,
+      originalUnit: selected.original_currency || paidCurrency,
       paidUnit: paidCurrency,
       groups: [{
         label: t('modelPlaza.detail.paidPrice'),
-        original: referenceFields(original, currencySymbol(originalCurrency)),
+        original: referenceFields(original, currencySymbol(selected.original_currency)),
         prices: referenceFields(pricing, getSiteCurrencySymbol())
       }]
     })
