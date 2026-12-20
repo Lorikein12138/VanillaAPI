@@ -24,6 +24,8 @@ export interface IntervalFormEntry {
 export interface PricingFormEntry {
   models: string[]
   billing_mode: BillingMode
+  audio_second_price?: number | string | null
+  audio_reference_video_second_price?: number | string | null
   input_price: number | string | null
   output_price: number | string | null
   cache_write_price: number | string | null
@@ -463,5 +465,25 @@ export function getPlatformTextClass(platform: string): string {
     case 'zhipu': return 'text-indigo-700 dark:text-indigo-400'
     case 'deepseek': return 'text-teal-700 dark:text-teal-400'
     default: return ''
+  }
+}
+
+export function validateAudioPricing(entry: PricingFormEntry, t: TranslateFn): string | null {
+  if (entry.billing_mode !== 'audio') return null
+  const prices = [entry.audio_second_price, entry.audio_reference_video_second_price]
+  if (prices.some(value => value == null || String(value).trim() === '' ||
+      !Number.isFinite(Number(value)) || Number(value) < 0) || entry.intervals.length > 0) {
+    return t('admin.channels.form.audioPricesRequired')
+  }
+  return null
+}
+
+export function formAudioPricingToAPI(entry: PricingFormEntry): {
+  audio_second_price: number | null
+  audio_reference_video_second_price: number | null
+} {
+  return {
+    audio_second_price: entry.billing_mode === 'audio' ? toNullableNumber(entry.audio_second_price) : null,
+    audio_reference_video_second_price: entry.billing_mode === 'audio' ? toNullableNumber(entry.audio_reference_video_second_price) : null
   }
 }

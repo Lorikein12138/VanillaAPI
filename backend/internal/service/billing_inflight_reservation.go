@@ -71,11 +71,14 @@ type InflightReservation struct {
 	userID    int64
 	requestID string
 	amount    float64
-	ttl       time.Duration
+	// balancePending is the other balance holds observed atomically at registration.
+	balancePending float64
+	ttl            time.Duration
 	// scopes 是同一金额在订阅 / API Key 维度登记的预留（与余额维度共用 requestID），不续期。
 	scopeCache InflightScopeReservationCache
 	scopes     []string
 
+	detached    atomic.Bool
 	refs        atomic.Int64
 	releaseOnce sync.Once
 	stopOnce    sync.Once
@@ -118,7 +121,9 @@ func (r *InflightReservation) HandlerDone() {
 	}
 	r.stopOnce.Do(func() {
 		r.stopRenewal()
-		r.decRef()
+		if !r.detached.Load() {
+			r.decRef()
+		}
 	})
 }
 
@@ -340,7 +345,7 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, ErrInsufficientBalance
 	}
 
-	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, ttl: ttl}
+	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, balancePending: inflight, ttl: ttl}
 	r.refs.Store(1)
 	if renewer, ok := s.cache.(InflightBalanceReservationRenewer); renew && ok && renewer != nil {
 		r.startRenewal(renewer)
@@ -390,8 +395,10 @@ type InflightEstimateRequest struct {
 	VideoResolution      string
 	VideoDurationSeconds int
 	// 音频：模式（tts/stt/realtime）与计量单位（百万字符/小时/分钟）。
-	AudioMode  string
-	AudioUnits float64
+	AudioMode           string
+	AudioUnits          float64
+	AudioDurationMS     int64
+	AudioReferenceVideo bool
 }
 
 // inflightEstimateDeps 两种网关 service 共用的估算依赖。
@@ -682,6 +689,12 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		return sum
 	}
 
+	if resolved != nil && resolved.Mode == BillingModeAudio {
+		if b, err := calculateAudioDurationCost(resolved.channelPricing, req.AudioDurationMS, req.AudioReferenceVideo, textRate); err == nil {
+			return b.ActualCost
+		}
+		return 0
+	}
 	var cost float64
 	perRequestMode := resolved != nil && (resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage || resolved.Mode == BillingModeVideo)
 	switch req.Kind {

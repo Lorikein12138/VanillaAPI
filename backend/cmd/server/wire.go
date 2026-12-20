@@ -122,6 +122,7 @@ func provideCleanup(
 	antigravityOAuth *service.AntigravityOAuthService,
 	grokOAuth *service.GrokOAuthService,
 	openAIGateway *service.OpenAIGatewayService,
+	audioTasks *service.AudioTaskService,
 	scheduledTestRunner *service.ScheduledTestRunnerService,
 	backupSvc *service.BackupService,
 	paymentOrderExpiry *service.PaymentOrderExpiryService,
@@ -142,7 +143,13 @@ func provideCleanup(
 	channelDetection *service.ChannelDetection,
 	refusal *upstreamrefusal.Service,
 ) func() {
+	if audioTasks != nil {
+		audioTasks.Start()
+	}
 	return func() {
+		if audioTasks != nil {
+			audioTasks.Stop()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 

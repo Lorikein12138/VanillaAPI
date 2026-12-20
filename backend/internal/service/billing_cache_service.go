@@ -84,12 +84,30 @@ const (
 // cacheWriteTask 缓存写入任务
 type cacheWriteTask struct {
 	kind             cacheWriteKind
+	target           BillingCache
 	userID           int64
 	groupID          int64
 	apiKeyID         int64
 	balance          float64
 	amount           float64
 	subscriptionData *subscriptionCacheData
+}
+
+// A versioned adapter binds writes to the Redis generation observed before
+// SELECT or the SQL charge. Preserve that adapter across queueing and fallback.
+func (s *BillingCacheService) captureBillingWrite(ctx context.Context, userID, groupID, keyID int64) BillingCache {
+	if s == nil || s.cache == nil {
+		return nil
+	}
+	if v, ok := s.cache.(interface {
+		ForBillingWrite(context.Context, int64, int64, int64) BillingCache
+	}); ok {
+		// A stalled Redis must leave room for the authoritative SQL operation.
+		captureCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		return v.ForBillingWrite(captureCtx, userID, groupID, keyID)
+	}
+	return s.cache
 }
 
 // apiKeyRateLimitLoader defines the interface for loading rate limit data from DB.
@@ -217,32 +235,44 @@ func (s *BillingCacheService) enqueueCacheWrite(task cacheWriteTask) (enqueued b
 func (s *BillingCacheService) cacheWriteWorker(ch <-chan cacheWriteTask) {
 	defer s.cacheWriteWg.Done()
 	for task := range ch {
-		ctx, cancel := context.WithTimeout(context.Background(), cacheWriteTimeout)
-		switch task.kind {
-		case cacheWriteSetBalance:
-			s.setBalanceCache(ctx, task.userID, task.balance)
-		case cacheWriteSetSubscription:
-			s.setSubscriptionCache(ctx, task.userID, task.groupID, task.subscriptionData)
-		case cacheWriteUpdateSubscriptionUsage:
-			if s.cache != nil {
-				if err := s.cache.UpdateSubscriptionUsage(ctx, task.userID, task.groupID, task.amount); err != nil {
-					logger.LegacyPrintf("service.billing_cache", "Warning: update subscription cache failed for user %d group %d: %v", task.userID, task.groupID, err)
-				}
-			}
-		case cacheWriteDeductBalance:
-			if s.cache != nil {
-				if err := s.cache.DeductUserBalance(ctx, task.userID, task.amount); err != nil {
-					logger.LegacyPrintf("service.billing_cache", "Warning: deduct balance cache failed for user %d: %v", task.userID, err)
-				}
-			}
-		case cacheWriteUpdateRateLimitUsage:
-			if s.cache != nil {
-				if err := s.cache.UpdateAPIKeyRateLimitUsage(ctx, task.apiKeyID, task.amount); err != nil {
-					logger.LegacyPrintf("service.billing_cache", "Warning: update rate limit usage cache failed for api key %d: %v", task.apiKeyID, err)
-				}
-			}
+		s.writeCacheTask(task)
+	}
+}
+
+func (s *BillingCacheService) writeCacheTask(task cacheWriteTask) {
+	cache := task.target
+	if cache == nil {
+		cache = s.cache
+	}
+	if cache == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cacheWriteTimeout)
+	defer cancel()
+	var err error
+	switch task.kind {
+	case cacheWriteSetBalance:
+		err = cache.SetUserBalance(ctx, task.userID, task.balance)
+	case cacheWriteSetSubscription:
+		if task.subscriptionData != nil {
+			err = cache.SetSubscriptionCache(ctx, task.userID, task.groupID, s.convertToPortsData(task.subscriptionData))
 		}
-		cancel()
+	case cacheWriteUpdateSubscriptionUsage:
+		err = cache.UpdateSubscriptionUsage(ctx, task.userID, task.groupID, task.amount)
+	case cacheWriteDeductBalance:
+		err = cache.DeductUserBalance(ctx, task.userID, task.amount)
+	case cacheWriteUpdateRateLimitUsage:
+		err = cache.UpdateAPIKeyRateLimitUsage(ctx, task.apiKeyID, task.amount)
+	}
+	if err != nil {
+		logger.LegacyPrintf("service.billing_cache", "Warning: %s cache write failed user=%d group=%d key=%d: %v",
+			cacheWriteKindName(task.kind), task.userID, task.groupID, task.apiKeyID, err)
+	}
+}
+
+func (s *BillingCacheService) queueBillingDelta(task cacheWriteTask) {
+	if s != nil && s.cache != nil && !s.enqueueCacheWrite(task) {
+		s.writeCacheTask(task)
 	}
 }
 
@@ -321,8 +351,13 @@ func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) 
 		return balance, nil
 	}
 
-	// 缓存未命中：singleflight 合并同一 userID 的并发回源请求。
-	value, err, _ := s.balanceLoadSF.Do(strconv.FormatInt(userID, 10), func() (any, error) {
+	// 只合并同一用户、同一缓存版本的回源，避免跨实例扣款后的请求复用旧查询。
+	target := s.captureBillingWrite(ctx, userID, 0, 0)
+	loadKey := strconv.FormatInt(userID, 10)
+	if version, ok := target.(interface{ BalanceReadGeneration(int64) string }); ok {
+		loadKey += ":" + version.BalanceReadGeneration(userID)
+	}
+	value, err, _ := s.balanceLoadSF.Do(loadKey, func() (any, error) {
 		loadCtx, cancel := context.WithTimeout(context.Background(), balanceLoadTimeout)
 		defer cancel()
 
@@ -334,6 +369,7 @@ func (s *BillingCacheService) GetUserBalance(ctx context.Context, userID int64) 
 		// 异步建立缓存
 		_ = s.enqueueCacheWrite(cacheWriteTask{
 			kind:    cacheWriteSetBalance,
+			target:  target,
 			userID:  userID,
 			balance: balance,
 		})
@@ -358,16 +394,6 @@ func (s *BillingCacheService) getUserBalanceFromDB(ctx context.Context, userID i
 	return user.Balance, nil
 }
 
-// setBalanceCache 设置余额缓存
-func (s *BillingCacheService) setBalanceCache(ctx context.Context, userID int64, balance float64) {
-	if s.cache == nil {
-		return
-	}
-	if err := s.cache.SetUserBalance(ctx, userID, balance); err != nil {
-		logger.LegacyPrintf("service.billing_cache", "Warning: set balance cache failed for user %d: %v", userID, err)
-	}
-}
-
 // DeductBalanceCache 扣减余额缓存（同步调用）
 func (s *BillingCacheService) DeductBalanceCache(ctx context.Context, userID int64, amount float64) error {
 	if s.cache == nil {
@@ -378,22 +404,11 @@ func (s *BillingCacheService) DeductBalanceCache(ctx context.Context, userID int
 
 // QueueDeductBalance 异步扣减余额缓存
 func (s *BillingCacheService) QueueDeductBalance(userID int64, amount float64) {
-	if s.cache == nil {
-		return
-	}
-	// 队列满时同步回退，避免关键扣减被静默丢弃。
-	if s.enqueueCacheWrite(cacheWriteTask{
+	s.queueBillingDelta(cacheWriteTask{
 		kind:   cacheWriteDeductBalance,
 		userID: userID,
 		amount: amount,
-	}) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), cacheWriteTimeout)
-	defer cancel()
-	if err := s.DeductBalanceCache(ctx, userID, amount); err != nil {
-		logger.LegacyPrintf("service.billing_cache", "Warning: deduct balance cache fallback failed for user %d: %v", userID, err)
-	}
+	})
 }
 
 // InvalidateUserBalance 失效用户余额缓存
@@ -425,6 +440,7 @@ func (s *BillingCacheService) GetSubscriptionStatus(ctx context.Context, userID,
 	}
 
 	// 缓存未命中，从数据库读取
+	target := s.captureBillingWrite(ctx, userID, groupID, 0)
 	data, err := s.getSubscriptionFromDB(ctx, userID, groupID)
 	if err != nil {
 		return nil, err
@@ -433,6 +449,7 @@ func (s *BillingCacheService) GetSubscriptionStatus(ctx context.Context, userID,
 	// 异步建立缓存
 	_ = s.enqueueCacheWrite(cacheWriteTask{
 		kind:             cacheWriteSetSubscription,
+		target:           target,
 		userID:           userID,
 		groupID:          groupID,
 		subscriptionData: data,
@@ -480,16 +497,6 @@ func (s *BillingCacheService) getSubscriptionFromDB(ctx context.Context, userID,
 	}, nil
 }
 
-// setSubscriptionCache 设置订阅缓存
-func (s *BillingCacheService) setSubscriptionCache(ctx context.Context, userID, groupID int64, data *subscriptionCacheData) {
-	if s.cache == nil || data == nil {
-		return
-	}
-	if err := s.cache.SetSubscriptionCache(ctx, userID, groupID, s.convertToPortsData(data)); err != nil {
-		logger.LegacyPrintf("service.billing_cache", "Warning: set subscription cache failed for user %d group %d: %v", userID, groupID, err)
-	}
-}
-
 // UpdateSubscriptionUsage 更新订阅用量缓存（同步调用）
 func (s *BillingCacheService) UpdateSubscriptionUsage(ctx context.Context, userID, groupID int64, costUSD float64) error {
 	if s.cache == nil {
@@ -500,23 +507,12 @@ func (s *BillingCacheService) UpdateSubscriptionUsage(ctx context.Context, userI
 
 // QueueUpdateSubscriptionUsage 异步更新订阅用量缓存
 func (s *BillingCacheService) QueueUpdateSubscriptionUsage(userID, groupID int64, costUSD float64) {
-	if s.cache == nil {
-		return
-	}
-	// 队列满时同步回退，确保订阅用量及时更新。
-	if s.enqueueCacheWrite(cacheWriteTask{
+	s.queueBillingDelta(cacheWriteTask{
 		kind:    cacheWriteUpdateSubscriptionUsage,
 		userID:  userID,
 		groupID: groupID,
 		amount:  costUSD,
-	}) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), cacheWriteTimeout)
-	defer cancel()
-	if err := s.UpdateSubscriptionUsage(ctx, userID, groupID, costUSD); err != nil {
-		logger.LegacyPrintf("service.billing_cache", "Warning: update subscription cache fallback failed for user %d group %d: %v", userID, groupID, err)
-	}
+	})
 }
 
 // InvalidateSubscription 失效指定订阅缓存
@@ -598,6 +594,7 @@ func (s *BillingCacheService) checkAPIKeyRateLimitsWithPending(ctx context.Conte
 		if s.apiKeyRateLimitLoader == nil {
 			return nil
 		}
+		target := s.captureBillingWrite(ctx, 0, 0, apiKey.ID)
 		dbData, dbErr := s.apiKeyRateLimitLoader.GetRateLimitData(ctx, apiKey.ID)
 		if dbErr != nil {
 			return nil // Don't block requests on DB errors
@@ -617,7 +614,7 @@ func (s *BillingCacheService) checkAPIKeyRateLimitsWithPending(ctx context.Conte
 		if dbData.Window7dStart != nil {
 			cacheEntry.Window7d = dbData.Window7dStart.Unix()
 		}
-		_ = s.cache.SetAPIKeyRateLimit(ctx, apiKey.ID, cacheEntry)
+		_ = target.SetAPIKeyRateLimit(ctx, apiKey.ID, cacheEntry)
 		cacheData = cacheEntry
 	}
 
@@ -698,10 +695,7 @@ func (s *BillingCacheService) evaluateRateLimits(ctx context.Context, apiKey *AP
 
 // QueueUpdateAPIKeyRateLimitUsage asynchronously updates rate limit usage in the cache.
 func (s *BillingCacheService) QueueUpdateAPIKeyRateLimitUsage(apiKeyID int64, cost float64) {
-	if s.cache == nil {
-		return
-	}
-	s.enqueueCacheWrite(cacheWriteTask{
+	s.queueBillingDelta(cacheWriteTask{
 		kind:     cacheWriteUpdateRateLimitUsage,
 		apiKeyID: apiKeyID,
 		amount:   cost,

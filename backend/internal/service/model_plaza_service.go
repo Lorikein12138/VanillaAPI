@@ -288,6 +288,30 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 			model = mapping.MappedModel
 		}
 		referencePricing = s.resolver.lookupChannelPricingNormalized(ctx, g.ID, model)
+		// 音频固定秒价沿用实际扣费的配置价优先级，而不是客户端别名的 token 价。
+		audioCtx := ctx
+		if g.Platform == PlatformComposite {
+			audioCtx = WithResolvedTargetPlatform(ctx, m.Platform)
+		}
+		audioMapping := channel.ResolveChannelMapping(audioCtx, g.ID, m.Name)
+		primary := m.Name
+		if audioMapping.BillingModelSource != BillingModelSourceRequested && audioMapping.MappedModel != "" {
+			primary = audioMapping.MappedModel
+		}
+		for _, candidate := range usageBillingModelCandidates(primary, audioMapping.MappedModel, m.Name) {
+			pricing := matchGroupModelPricing(g, candidate)
+			if pricing == nil {
+				pricing = s.resolver.lookupChannelPricingNormalized(audioCtx, g.ID, candidate)
+			}
+			if pricing == nil {
+				continue
+			}
+			if isAudioModelPricing(pricing) || isAudioModelPricing(m.Pricing) {
+				m.Pricing = pricing
+				return
+			}
+			break
+		}
 	}
 	defer func() {
 		var freeImages *int
@@ -313,7 +337,7 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 		m.Pricing = groupPricing
 		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。
 		// 否则模型广场会显示 image_price_1k/2k/4k，而实际按 model_pricing 扣费。
-		if groupPricing.BillingMode == BillingModeImage || groupPricing.BillingMode == BillingModePerRequest {
+		if groupPricing.BillingMode == BillingModeImage || groupPricing.BillingMode == BillingModePerRequest || groupPricing.BillingMode == BillingModeAudio {
 			return
 		}
 	}

@@ -46,7 +46,7 @@ func baselineV0219BusinessSentinels(t *testing.T, ctx context.Context, db *sql.D
 		// Existing values take precedence, so unexpected backfills still fail.
 		`SELECT (jsonb_build_object('temp_unschedulable_revision', 0, 'temp_unschedulable_protected_until', NULL) || to_jsonb(a))::text FROM accounts a WHERE name='baseline v0217'`,
 		`SELECT to_jsonb(k)::text FROM api_keys k WHERE key='sk-baseline-v0217'`,
-		`SELECT COALESCE(jsonb_agg((jsonb_build_object('reference_image_count', NULL, 'reference_image_cost', 0::numeric(20,10)) || to_jsonb(u)) - 'cache_creation_30m_tokens' - 'cache_creation_12h_tokens' ORDER BY id),'[]')::text FROM usage_logs u`,
+		`SELECT COALESCE(jsonb_agg((jsonb_build_object('reference_image_count', NULL, 'reference_image_cost', 0::numeric(20,10), 'audio_duration_ms', NULL, 'audio_reference_video', NULL) || to_jsonb(u)) - 'cache_creation_30m_tokens' - 'cache_creation_12h_tokens' ORDER BY id),'[]')::text FROM usage_logs u`,
 		`SELECT COALESCE(jsonb_agg((jsonb_build_object('model_type', 'text', 'image_price_8k', NULL, 'video_price_768p', NULL, 'video_price_960p', NULL, 'video_price_1440p', NULL) || to_jsonb(g)) - 'image_count_billing' - 'display_category' - 'force_openai_ultrafast' ORDER BY g.name),'[]')::text FROM groups g WHERE g.name IN ('baseline v0217','baseline v0219 old image true','baseline v0219 old image false')`,
 		`SELECT to_jsonb(s)::text FROM settings s WHERE key='PAYMENT_QUICK_AMOUNTS'`,
 		`SELECT to_jsonb(c)::text FROM channel_monitor_v2_config c WHERE id=1`,

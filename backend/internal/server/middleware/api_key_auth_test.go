@@ -1509,6 +1509,81 @@ func TestAPIKeyAuthRejectsExhaustedBalance(t *testing.T) {
 	requireAPIKeyAuthError(t, w, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 }
 
+type authAudioTaskLedger struct {
+	service.AudioTaskRepository
+	task service.AudioTask
+}
+
+func (r *authAudioTaskLedger) Get(_ context.Context, id string) (*service.AudioTask, error) {
+	if id != r.task.ID {
+		return nil, nil
+	}
+	task := r.task
+	return &task, nil
+}
+
+func TestAPIKeyAuthAudioTaskReadOnlyOwned(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		name, method, path, status string
+		want                       int
+	}{
+		{"balance", http.MethodGet, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusActive, 200},
+		{"quota", http.MethodGet, "/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusAPIKeyQuotaExhausted, 200},
+		{"subscription", http.MethodGet, "/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusActive, 200},
+		{"non-audio", http.MethodGet, "/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusAPIKeyQuotaExhausted, 429},
+		{"alias", http.MethodGet, "/v1/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusActive, 200},
+		{"root", http.MethodGet, "/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusActive, 200},
+		{"other", http.MethodGet, "/api/v3/contents/generations/tasks/other", service.StatusAPIKeyQuotaExhausted, 429},
+		{"wrong key", http.MethodGet, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusAPIKeyQuotaExhausted, 429},
+		{"wrong group", http.MethodGet, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusActive, 403},
+		{"disabled", http.MethodGet, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusDisabled, 401},
+		{"expired", http.MethodGet, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusAPIKeyExpired, 403},
+		{"new", http.MethodPost, "/api/v3/contents/generations/tasks", service.StatusAPIKeyQuotaExhausted, 429},
+		{"delete", http.MethodDelete, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusAPIKeyQuotaExhausted, 429},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			user := &service.User{ID: 11, Role: service.RoleUser, Status: service.StatusActive, Balance: 0}
+			group := &service.Group{ID: 8, Platform: service.PlatformOpenAI, Status: service.StatusActive}
+			key := &service.APIKey{ID: 105, UserID: user.ID, Key: "audio-owner", Status: tt.status, User: user, Group: group, GroupID: &group.ID}
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			repo := &stubApiKeyRepo{getByKey: func(context.Context, string) (*service.APIKey, error) { return key, nil }}
+			keys := service.NewAPIKeyService(repo, nil, nil, nil, nil, nil, cfg)
+			ledger := &authAudioTaskLedger{task: service.AudioTask{ID: "seedance:va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", UpstreamID: "owned", UserID: 11, APIKeyID: 105, GroupID: 8, AccountID: 4, State: "settled", Snapshot: service.AudioTaskSnapshot{Quote: service.GrokVideoPendingBilling{AudioGeneration: true}}}}
+			if tt.name == "wrong key" {
+				ledger.task.APIKeyID++
+			}
+			if tt.name == "wrong group" {
+				ledger.task.GroupID++
+			}
+			if tt.name == "non-audio" {
+				ledger.task.Snapshot.Quote.AudioGeneration = false
+			}
+			var subscription *service.SubscriptionService
+			if tt.name == "subscription" {
+				group.SubscriptionType = service.SubscriptionTypeSubscription
+				subscription = service.NewSubscriptionService(nil, &stubUserSubscriptionRepo{}, nil, nil, cfg)
+				t.Cleanup(subscription.Stop)
+			}
+			tasks := service.NewAudioTaskService(ledger, &service.OpenAIGatewayService{}, keys)
+			router := gin.New()
+			router.Use(gin.HandlerFunc(ProvideAPIKeyAuthMiddleware(keys, subscription, cfg, tasks)))
+			for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
+				path := prefix + "/contents/generations/tasks"
+				ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+				router.GET(path+"/:task_id", ok)
+				router.DELETE(path+"/:task_id", ok)
+				router.POST(path, ok)
+			}
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.Header.Set("x-api-key", key.Key)
+			router.ServeHTTP(w, req)
+			require.Equal(t, tt.want, w.Code, w.Body.String())
+		})
+	}
+}
+
 func TestAPIKeyAuthOpenAIQuotaErrorFormat(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

@@ -89,6 +89,10 @@ type postUsageBillingParams struct {
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
 	SimpleModeKeyRateLimitOnly bool
+	// DurableAudioTask settles balance, subscription and key windows via
+	// idempotent invalidation before the ledger releases its reservations.
+	DurableAudioTask bool
+	cacheTarget      BillingCache
 	// DeductionKey identifies the committed billing request for balance-low
 	// notification dedup. It is set from the billing command so replays of the
 	// same deduction keep one notification key, while a later deduction that
@@ -248,6 +252,7 @@ func isForcedUsageBillingRequestID(requestID string) bool {
 	return strings.HasPrefix(id, "web_search:") ||
 		strings.HasPrefix(id, "grok-video:") ||
 		strings.HasPrefix(id, "grok_audio:") ||
+		strings.HasPrefix(id, "seedance-audio:") ||
 		strings.HasPrefix(id, "grok_realtime:") ||
 		strings.HasPrefix(id, GeminiCachedContentUsageRequestIDPrefix)
 }
@@ -379,6 +384,16 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return true, nil
 	}
 
+	if !p.DurableAudioTask && !p.SimpleModeKeyRateLimitOnly && p.Cost.ActualCost > 0 {
+		var groupID, keyID int64
+		if p.IsSubscriptionBill && p.APIKey.GroupID != nil {
+			groupID = *p.APIKey.GroupID
+		}
+		if p.APIKey.HasRateLimits() {
+			keyID = p.APIKey.ID
+		}
+		p.cacheTarget = deps.billingCacheService.captureBillingWrite(ctx, p.User.ID, groupID, keyID)
+	}
 	applyCtx, cancelApply := detachedBillingContext(ctx)
 	result, err := repo.Apply(applyCtx, cmd)
 	cancelApply()
@@ -386,19 +401,21 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return false, err
 	}
 
-	if result == nil || !result.Applied {
-		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
-		return false, nil
-	}
-
 	// Apply 可能在按用户合并的结算通道中排队，结算后的缓存同步使用独立的超时。
 	billingCtx, cancel := detachedBillingContext(ctx)
 	defer cancel()
 
-	if result.APIKeyQuotaExhausted {
+	// A duplicate cannot tell whether the first writer exhausted the key
+	// and crashed before clearing its cached permissions.
+	if (result != nil && result.APIKeyQuotaExhausted) || (p.DurableAudioTask && cmd.APIKeyQuotaCost > 0) {
 		if invalidator, ok := p.APIKeyService.(apiKeyAuthCacheInvalidator); ok && p.APIKey != nil && p.APIKey.Key != "" {
 			invalidator.InvalidateAuthCacheByKey(billingCtx, p.APIKey.Key)
 		}
+	}
+
+	if result == nil || !result.Applied {
+		deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
+		return false, nil
 	}
 
 	finalizePostUsageBilling(billingCtx, p, deps, result)
@@ -424,16 +441,26 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 		return
 	}
 
-	if p.IsSubscriptionBill {
-		if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
-			deps.billingCacheService.QueueUpdateSubscriptionUsage(p.User.ID, *p.APIKey.GroupID, p.Cost.ActualCost)
+	// An audio observer can invalidate and reload the committed SQL value
+	// before a queued (or even synchronous) delta runs. Never apply both.
+	if !p.DurableAudioTask {
+		if p.IsSubscriptionBill {
+			if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
+				deps.billingCacheService.queueBillingDelta(cacheWriteTask{
+					kind: cacheWriteUpdateSubscriptionUsage, target: p.cacheTarget,
+					userID: p.User.ID, groupID: *p.APIKey.GroupID, amount: p.Cost.ActualCost,
+				})
+			}
+		} else if p.Cost.ActualCost > 0 && p.User != nil {
+			syncBalanceCacheAfterDeduction(ctx, p, deps, result)
 		}
-	} else if p.Cost.ActualCost > 0 && p.User != nil {
-		syncBalanceCacheAfterDeduction(ctx, p, deps, result)
-	}
 
-	if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
-		deps.billingCacheService.QueueUpdateAPIKeyRateLimitUsage(p.APIKey.ID, p.Cost.ActualCost)
+		if p.Cost.ActualCost > 0 && p.APIKey != nil && p.APIKey.HasRateLimits() && deps.billingCacheService != nil {
+			deps.billingCacheService.queueBillingDelta(cacheWriteTask{
+				kind: cacheWriteUpdateRateLimitUsage, target: p.cacheTarget,
+				apiKeyID: p.APIKey.ID, amount: p.Cost.ActualCost,
+			})
+		}
 	}
 
 	deps.deferredService.ScheduleLastUsedUpdate(p.Account.ID)
@@ -497,13 +524,22 @@ func syncBalanceCacheAfterDeduction(ctx context.Context, p *postUsageBillingPara
 		// 在途预留开启时同步扣减余额缓存：计费任务结束后才会释放预留，
 		// 必须保证此时准入读取的缓存余额已反映本次扣费，否则释放与扣减之间
 		// 仍存在「在途=0 且余额未扣」的窗口。本函数运行在计费 worker 中，不在请求热路径。
-		err := deps.billingCacheService.DeductBalanceCache(ctx, p.User.ID, p.Cost.ActualCost)
+		target := p.cacheTarget
+		if target == nil {
+			target = deps.billingCacheService.cache
+		}
+		if target == nil {
+			return
+		}
+		err := target.DeductUserBalance(ctx, p.User.ID, p.Cost.ActualCost)
 		if err == nil {
 			return
 		}
 		logger.LegacyPrintf("service.gateway", "Warning: sync deduct balance cache failed for user %d, falling back to queue: %v", p.User.ID, err)
 	}
-	deps.billingCacheService.QueueDeductBalance(p.User.ID, p.Cost.ActualCost)
+	deps.billingCacheService.queueBillingDelta(cacheWriteTask{
+		kind: cacheWriteDeductBalance, target: p.cacheTarget, userID: p.User.ID, amount: p.Cost.ActualCost,
+	})
 }
 
 // notifyBalanceLow sends balance low notification after deduction.

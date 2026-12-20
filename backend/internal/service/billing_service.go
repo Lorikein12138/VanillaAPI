@@ -1887,7 +1887,9 @@ type CostInput struct {
 	GroupID                   *int64 // 用于渠道定价查找
 	Group                     *Group
 	Tokens                    UsageTokens
-	RequestCount              int     // 按次计费时使用
+	RequestCount              int // 按次计费时使用
+	AudioDurationMS           int64
+	AudioReferenceVideo       bool
 	UsageUnits                float64 // 音频等连续计量单位（分钟/小时/百万字符）
 	SizeTier                  string  // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）
 	RateMultiplier            float64
@@ -1945,6 +1947,8 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 	var breakdown *CostBreakdown
 	var err error
 	switch resolved.Mode {
+	case BillingModeAudio:
+		breakdown, err = calculateAudioDurationCost(resolved.channelPricing, input.AudioDurationMS, input.AudioReferenceVideo, input.RateMultiplier)
 	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
 		breakdown, err = s.calculatePerRequestCost(resolved, input)
 		if err == nil && resolved.channelPricing != nil {

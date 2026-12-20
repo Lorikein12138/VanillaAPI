@@ -235,6 +235,30 @@
           </div>
         </div>
 
+        <div v-else-if="entry.billing_mode === 'audio'" class="mt-3 grid gap-2 sm:grid-cols-2">
+          <label class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.channels.form.audioSecondPrice') }}
+            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
+            <input
+              :value="entry.audio_second_price"
+              :aria-label="t('admin.channels.form.audioSecondPrice')"
+              type="number" step="any" min="0" class="input mt-0.5 text-sm"
+              @input="emitField('audio_second_price', ($event.target as HTMLInputElement).value)"
+            />
+          </label>
+          <label class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('admin.channels.form.audioReferenceVideoSecondPrice') }}
+            <span class="ml-1 font-normal text-gray-400">{{ getSiteCurrencySymbol() }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
+            <input
+              :value="entry.audio_reference_video_second_price"
+              :aria-label="t('admin.channels.form.audioReferenceVideoSecondPrice')"
+              type="number" step="any" min="0" class="input mt-0.5 text-sm"
+              @input="emitField('audio_reference_video_second_price', ($event.target as HTMLInputElement).value)"
+            />
+          </label>
+          <p class="text-xs text-gray-400 sm:col-span-2">{{ t('admin.channels.form.audioPricesRequired') }}</p>
+        </div>
+
         <!-- Image/video mode -->
         <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
           <!-- Default image price (per-request, same as per_request mode) -->
@@ -382,7 +406,8 @@ const billingModeOptions = computed(() => [
   { value: 'token', label: t('admin.channels.billingMode.token') },
   { value: 'per_request', label: t('admin.channels.billingMode.perRequest') },
   { value: 'image', label: t('admin.channels.billingMode.image') },
-  { value: 'video', label: t('admin.channels.billingMode.video') }
+  { value: 'video', label: t('admin.channels.billingMode.video') },
+  { value: 'audio', label: t('admin.channels.billingMode.audio') }
 ])
 
 const billingModeLabel = computed(() => {

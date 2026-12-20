@@ -150,6 +150,21 @@
               :scale="1"
             />
 
+            <template v-if="model.pricing.billing_mode === BILLING_MODE_AUDIO">
+              <PricingRow
+                :label="t(prefixKey('audioSecondPrice'))"
+                :value="model.pricing.audio_second_price ?? null"
+                :unit="t(prefixKey('unitPerSecond'))"
+                :scale="1"
+              />
+              <PricingRow
+                :label="t(prefixKey('audioReferenceVideoSecondPrice'))"
+                :value="model.pricing.audio_reference_video_second_price ?? null"
+                :unit="t(prefixKey('unitPerSecond'))"
+                :scale="1"
+              />
+            </template>
+
             <div
               v-if="model.pricing.intervals && model.pricing.intervals.length > 0"
               class="mt-2 border-t pt-2"
@@ -188,7 +203,8 @@ import {
   BILLING_MODE_TOKEN,
   BILLING_MODE_PER_REQUEST,
   BILLING_MODE_IMAGE,
-  BILLING_MODE_VIDEO
+  BILLING_MODE_VIDEO,
+  BILLING_MODE_AUDIO
 } from '@/constants/channel'
 // 复用 api/channels.ts 的用户侧最小形态 DTO。
 // admin 侧 ChannelModelPricing 字段更多，但结构上是用户 DTO 的超集，admin 视图传入可直接通过结构化子类型检查。
@@ -253,6 +269,8 @@ const billingModeLabel = computed(() => {
       return t(prefixKey('billingModeImage'))
     case BILLING_MODE_VIDEO:
       return t(prefixKey('billingModeVideo'))
+    case BILLING_MODE_AUDIO:
+      return t(prefixKey('billingModeAudio'))
     default:
       return '-'
   }

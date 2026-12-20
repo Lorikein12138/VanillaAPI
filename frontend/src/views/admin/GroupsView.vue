@@ -4335,6 +4335,8 @@ import {
   mTokToPerToken,
   perTokenToMTok,
   toNullableNumber,
+  formAudioPricingToAPI,
+  validateAudioPricing,
   validateReasoningEffortMultipliers,
 } from "@/components/admin/channel/types";
 import type { ChannelModelPricing } from "@/api/admin/channels";
@@ -4444,6 +4446,8 @@ const groupPricingFromAPI = (
     image_input_price: perTokenToMTok(entry.image_input_price),
     image_output_price: perTokenToMTok(entry.image_output_price),
     per_request_price: entry.per_request_price,
+    audio_second_price: entry.audio_second_price,
+    audio_reference_video_second_price: entry.audio_reference_video_second_price,
     intervals: apiIntervalsToForm(entry.intervals || []),
     time_pricing: createDefaultTimePricingForm(),
   }));
@@ -4470,6 +4474,7 @@ const groupPricingToAPI = (
       image_input_price: mTokToPerToken(entry.image_input_price),
       image_output_price: mTokToPerToken(entry.image_output_price),
       per_request_price: toNullableNumber(entry.per_request_price),
+      ...formAudioPricingToAPI(entry),
       intervals:
         entry.billing_mode === "token"
           ? []
@@ -6062,7 +6067,7 @@ const validateProfitControlForm = (form: ProfitControlFormState): boolean => {
 
 const validateGroupReasoningMultipliers = (pricing: PricingFormEntry[]): boolean => {
   for (const entry of pricing) {
-    const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t);
+    const error = validateAudioPricing(entry, t) ?? validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t);
     if (error) {
       appStore.showError(`${entry.models.join(", ") || t("admin.channels.form.unnamed")}: ${error}`);
       return false;

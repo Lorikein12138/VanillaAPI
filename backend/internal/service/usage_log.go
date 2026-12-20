@@ -102,6 +102,8 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
+	AudioDurationMS     *int64
+	AudioReferenceVideo *bool
 	ReferenceImageCount *int
 	ReferenceImageCost  float64
 	ID                  int64

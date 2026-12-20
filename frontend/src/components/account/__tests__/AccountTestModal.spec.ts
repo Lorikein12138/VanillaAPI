@@ -95,6 +95,23 @@ function buildAccount() {
 }
 
 describe('AccountTestModal', () => {
+  it('uses the server image capability for custom model aliases', async () => {
+    getAvailableModelsMock.mockResolvedValue([{ id: 'gemini-nano-banana-3-svg', display_name: 'Custom image', image_output: true }])
+    const account = { ...buildAccount(), platform: 'gemini', type: 'apikey' }
+    const wrapper = mount(AccountTestModal, {
+      props: { show: false, account },
+      global: { stubs: { BaseDialog: BaseDialogStub, Select: SelectStub, TextArea: TextAreaStub, Icon: true } }
+    })
+    try {
+      await wrapper.setProps({ show: true })
+      await flushPromises()
+      expect((wrapper.vm as any).supportsGeminiImageTest).toBe(true)
+      expect(wrapper.find('textarea').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('supports Antigravity OAuth image testing in the legacy component', async () => {
     getAvailableModelsMock.mockResolvedValue([{ id: 'gemini-3.1-flash-image', display_name: 'Gemini image' }])
     const account = { ...buildAccount(), platform: 'antigravity', type: 'oauth' }

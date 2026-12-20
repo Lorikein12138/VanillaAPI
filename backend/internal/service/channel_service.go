@@ -873,6 +873,13 @@ func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 }
 
 func checkBillingModeRequirements(p ChannelModelPricing) error {
+	if p.BillingMode == BillingModeAudio {
+		if p.AudioSecondPrice == nil || p.AudioReferenceVideoSecondPrice == nil || len(p.Intervals) != 0 {
+			return infraerrors.BadRequest("BILLING_MODE_MISSING_PRICE", "audio billing requires both second prices and no intervals")
+		}
+	} else if p.AudioSecondPrice != nil || p.AudioReferenceVideoSecondPrice != nil {
+		return infraerrors.BadRequest("INVALID_AUDIO_PRICING", "audio second prices require audio billing mode")
+	}
 	if p.BillingMode == BillingModePerRequest || p.BillingMode == BillingModeImage || p.BillingMode == BillingModeVideo {
 		if p.PerRequestPrice == nil && len(p.Intervals) == 0 {
 			return infraerrors.BadRequest(
@@ -899,12 +906,14 @@ func checkPricesNotNegative(p ChannelModelPricing) error {
 		{"cache_write_12h_price", p.CacheWrite12hPrice},
 		{"cache_read_price", p.CacheReadPrice},
 		{"excess_image_price", p.ExcessImagePrice},
+		{"audio_second_price", p.AudioSecondPrice},
+		{"audio_reference_video_second_price", p.AudioReferenceVideoSecondPrice},
 		{"image_input_price", p.ImageInputPrice},
 		{"image_output_price", p.ImageOutputPrice},
 		{"per_request_price", p.PerRequestPrice},
 	}
 	for _, c := range checks {
-		if c.val != nil && *c.val < 0 {
+		if c.val != nil && (*c.val < 0 || math.IsNaN(*c.val) || math.IsInf(*c.val, 0)) {
 			return infraerrors.BadRequest("NEGATIVE_PRICE", fmt.Sprintf("%s must be >= 0", c.field))
 		}
 	}

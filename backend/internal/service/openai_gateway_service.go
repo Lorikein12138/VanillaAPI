@@ -315,7 +315,20 @@ type OpenAIForwardResult struct {
 	// SearchCount is Grok-native web_search / tool search call count (per 1k pricing).
 	SearchCount int
 	// AudioUsage carries Voice billing units when present.
-	AudioUsage *AudioUsage
+	AudioUsage                   *AudioUsage
+	AudioDurationMS              int64
+	AudioGeneration              bool
+	AudioOriginalModel           string
+	AudioChannelMappedModel      string
+	AudioTaskTerminal            bool
+	SeedanceResponseBody         []byte
+	SeedanceResponseStatus       int
+	AudioReservation             *TaskInflightReservation
+	AudioQuotedUnitPrice         *float64
+	AudioQuotedStatsPrice        *float64
+	AudioQuotedMultiplier        *float64
+	AudioQuotedAccountMultiplier *float64
+	AudioReferenceVideo          bool
 
 	wsReplayInput                []json.RawMessage
 	wsReplayInputExists          bool
@@ -464,6 +477,7 @@ var ErrNoAvailableCompactAccounts = errors.New("no available accounts support /r
 
 // OpenAIGatewayService handles OpenAI API gateway operations
 type OpenAIGatewayService struct {
+	audioTasks            *AudioTaskService
 	astraFiles            astraFileStore
 	accountRepo           AccountRepository
 	usageLogRepo          UsageLogRepository
@@ -672,6 +686,10 @@ func (s *OpenAIGatewayService) checkChannelPricingRestriction(ctx context.Contex
 		})
 	}
 	mapping := s.channelService.ResolveChannelMapping(ctx, *groupID, requestedModel)
+	if route, ok := ctx.Value(seedanceChannelMappingKey{}).(seedanceChannelMapping); ok {
+		requestedModel = route.RequestedModel
+		mapping = route.Mapping
+	}
 	billingModel := billingModelForRestriction(mapping.BillingModelSource, requestedModel, mapping.MappedModel)
 	if billingModel == "" {
 		return false

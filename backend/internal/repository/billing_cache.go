@@ -73,7 +73,7 @@ const (
 )
 
 var (
-	deductBalanceScript = redis.NewScript(`
+	deductBalanceScript = redis.NewScript(billingDeltaGuard + `
 		local current = redis.call('GET', KEYS[1])
 		if current == false then
 			return 0
@@ -84,7 +84,7 @@ var (
 		return 1
 	`)
 
-	updateSubUsageScript = redis.NewScript(`
+	updateSubUsageScript = redis.NewScript(billingDeltaGuard + `
 		local exists = redis.call('EXISTS', KEYS[1])
 		if exists == 0 then
 			return 0
@@ -103,7 +103,7 @@ var (
 	// IncrementRateLimitUsage semantics.
 	//
 	// ARGV: [1]=cost, [2]=ttl_seconds, [3]=now_unix, [4]=window_5h_seconds, [5]=window_1d_seconds, [6]=window_7d_seconds
-	updateRateLimitUsageScript = redis.NewScript(`
+	updateRateLimitUsageScript = redis.NewScript(billingDeltaGuard + `
 		local exists = redis.call('EXISTS', KEYS[1])
 		if exists == 0 then
 			return 0
@@ -138,6 +138,8 @@ var (
 
 type billingCache struct {
 	rdb *redis.Client
+	// Immutable for a single SQL read or charge. Nil on the shared adapter.
+	versions map[string]string
 }
 
 func NewBillingCache(rdb *redis.Client) service.BillingCache {
@@ -155,12 +157,12 @@ func (c *billingCache) GetUserBalance(ctx context.Context, userID int64) (float6
 
 func (c *billingCache) SetUserBalance(ctx context.Context, userID int64, balance float64) error {
 	key := billingBalanceKey(userID)
-	return c.rdb.Set(ctx, key, balance, jitteredTTL()).Err()
+	return c.fillBillingCache(ctx, key, jitteredTTL(), balance)
 }
 
 func (c *billingCache) DeductUserBalance(ctx context.Context, userID int64, amount float64) error {
 	key := billingBalanceKey(userID)
-	_, err := deductBalanceScript.Run(ctx, c.rdb, []string{key}, amount, int(jitteredTTL().Seconds())).Result()
+	_, err := deductBalanceScript.Run(ctx, c.rdb, billingWriteKeys(key), amount, int(jitteredTTL().Seconds()), c.version(key)).Result()
 	if err != nil && !errors.Is(err, redis.Nil) {
 		log.Printf("Warning: deduct balance cache failed for user %d: %v", userID, err)
 		return err
@@ -170,7 +172,7 @@ func (c *billingCache) DeductUserBalance(ctx context.Context, userID int64, amou
 
 func (c *billingCache) InvalidateUserBalance(ctx context.Context, userID int64) error {
 	key := billingBalanceKey(userID)
-	return c.rdb.Del(ctx, key).Err()
+	return c.rdb.Del(ctx, billingWriteKeys(key)...).Err()
 }
 
 func (c *billingCache) GetSubscriptionCache(ctx context.Context, userID, groupID int64) (*service.SubscriptionCacheData, error) {
@@ -226,25 +228,15 @@ func (c *billingCache) SetSubscriptionCache(ctx context.Context, userID, groupID
 
 	key := billingSubKey(userID, groupID)
 
-	fields := map[string]any{
-		subFieldStatus:       data.Status,
-		subFieldExpiresAt:    data.ExpiresAt.Unix(),
-		subFieldDailyUsage:   data.DailyUsage,
-		subFieldWeeklyUsage:  data.WeeklyUsage,
-		subFieldMonthlyUsage: data.MonthlyUsage,
-		subFieldVersion:      data.Version,
-	}
-
-	pipe := c.rdb.Pipeline()
-	pipe.HSet(ctx, key, fields)
-	pipe.Expire(ctx, key, jitteredTTL())
-	_, err := pipe.Exec(ctx)
-	return err
+	return c.fillBillingCache(ctx, key, jitteredTTL(),
+		subFieldStatus, data.Status, subFieldExpiresAt, data.ExpiresAt.Unix(),
+		subFieldDailyUsage, data.DailyUsage, subFieldWeeklyUsage, data.WeeklyUsage,
+		subFieldMonthlyUsage, data.MonthlyUsage, subFieldVersion, data.Version)
 }
 
 func (c *billingCache) UpdateSubscriptionUsage(ctx context.Context, userID, groupID int64, cost float64) error {
 	key := billingSubKey(userID, groupID)
-	_, err := updateSubUsageScript.Run(ctx, c.rdb, []string{key}, cost, int(jitteredTTL().Seconds())).Result()
+	_, err := updateSubUsageScript.Run(ctx, c.rdb, billingWriteKeys(key), cost, int(jitteredTTL().Seconds()), c.version(key)).Result()
 	if err != nil && !errors.Is(err, redis.Nil) {
 		log.Printf("Warning: update subscription usage cache failed for user %d group %d: %v", userID, groupID, err)
 		return err
@@ -254,7 +246,7 @@ func (c *billingCache) UpdateSubscriptionUsage(ctx context.Context, userID, grou
 
 func (c *billingCache) InvalidateSubscriptionCache(ctx context.Context, userID, groupID int64) error {
 	key := billingSubKey(userID, groupID)
-	return c.rdb.Del(ctx, key).Err()
+	return c.rdb.Del(ctx, billingWriteKeys(key)...).Err()
 }
 
 func (c *billingCache) PublishSubscriptionCacheInvalidation(ctx context.Context, cacheKey string) error {
@@ -332,31 +324,23 @@ func (c *billingCache) SetAPIKeyRateLimit(ctx context.Context, keyID int64, data
 		return nil
 	}
 	key := billingRateLimitKey(keyID)
-	fields := map[string]any{
-		rateLimitFieldUsage5h:  data.Usage5h,
-		rateLimitFieldUsage1d:  data.Usage1d,
-		rateLimitFieldUsage7d:  data.Usage7d,
-		rateLimitFieldWindow5h: data.Window5h,
-		rateLimitFieldWindow1d: data.Window1d,
-		rateLimitFieldWindow7d: data.Window7d,
-	}
-	pipe := c.rdb.Pipeline()
-	pipe.HSet(ctx, key, fields)
-	pipe.Expire(ctx, key, rateLimitCacheTTL)
-	_, err := pipe.Exec(ctx)
-	return err
+	return c.fillBillingCache(ctx, key, rateLimitCacheTTL,
+		rateLimitFieldUsage5h, data.Usage5h, rateLimitFieldUsage1d, data.Usage1d,
+		rateLimitFieldUsage7d, data.Usage7d, rateLimitFieldWindow5h, data.Window5h,
+		rateLimitFieldWindow1d, data.Window1d, rateLimitFieldWindow7d, data.Window7d)
 }
 
 func (c *billingCache) UpdateAPIKeyRateLimitUsage(ctx context.Context, keyID int64, cost float64) error {
 	key := billingRateLimitKey(keyID)
 	now := time.Now().Unix()
-	_, err := updateRateLimitUsageScript.Run(ctx, c.rdb, []string{key},
+	_, err := updateRateLimitUsageScript.Run(ctx, c.rdb, billingWriteKeys(key),
 		cost,
 		int(rateLimitCacheTTL.Seconds()),
 		now,
 		int(rateLimitWindow5h.Seconds()),
 		int(rateLimitWindow1d.Seconds()),
 		int(rateLimitWindow7d.Seconds()),
+		c.version(key),
 	).Result()
 	if err != nil && !errors.Is(err, redis.Nil) {
 		log.Printf("Warning: update rate limit usage cache failed for api key %d: %v", keyID, err)
@@ -367,7 +351,7 @@ func (c *billingCache) UpdateAPIKeyRateLimitUsage(ctx context.Context, keyID int
 
 func (c *billingCache) InvalidateAPIKeyRateLimit(ctx context.Context, keyID int64) error {
 	key := billingRateLimitKey(keyID)
-	return c.rdb.Del(ctx, key).Err()
+	return c.rdb.Del(ctx, billingWriteKeys(key)...).Err()
 }
 
 // ============================================

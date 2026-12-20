@@ -185,6 +185,7 @@ type grokMediaSlotUpstream struct {
 	service.HTTPUpstream
 	call  func(*http.Request, int64) (*http.Response, error)
 	calls int
+	usage *openAIWSUsageHandlerUsageLogRepoStub
 }
 
 func (u *grokMediaSlotUpstream) Do(req *http.Request, _ string, id int64, _ int) (*http.Response, error) {
@@ -211,6 +212,9 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 			accounts[i].Credentials["base_url"] = "https://ark.cn-beijing.volces.com/api/v3"
 			accounts[i].Credentials["openai_capabilities"] = []string{"seedance"}
 		}
+		if len(platforms) > 1 {
+			accounts[i].Credentials["model_mapping"] = map[string]any{"channel-audio": "upstream-audio"}
+		}
 		if oauth {
 			accounts[i].Type = service.AccountTypeOAuth
 			accounts[i].Credentials["refresh_token"] = "test-refresh"
@@ -234,7 +238,13 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 		_, err := provider.GetAccessToken(context.Background(), &accounts[1])
 		require.NoError(t, err)
 	}
-	gateway := service.NewOpenAIGatewayService(repo, nil, nil, nil, nil, nil, bindings, cfg, nil, concurrency, nil, nil, nil, upstream, nil, nil, provider, nil, nil, nil, nil, nil)
+	upstream.usage = &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 10)}
+	billingService := service.NewBillingService(cfg, nil)
+	var channelService *service.ChannelService
+	if len(platforms) > 1 {
+		channelService = service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{channels: []service.Channel{{ID: 1, Name: "audio", Status: service.StatusActive, GroupIDs: []int64{24}, BillingModelSource: service.BillingModelSourceRequested, RestrictModels: true, AccountStatsPricingRules: []service.AccountStatsPricingRule{{GroupIDs: []int64{24}, Pricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"channel-audio"}, BillingMode: service.BillingModeAudio, AudioSecondPrice: new(0.03), AudioReferenceVideoSecondPrice: new(0.09)}}}}, ModelMapping: map[string]map[string]string{service.PlatformOpenAI: {"audio-alias": "channel-audio"}}, ModelPricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"audio-alias"}, BillingMode: service.BillingModeAudio, AudioSecondPrice: new(0.0375), AudioReferenceVideoSecondPrice: new(0.1125)}}}}, groupPlatforms: map[int64]string{24: service.PlatformOpenAI}}, nil, nil, nil, nil)
+	}
+	gateway := service.NewOpenAIGatewayService(repo, upstream.usage, nil, nil, nil, nil, bindings, cfg, nil, concurrency, billingService, nil, nil, upstream, &service.DeferredService{}, nil, provider, service.NewModelPricingResolver(channelService, billingService), channelService, nil, nil, nil)
 	groupID := int64(24)
 	require.NoError(t, gateway.BindGrokMediaVideoRequestAccount(context.Background(), &groupID, "task", 10, 20, 1))
 	bindings.writes = 0

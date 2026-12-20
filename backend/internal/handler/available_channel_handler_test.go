@@ -54,6 +54,26 @@ func TestToUserSupportedModels_FiltersByAllowedPlatforms(t *testing.T) {
 	require.Equal(t, "claude-sonnet-4-6", out[0].Name)
 }
 
+func TestToUserSupportedModels_AudioWildcardMappedPricing(t *testing.T) {
+	ordinary, reference := 0.0375, 0.1125
+	channel := service.Channel{
+		BillingModelSource: service.BillingModelSourceChannelMapped,
+		ModelMapping:       map[string]map[string]string{service.PlatformOpenAI: {"public-audio": "seed-audio-1.5"}},
+		ModelPricing: []service.ChannelModelPricing{{
+			Platform: service.PlatformOpenAI, Models: []string{"seed-audio-*"}, BillingMode: service.BillingModeAudio,
+			AudioSecondPrice: &ordinary, AudioReferenceVideoSecondPrice: &reference,
+		}},
+	}
+	out := toUserSupportedModels(channel.SupportedModels(), map[string]struct{}{service.PlatformOpenAI: {}})
+	require.Len(t, out, 1)
+	require.Equal(t, "public-audio", out[0].Name)
+	require.NotNil(t, out[0].Pricing)
+	raw, err := json.Marshal(out[0].Pricing)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"audio_second_price":0.0375`)
+	require.Contains(t, string(raw), `"audio_reference_video_second_price":0.1125`)
+}
+
 func TestToUserSupportedModels_NilAllowedPlatformsKeepsAll(t *testing.T) {
 	// 显式传 nil allowedPlatforms 表示不做过滤。
 	src := []service.SupportedModel{

@@ -14,7 +14,7 @@ import (
 func TestCreateGeminiTestPayload_ImageModel(t *testing.T) {
 	t.Parallel()
 
-	payload := createGeminiTestPayload("gemini-2.5-flash-image", "draw a tiny robot")
+	payload := createGeminiTestPayloadForCapability("draw a tiny robot", isImageGenerationModel("gemini-2.5-flash-image"))
 
 	var parsed struct {
 		Contents []struct {

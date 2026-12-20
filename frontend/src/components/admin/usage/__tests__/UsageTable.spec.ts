@@ -93,7 +93,9 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => localizedMessages[locale][key] ?? messages[key] ?? key,
+      t: (key: string, values?: { seconds?: number }) => key === 'usage.audioDurationSeconds'
+        ? String(values?.seconds) + ' seconds'
+        : localizedMessages[locale][key] ?? messages[key] ?? key,
     }),
   }
 })
@@ -145,6 +147,39 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it('displays billed audio duration and video reference status for user and admin', async () => {
+    for (const showAccountBilling of [true, false]) {
+      const wrapper = mount(UsageTable, {
+        props: {
+          data: [{ ...baseImageRow, image_count: 0, billing_mode: 'audio',
+            audio_duration_ms: 10500, audio_reference_video: true, total_cost: 1.18125 }],
+          columns: [], showAccountBilling
+        },
+        global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+      })
+      expect(wrapper.text()).toContain('admin.usage.billingModeAudio')
+      expect(wrapper.text()).toContain('10.5')
+      expect(wrapper.text()).toContain('usage.audioWithReferenceVideo')
+      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('mouseenter')
+      expect(wrapper.get('.fixed').text()).toContain('$0.11250000')
+      wrapper.unmount()
+    }
+  })
+
+  it('preserves tiny configured second prices in audio usage details', async () => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ ...baseImageRow, image_count: 0, billing_mode: 'audio',
+          audio_duration_ms: 100000, audio_reference_video: false, total_cost: 0.00000001 }],
+        columns: []
+      },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+    })
+    await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('mouseenter')
+    expect(wrapper.get('.fixed').text()).toContain('$1e-10')
+    wrapper.unmount()
+  })
+
   it('opens reference image costs from the named button and dismisses the breakdown with Escape', async () => {
     const wrapper = mount(UsageTable, {
       props: {

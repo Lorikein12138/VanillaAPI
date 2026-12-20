@@ -28,7 +28,9 @@ const (
 	groupDisplayPlatformMigration            = "258_group_custom_display_platform.sql"
 	groupDisplayPlatformIconsMigration       = "259_group_display_platform_icons.sql"
 	referenceImagePricingMigration           = "260_reference_image_pricing.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 5
+	audioDurationPricingMigration            = "261_audio_duration_pricing.sql"
+	audioGenerationTasksMigration            = "262_audio_generation_tasks.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 7
 )
 
 type baselineV0228MigrationRecord struct {
@@ -107,7 +109,8 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, err)
 				prior := make(fstest.MapFS)
 				for _, name := range names {
-					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration {
+					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
+						name != audioDurationPricingMigration && name != audioGenerationTasksMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -156,6 +159,8 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			`).Scan(&mediaColumns))
 			require.Equal(t, 4, mediaColumns)
 			require.Contains(t, after, referenceImagePricingMigration)
+			require.Contains(t, after, audioDurationPricingMigration)
+			require.Contains(t, after, audioGenerationTasksMigration)
 			var referenceColumns int
 			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
                 WHERE table_schema = 'public' AND (

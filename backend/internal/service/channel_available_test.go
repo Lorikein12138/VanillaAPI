@@ -159,6 +159,81 @@ func TestListAvailable_ListActiveErrorPropagates(t *testing.T) {
 	require.Contains(t, err.Error(), "list active groups", "wrap 前缀缺失，可能 %w 被改为 %v")
 }
 
+func TestListAvailable_AudioWildcardMappedPricing(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		source     string
+		target     string
+		aliasPrice bool
+		want       float64
+	}{
+		{"target wildcard only", BillingModelSourceChannelMapped, "seed-audio-1.5", false, 0.0375},
+		{"target wildcard wins", BillingModelSourceChannelMapped, "seed-audio-1.5", true, 0.0375},
+		{"requested alias wins", BillingModelSourceRequested, "seed-audio-1.5", true, 0.075},
+		{"requested fallback target wildcard", BillingModelSourceRequested, "seed-audio-1.5", false, 0.0375},
+		{"normalized target fallback", BillingModelSourceChannelMapped, "tagged-audio:20261219", false, 0.0375},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pattern := "seed-audio-*"
+			if tc.target == "tagged-audio:20261219" {
+				pattern = "tagged-audio"
+			}
+			channel := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, BillingModelSource: tc.source,
+				ModelMapping: map[string]map[string]string{PlatformOpenAI: {"public-audio": tc.target}},
+				ModelPricing: []ChannelModelPricing{{
+					Platform: PlatformOpenAI, Models: []string{pattern}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.0375), AudioReferenceVideoSecondPrice: testPtrFloat64(0.1125),
+				}, {
+					Platform: PlatformAnthropic, Models: []string{"seed-audio-*", "tagged-audio*"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(9.0), AudioReferenceVideoSecondPrice: testPtrFloat64(9.0),
+				}},
+			}
+			if tc.aliasPrice {
+				channel.ModelPricing = append(channel.ModelPricing, ChannelModelPricing{
+					Platform: PlatformOpenAI, Models: []string{"public-audio"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.075), AudioReferenceVideoSecondPrice: testPtrFloat64(0.225),
+				})
+			}
+			out, err := newAvailableChannelService([]Channel{channel}, &stubGroupRepoForAvailable{
+				activeGroups: []Group{{ID: 10, Platform: PlatformOpenAI}},
+			}).ListAvailable(context.Background())
+			require.NoError(t, err)
+			require.Len(t, out, 1)
+			var publicModel *SupportedModel
+			for i := range out[0].SupportedModels {
+				model := &out[0].SupportedModels[i]
+				require.NotContains(t, model.Name, "*")
+				if model.Name == "public-audio" {
+					publicModel = model
+				}
+			}
+			require.NotNil(t, publicModel)
+			require.NotNil(t, publicModel.Pricing)
+			require.Equal(t, BillingModeAudio, publicModel.Pricing.BillingMode)
+			require.Equal(t, tc.want, *publicModel.Pricing.AudioSecondPrice)
+			require.InDelta(t, tc.want*3, *publicModel.Pricing.AudioReferenceVideoSecondPrice, 1e-12)
+		})
+	}
+}
+
+func TestListAvailable_AudioWildcardPricingStaysInMappedPlatform(t *testing.T) {
+	ch := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, BillingModelSource: BillingModelSourceChannelMapped,
+		ModelMapping: map[string]map[string]string{PlatformOpenAI: {"public-audio": "seed-audio-1.5"}},
+		ModelPricing: []ChannelModelPricing{{
+			Platform: PlatformAnthropic, Models: []string{"seed-audio-*"}, BillingMode: BillingModeAudio,
+			AudioSecondPrice: testPtrFloat64(9), AudioReferenceVideoSecondPrice: testPtrFloat64(9),
+		}},
+	}
+	out, err := newAvailableChannelService([]Channel{ch}, &stubGroupRepoForAvailable{
+		activeGroups: []Group{{ID: 10, Platform: PlatformOpenAI}},
+	}).ListAvailable(context.Background())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].SupportedModels, 1)
+	require.Equal(t, "public-audio", out[0].SupportedModels[0].Name)
+	require.Nil(t, out[0].SupportedModels[0].Pricing)
+}
+
 func TestListAvailable_DefaultsEmptyBillingModelSource(t *testing.T) {
 	// 渠道 BillingModelSource 为空时应回填为 BillingModelSourceChannelMapped，
 	// 显式值应原样保留（由 service 层统一处理，避免各 handler 重复默认逻辑）。

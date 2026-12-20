@@ -949,3 +949,47 @@ func TestAccountHandlerGetAvailableModels_TypeSafeOnlyReturnsJev(t *testing.T) {
 		require.Equal(t, "jev-latest", resp.Data[0].ID)
 	}
 }
+
+func TestAccountHandlerGetAvailableModels_DefaultCatalogImageCapabilities(t *testing.T) {
+	for _, tc := range []struct{ platform, imageModel, textModel string }{
+		{service.PlatformOpenAI, "gpt-image-2", "gpt-5.6-sol"},
+		{service.PlatformGemini, "gemini-3.1-flash-image", "gemini-3.5-flash"},
+	} {
+		t.Run(tc.platform, func(t *testing.T) {
+			svc := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: service.Account{ID: 46, Platform: tc.platform, Type: service.AccountTypeAPIKey, Status: service.StatusActive}}
+			router := setupAvailableModelsRouter(svc)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/46/models", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+			var resp struct {
+				Data []struct {
+					ID          string `json:"id"`
+					ImageOutput *bool  `json:"image_output"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+			byID := make(map[string]*bool)
+			for _, model := range resp.Data {
+				byID[model.ID] = model.ImageOutput
+			}
+			require.NotNil(t, byID[tc.imageModel])
+			require.True(t, *byID[tc.imageModel])
+			require.NotNil(t, byID[tc.textModel])
+			require.False(t, *byID[tc.textModel])
+		})
+	}
+}
+
+func TestAccountHandlerGetAvailableModels_DiscoveredCatalogImageCapabilities(t *testing.T) {
+	account := service.Account{ID: 46, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Credentials: map[string]any{"api_key": "test", "base_url": "https://example.com"}}
+	account.SetUpstreamModelMetadataSnapshot(service.UpstreamModelMetadataSnapshot{Models: map[string]service.UpstreamModelMetadata{"custom-image": {OutputModalities: []string{"image"}}}})
+	svc := &availableModelsAdminService{stubAdminService: newStubAdminService(), account: account}
+	upstream := &syncUpstreamHTTPUpstream{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"custom-image","object":"model"}]}`))}}
+	router := setupAvailableModelsRouterWithOpenAIModelDiscovery(svc, account, upstream)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/admin/accounts/46/models", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"id":"custom-image"`)
+	require.Contains(t, rec.Body.String(), `"image_output":true`)
+	require.Positive(t, upstream.callCount())
+}

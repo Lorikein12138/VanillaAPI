@@ -734,6 +734,43 @@ func TestSupportedModels_PricingOnlyNoMapping(t *testing.T) {
 	require.Equal(t, int64(1), got[1].Pricing.ID)
 }
 
+func TestSupportedModels_AudioMappedPricing(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		source     string
+		aliasPrice bool
+		want       float64
+	}{
+		{"mapped target only", BillingModelSourceChannelMapped, false, 0.0375},
+		{"mapped target preferred", BillingModelSourceChannelMapped, true, 0.0375},
+		{"requested alias preferred", BillingModelSourceRequested, true, 0.075},
+		{"requested fallback target", BillingModelSourceRequested, false, 0.0375},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := Channel{
+				BillingModelSource: tc.source,
+				ModelPricing: []ChannelModelPricing{{
+					Platform: PlatformOpenAI, Models: []string{"seed-audio-1.5"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.0375), AudioReferenceVideoSecondPrice: testPtrFloat64(0.1125),
+				}},
+				ModelMapping: map[string]map[string]string{PlatformOpenAI: {"public-audio": "seed-audio-1.5"}},
+			}
+			if tc.aliasPrice {
+				ch.ModelPricing = append(ch.ModelPricing, ChannelModelPricing{
+					Platform: PlatformOpenAI, Models: []string{"public-audio"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.075), AudioReferenceVideoSecondPrice: testPtrFloat64(0.225),
+				})
+			}
+			got := ch.SupportedModels()
+			require.Len(t, got, 1)
+			require.Equal(t, "public-audio", got[0].Name)
+			require.NotNil(t, got[0].Pricing)
+			require.Equal(t, tc.want, *got[0].Pricing.AudioSecondPrice)
+			require.InDelta(t, tc.want*3, *got[0].Pricing.AudioReferenceVideoSecondPrice, 1e-12)
+		})
+	}
+}
+
 func TestSupportedModels_ExactMappingUsesClientKeyPricing(t *testing.T) {
 	// 精确 mapping `src → target`：展示与定价均按客户端 key，target 只用于转发。
 	ch := &Channel{

@@ -2392,10 +2392,14 @@ func (s *openAIWSFailoverHandlerAccountRepoStub) SetRateLimited(ctx context.Cont
 
 type openAIWSUsageHandlerUsageLogRepoStub struct {
 	service.UsageLogRepository
-	created chan *service.UsageLog
+	created   chan *service.UsageLog
+	createErr error
 }
 
 func (s *openAIWSUsageHandlerUsageLogRepoStub) Create(ctx context.Context, log *service.UsageLog) (bool, error) {
+	if s.createErr != nil {
+		return false, s.createErr
+	}
 	if s.created != nil {
 		s.created <- log
 	}
