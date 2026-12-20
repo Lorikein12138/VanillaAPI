@@ -1,14 +1,18 @@
 <template>
   <div class="entry-home bg-[#faf9f5] text-[#141413] dark:bg-[#1f1e1b] dark:text-[#faf9f5]">
-    <EntryHeader :name="siteName" floating :travel="travel">
+    <EntryHeader :name="siteName" floating :travel="travel" :class="{ 'dock-expanded': docUrl && isAuthenticated && showModelPlazaEntry }">
       <template #left>
         <a v-if="docUrl" :href="docUrl" class="dock-link" :title="t('home.docs')">
           <Icon name="book" size="md" aria-hidden="true" />
           <span>{{ t('home.docs') }}</span>
         </a>
         <router-link v-if="isAuthenticated" :to="dashboardPath" class="dock-link" :title="t('home.dashboard')">
-          <Icon name="grid" size="md" aria-hidden="true" />
+          <Icon name="chartBar" size="md" aria-hidden="true" />
           <span>{{ t('home.dashboard') }}</span>
+        </router-link>
+        <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="dock-link" :title="t('nav.modelPlaza')">
+          <Icon name="grid" size="md" aria-hidden="true" />
+          <span>{{ t('nav.modelPlaza') }}</span>
         </router-link>
       </template>
       <button v-if="isAuthenticated" type="button" class="dock-link dock-logout" :disabled="loggingOut" @click="logout">
@@ -289,11 +293,22 @@ const directoryGroups = computed(() => {
   color: #fff;
 }
 
+@media (max-width:850px) {
+  .dock-expanded nav .dock-link { width: 40px; height: 40px; padding: 0; }
+  .dock-expanded nav .dock-link :deep(svg) { display: block; }
+  .dock-expanded nav .dock-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
 @media (max-width:620px) {
   .dock-link { width: 40px; height: 40px; padding: 0; }
   .dock-logout { width: auto; padding-inline: 12px; }
   .dock-link :deep(svg) { display: block; }
   .dock-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+@media (max-width:420px) {
+  .dock-expanded nav .dock-link { width: 32px; }
+  .dock-expanded :deep(.brand) { width: min(34vw, calc(96vw - 224px)); }
 }
 
 </style>

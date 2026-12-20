@@ -264,6 +264,28 @@ describe('HomeView compact mode', () => {
     expect(authStore.logout).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    [false, false, true, false, ['home.docs', 'nav.modelPlaza']],
+    [true, false, true, false, ['home.docs', 'home.dashboard', 'nav.modelPlaza']],
+    [true, true, true, true, ['home.docs', 'home.dashboard', 'nav.modelPlaza']],
+    [false, false, true, true, ['home.docs']],
+    [true, false, false, false, ['home.docs', 'home.dashboard']],
+  ] as const)('orders template Dock navigation (signed in=%s, admin=%s, enabled=%s, protected=%s)', (signedIn, admin, enabled, requiresAuth, labels) => {
+    authStore.isAuthenticated = signedIn
+    authStore.isAdmin = admin
+    const nav = mountVanilla({
+      doc_url: 'https://example.com/docs',
+      model_plaza_enabled: enabled,
+      model_plaza_require_auth: requiresAuth,
+    }).get('header nav')
+
+    expect(nav.findAll('a').map(link => link.text())).toEqual(labels)
+    expect(nav.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toEqual([
+      ...(signedIn ? [admin ? '/admin/dashboard' : '/dashboard'] : []),
+      ...(enabled && (signedIn || !requiresAuth) ? ['/model-plaza'] : []),
+    ])
+  })
+
   it('only offers registration when enabled and signed out', () => {
     const links = (enabled: boolean) => mountVanilla({ registration_enabled: enabled })
       .findAllComponents(RouterLinkStub).map(link => link.props('to'))
