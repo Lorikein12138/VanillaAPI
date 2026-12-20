@@ -687,7 +687,7 @@ func TestListPlazaGroups_CompositeAndOrdinaryGroupsDoNotLeakPlatforms(t *testing
 	require.Len(t, byName["anthropic-only"].Models, 1)
 	require.Equal(t, []PlazaModel{{
 		Name: "claude-sonnet", Platform: PlatformAnthropic, Pricing: byName["anthropic-only"].Models[0].Pricing,
-		OriginalPricing: byName["anthropic-only"].Models[0].Pricing,
+		OriginalPriceSource: "channel", OriginalPricing: byName["anthropic-only"].Models[0].Pricing,
 	}}, byName["anthropic-only"].Models)
 	require.Len(t, byName["composite"].Models, 2)
 	require.Equal(t, []string{"claude-sonnet", "gpt-5"}, []string{
@@ -1546,4 +1546,91 @@ func TestListPlazaGroups_OriginalCurrencyByChannel(t *testing.T) {
 	}
 	channels[0].ModelPricing[0].OriginalCurrency = "EUR"
 	require.Error(t, validateChannelConfig(channels[0].ModelPricing, nil))
+}
+
+func TestListGroups_CatalogOriginalPricingByGroup(t *testing.T) {
+	channels := []Channel{plazaPricedChannel(1, "ch", []int64{10, 20}, PlatformOpenAI, "gpt-5.4", "unknown-gpt-5.4-xyz")}
+	channels[0].ModelPricing[0].OriginalCurrency = "CNY"
+	groups := []Group{
+		{ID: 10, Name: "channel", Platform: PlatformOpenAI, RateMultiplier: 1},
+		{ID: 20, Name: "catalog", Platform: PlatformOpenAI, RateMultiplier: 2, ModelPlazaOriginalPriceSource: "catalog"},
+	}
+	svc := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformOpenAI, 20: PlatformOpenAI}, newStubPricingServiceFromJSON(t, openAILadderCatalogJSON))
+	out, err := svc.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	channel := plazaModelsByName(out[0].Models)
+	catalog := plazaModelsByName(out[1].Models)
+	require.Equal(t, "CNY", channel["gpt-5.4"].OriginalPricing.OriginalCurrency)
+	require.Equal(t, "USD", catalog["gpt-5.4"].OriginalPricing.OriginalCurrency)
+	require.Equal(t, ContextPricingBasisWholeRequest, catalog["gpt-5.4"].OriginalLongContextBasis)
+	require.Len(t, catalog["gpt-5.4"].OriginalPricing.Intervals, 2)
+	require.InDelta(t, 5e-6, *catalog["gpt-5.4"].OriginalPricing.Intervals[1].InputPrice, 1e-15)
+	require.Equal(t, channel["gpt-5.4"].Pricing, catalog["gpt-5.4"].Pricing)
+	require.Nil(t, catalog["unknown-gpt-5.4-xyz"].OriginalPricing)
+	require.NotNil(t, catalog["unknown-gpt-5.4-xyz"].Pricing)
+}
+
+func TestListGroups_CatalogOriginalUsesMappedModel(t *testing.T) {
+	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "client-alias")
+	ch.BillingModelSource = BillingModelSourceRequested
+	ch.ModelMapping = map[string]map[string]string{PlatformOpenAI: {"client-alias": "gpt-5.4"}}
+	groups := []Group{{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 1, ModelPlazaOriginalPriceSource: "catalog"}}
+	svc := newPlazaServiceWithBilling([]Channel{ch}, groups, map[int64]string{10: PlatformOpenAI}, newStubPricingServiceFromJSON(t, openAILadderCatalogJSON))
+	out, err := svc.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	m := out[0].Models[0]
+	require.Equal(t, "client-alias", m.Name)
+	require.NotNil(t, m.OriginalPricing)
+	require.InDelta(t, 2.5e-6, *m.OriginalPricing.InputPrice, 1e-15)
+	require.InDelta(t, 3e-6, *m.Pricing.InputPrice, 1e-15)
+}
+
+func TestListGroups_CatalogImagePriceAndReferenceFees(t *testing.T) {
+	ch := Channel{ID: 1, Name: "ch", Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{{
+		Platform: PlatformOpenAI, Models: []string{"image-model"}, BillingMode: BillingModeImage, OriginalCurrency: "CNY", PerRequestPrice: testPtrFloat64(0.1), FreeReferenceImages: intPtr(1), ExcessImagePrice: testPtrFloat64(0.05),
+	}}}
+	groups := []Group{{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 1, ModelPlazaOriginalPriceSource: "catalog", ImagePrice1K: testPtrFloat64(0.02)}}
+	catalog := newStubPricingServiceFromJSON(t, `{"image-model":{"mode":"image_generation","output_cost_per_image":0.04}}`)
+	svc := newPlazaServiceWithBilling([]Channel{ch}, groups, map[int64]string{10: PlatformOpenAI}, catalog)
+	out, err := svc.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	m := out[0].Models[0]
+	require.NotNil(t, m.OriginalPricing)
+	require.Equal(t, "USD", m.OriginalPricing.OriginalCurrency)
+	require.Equal(t, 0.04, *m.OriginalPricing.PerRequestPrice)
+	require.Nil(t, m.OriginalPricing.ExcessImagePrice)
+	require.Equal(t, 0.02, *m.Pricing.Intervals[0].PerRequestPrice)
+	require.Equal(t, 1, *m.Pricing.FreeReferenceImages)
+	require.Equal(t, 0.05, *m.Pricing.ExcessImagePrice)
+}
+
+func TestListGroups_CatalogExplicitZeroDoesNotInventAbsentPrice(t *testing.T) {
+	ch := plazaPricedChannel(1, "ch", []int64{10}, PlatformOpenAI, "free-token-test", "partial-token-test")
+	ch.ModelPricing = append(ch.ModelPricing, ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{"free-image-test", "missing-image-test"}, BillingMode: BillingModeImage, PerRequestPrice: testPtrFloat64(0.1)})
+	groups := []Group{{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 1, ModelPlazaOriginalPriceSource: "catalog"}}
+	catalog := newStubPricingServiceFromJSON(t, `{
+		"free-token-test":{"mode":"chat","input_cost_per_token":0,"output_cost_per_token":0,"cache_creation_input_token_cost":0},
+		"partial-token-test":{"mode":"chat","output_cost_per_token":0,"cache_read_input_token_cost":0},
+		"free-image-test":{"mode":"image_generation","output_cost_per_image":0},
+		"missing-image-test":{"mode":"image_generation","output_cost_per_image_token":0.01}
+	}`)
+	svc := newPlazaServiceWithBilling([]Channel{ch}, groups, map[int64]string{10: PlatformOpenAI}, catalog)
+	out, err := svc.ListGroups(context.Background(), true)
+	require.NoError(t, err)
+	models := plazaModelsByName(out[0].Models)
+	free := models["free-token-test"].OriginalPricing
+	require.NotNil(t, free)
+	require.Equal(t, testPtrFloat64(0), free.InputPrice)
+	require.Equal(t, testPtrFloat64(0), free.OutputPrice)
+	require.Equal(t, testPtrFloat64(0), free.CacheWritePrice)
+	require.Nil(t, free.CacheReadPrice)
+	require.Nil(t, models["free-token-test"].OfficialPricing, "legacy optional reference retains existing zero semantics")
+	partial := models["partial-token-test"].OriginalPricing
+	require.NotNil(t, partial)
+	require.Nil(t, partial.InputPrice)
+	require.Equal(t, testPtrFloat64(0), partial.OutputPrice)
+	require.Equal(t, testPtrFloat64(0), partial.CacheReadPrice)
+	require.Equal(t, testPtrFloat64(0), models["free-image-test"].OriginalPricing.PerRequestPrice)
+	require.Nil(t, models["missing-image-test"].OriginalPricing)
 }

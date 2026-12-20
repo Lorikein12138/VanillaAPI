@@ -22311,6 +22311,7 @@ type GroupMutation struct {
 	addaudio_tts_price_per_million_chars    *float64
 	audio_stt_price_per_hour                *float64
 	addaudio_stt_price_per_hour             *float64
+	model_plaza_original_price_source       *string
 	long_context_pricing_enabled            *bool
 	model_pricing                           *jsontext.Value
 	appendmodel_pricing                     jsontext.Value
@@ -24896,6 +24897,42 @@ func (m *GroupMutation) ResetAudioSttPricePerHour() {
 	delete(m.clearedFields, group.FieldAudioSttPricePerHour)
 }
 
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (m *GroupMutation) SetModelPlazaOriginalPriceSource(s string) {
+	m.model_plaza_original_price_source = &s
+}
+
+// ModelPlazaOriginalPriceSource returns the value of the "model_plaza_original_price_source" field in the mutation.
+func (m *GroupMutation) ModelPlazaOriginalPriceSource() (r string, exists bool) {
+	v := m.model_plaza_original_price_source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelPlazaOriginalPriceSource returns the old "model_plaza_original_price_source" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldModelPlazaOriginalPriceSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelPlazaOriginalPriceSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelPlazaOriginalPriceSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelPlazaOriginalPriceSource: %w", err)
+	}
+	return oldValue.ModelPlazaOriginalPriceSource, nil
+}
+
+// ResetModelPlazaOriginalPriceSource resets all changes to the "model_plaza_original_price_source" field.
+func (m *GroupMutation) ResetModelPlazaOriginalPriceSource() {
+	m.model_plaza_original_price_source = nil
+}
+
 // SetLongContextPricingEnabled sets the "long_context_pricing_enabled" field.
 func (m *GroupMutation) SetLongContextPricingEnabled(b bool) {
 	m.long_context_pricing_enabled = &b
@@ -26554,7 +26591,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 75)
+	fields := make([]string, 0, 76)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26689,6 +26726,9 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.audio_stt_price_per_hour != nil {
 		fields = append(fields, group.FieldAudioSttPricePerHour)
+	}
+	if m.model_plaza_original_price_source != nil {
+		fields = append(fields, group.FieldModelPlazaOriginalPriceSource)
 	}
 	if m.long_context_pricing_enabled != nil {
 		fields = append(fields, group.FieldLongContextPricingEnabled)
@@ -26878,6 +26918,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.AudioTtsPricePerMillionChars()
 	case group.FieldAudioSttPricePerHour:
 		return m.AudioSttPricePerHour()
+	case group.FieldModelPlazaOriginalPriceSource:
+		return m.ModelPlazaOriginalPriceSource()
 	case group.FieldLongContextPricingEnabled:
 		return m.LongContextPricingEnabled()
 	case group.FieldModelPricing:
@@ -27037,6 +27079,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldAudioTtsPricePerMillionChars(ctx)
 	case group.FieldAudioSttPricePerHour:
 		return m.OldAudioSttPricePerHour(ctx)
+	case group.FieldModelPlazaOriginalPriceSource:
+		return m.OldModelPlazaOriginalPriceSource(ctx)
 	case group.FieldLongContextPricingEnabled:
 		return m.OldLongContextPricingEnabled(ctx)
 	case group.FieldModelPricing:
@@ -27420,6 +27464,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetAudioSttPricePerHour(v)
+		return nil
+	case group.FieldModelPlazaOriginalPriceSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelPlazaOriginalPriceSource(v)
 		return nil
 	case group.FieldLongContextPricingEnabled:
 		v, ok := value.(bool)
@@ -28348,6 +28399,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldAudioSttPricePerHour:
 		m.ResetAudioSttPricePerHour()
+		return nil
+	case group.FieldModelPlazaOriginalPriceSource:
+		m.ResetModelPlazaOriginalPriceSource()
 		return nil
 	case group.FieldLongContextPricingEnabled:
 		m.ResetLongContextPricingEnabled()

@@ -157,6 +157,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		SortOrder:                       source.SortOrder,
 		DisplayCategory:                 source.DisplayCategory,
 		ModelType:                       EffectiveGroupModelType(source.ModelType),
+		ModelPlazaOriginalPriceSource:   EffectiveModelPlazaPriceSource(source.ModelPlazaOriginalPriceSource),
 		AllowMessagesDispatch:           source.AllowMessagesDispatch,
 		AllowLive:                       source.AllowLive,
 		ForceOpenAIFast:                 source.ForceOpenAIFast,

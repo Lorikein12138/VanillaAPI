@@ -270,6 +270,11 @@ func AudioSttPricePerHour(v float64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldAudioSttPricePerHour, v))
 }
 
+// ModelPlazaOriginalPriceSource applies equality check predicate on the "model_plaza_original_price_source" field. It's identical to ModelPlazaOriginalPriceSourceEQ.
+func ModelPlazaOriginalPriceSource(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldModelPlazaOriginalPriceSource, v))
+}
+
 // LongContextPricingEnabled applies equality check predicate on the "long_context_pricing_enabled" field. It's identical to LongContextPricingEnabledEQ.
 func LongContextPricingEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldLongContextPricingEnabled, v))
@@ -2313,6 +2318,71 @@ func AudioSttPricePerHourIsNil() predicate.Group {
 // AudioSttPricePerHourNotNil applies the NotNil predicate on the "audio_stt_price_per_hour" field.
 func AudioSttPricePerHourNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldAudioSttPricePerHour))
+}
+
+// ModelPlazaOriginalPriceSourceEQ applies the EQ predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceNEQ applies the NEQ predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceIn applies the In predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldModelPlazaOriginalPriceSource, vs...))
+}
+
+// ModelPlazaOriginalPriceSourceNotIn applies the NotIn predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldModelPlazaOriginalPriceSource, vs...))
+}
+
+// ModelPlazaOriginalPriceSourceGT applies the GT predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceGTE applies the GTE predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceLT applies the LT predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceLTE applies the LTE predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceContains applies the Contains predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceHasPrefix applies the HasPrefix predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceHasSuffix applies the HasSuffix predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceEqualFold applies the EqualFold predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldModelPlazaOriginalPriceSource, v))
+}
+
+// ModelPlazaOriginalPriceSourceContainsFold applies the ContainsFold predicate on the "model_plaza_original_price_source" field.
+func ModelPlazaOriginalPriceSourceContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldModelPlazaOriginalPriceSource, v))
 }
 
 // LongContextPricingEnabledEQ applies the EQ predicate on the "long_context_pricing_enabled" field.

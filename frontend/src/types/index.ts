@@ -585,6 +585,7 @@ export type GroupI18n = Record<string, GroupLocaleText>
 /** 分组展示分类（二开）：'' 表示按平台自动归类。 */
 export const GROUP_MODEL_TYPES = ['text', 'image', 'audio', 'video'] as const
 export type GroupModelType = (typeof GROUP_MODEL_TYPES)[number]
+export type ModelPlazaOriginalPriceSource = 'channel' | 'catalog'
 
 export type GroupDisplayCategory = '' | GroupPlatform | 'domestic' | 'other' | `custom:${string}`
 
@@ -659,6 +660,7 @@ export interface Group {
 }
 
 export interface AdminGroup extends Group {
+  model_plaza_original_price_source?: ModelPlazaOriginalPriceSource
   // 管理端的 name / description 始终是原字段，各语言译文另放在 i18n 里
   i18n?: GroupI18n
   force_openai_fast: boolean
@@ -895,6 +897,7 @@ export interface CreateGroupRequest {
   display_category?: GroupDisplayCategory
   display_platform_icon?: string
   model_type?: GroupModelType
+  model_plaza_original_price_source?: ModelPlazaOriginalPriceSource
   max_reasoning_effort?: string
   max_reasoning_effort_over_limit?: string
   reasoning_effort_mappings?: ReasoningEffortMapping[]
@@ -971,6 +974,7 @@ export interface UpdateGroupRequest {
   display_category?: GroupDisplayCategory
   display_platform_icon?: string
   model_type?: GroupModelType
+  model_plaza_original_price_source?: ModelPlazaOriginalPriceSource
   max_reasoning_effort?: string
   max_reasoning_effort_over_limit?: string
   reasoning_effort_mappings?: ReasoningEffortMapping[]

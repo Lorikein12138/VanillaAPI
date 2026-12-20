@@ -256,11 +256,22 @@ type tokenPriceOverrides struct {
 	input, output, cacheRead bool
 }
 
+// catalogZeroPrices records explicit free prices independently of missing fields.
+// It is display metadata and does not alter billing price resolution.
+type catalogZeroPrices struct {
+	input, output, cacheWrite, cacheRead, image bool
+}
+
+func explicitCatalogZero(price *float64) bool {
+	return price != nil && *price == 0
+}
+
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
 	CacheCreationInputTokenCostExplicit bool `json:"-"`
 	priceOverrides                      tokenPriceOverrides
+	catalogZeros                        catalogZeroPrices
 	InputCostPerToken                   float64 `json:"input_cost_per_token"`
 	InputCostPerTokenPriority           float64 `json:"input_cost_per_token_priority"`
 	OutputCostPerToken                  float64 `json:"output_cost_per_token"`
@@ -745,7 +756,14 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		}
 
 		pricing := &LiteLLMModelPricing{
-			priceOverrides:        priceOverrides[modelName],
+			priceOverrides: priceOverrides[modelName],
+			catalogZeros: catalogZeroPrices{
+				input:      explicitCatalogZero(entry.InputCostPerToken),
+				output:     explicitCatalogZero(entry.OutputCostPerToken),
+				cacheWrite: explicitCatalogZero(entry.CacheCreationInputTokenCost),
+				cacheRead:  explicitCatalogZero(entry.CacheReadInputTokenCost),
+				image:      explicitCatalogZero(entry.OutputCostPerImage),
+			},
 			LiteLLMProvider:       entry.LiteLLMProvider,
 			Mode:                  entry.Mode,
 			SupportsPromptCaching: entry.SupportsPromptCaching,

@@ -132,6 +132,57 @@ describe('PlazaModelCards', () => {
     expect(paid.get(price('input_price')).text()).toBe('$0.15')
   })
 
+  it('shows missing catalog originals without inheriting the billing base', async () => {
+    const model = { ...tokenModel(), original_price_source: 'catalog' as const, original_currency: 'USD' as const }
+    const paid = (await openDetails(mountCards([model], 0.05))).get(section('paid'))
+    expect(paid.get('thead').text()).toContain('modelPlaza.detail.catalogOriginalPrice')
+    expect(paid.text()).toContain('modelPlaza.detail.catalogPriceUnavailable')
+    expect(paid.get('[data-original-field="input_price"]').text()).toBe('-')
+    expect(paid.get(price('input_price')).text()).toBe('$0.15')
+  })
+
+  it('shows catalog image originals in USD and keeps reference-image paid prices in site currency', async () => {
+    setSiteDisplayCurrency('CNY')
+    try {
+      const pricing = { ...tokenModel().pricing!, billing_mode: 'image' as const, per_request_price: 0.1,
+        free_reference_images: 1, excess_image_price: 0.05 }
+      const model = tokenModel({ pricing, original_price_source: 'catalog', original_currency: 'USD',
+        original_pricing: { ...pricing, per_request_price: 0.04, free_reference_images: null, excess_image_price: null } })
+      const dialog = await openDetails(mountCards([model], 0.5))
+      const paid = dialog.get(section('paid'))
+      expect(paid.get('[data-original-field="per_request_price"]').text()).toContain('$0.04')
+      expect(paid.get(price('per_request_price')).text()).toContain('¥0.05')
+      const reference = dialog.get(section('reference-images'))
+      expect(reference.find('[data-original-field]').exists()).toBe(false)
+      expect(reference.get(price('excess_image_price')).text()).toContain('¥0.05')
+    } finally {
+      setSiteDisplayCurrency('USD')
+    }
+  })
+
+  it('labels the unspecified catalog image resolution and the actual paid 8K tier separately', async () => {
+    setSiteDisplayCurrency('CNY')
+    try {
+      const tier = { ...tokenModel().pricing!, min_tokens: 0, max_tokens: null, tier_label: '8K', per_request_price: 0.1 }
+      const pricing = { ...tokenModel().pricing!, billing_mode: 'image' as const, per_request_price: null, intervals: [tier] }
+      const model = tokenModel({ pricing, original_price_source: 'catalog', original_currency: 'USD',
+        original_pricing: { ...pricing, per_request_price: 0.04, intervals: [] } })
+      const dialog = await openDetails(mountCards([model], 0.5))
+      const summary = dialog.get(section('paid'))
+      const headers = summary.findAll('thead th')
+      expect(headers[0].text()).toContain('USD · modelPlaza.detail.unspecifiedImageResolution')
+      expect(headers[1].text()).toContain('CNY · 8K')
+      expect(summary.get('[data-original-field="per_request_price"]').text()).toContain('$0.04')
+      expect(summary.get(price('per_request_price')).text()).toContain('¥0.05')
+      const resolution = dialog.get(section('resolution'))
+      expect(resolution.get('[data-original-field]').text()).toBe('-')
+      expect(resolution.get('[data-price-field]').text()).toContain('¥0.05')
+      expect(resolution.get('tbody th').text()).toBe('8K')
+    } finally {
+      setSiteDisplayCurrency('USD')
+    }
+  })
+
   it('preserves configured reference-image currency when output pricing is inherited', async () => {
     const model = tokenModel({ original_currency: 'CNY' })
     model.pricing = { ...model.pricing!, billing_mode: 'image', per_request_price: 0.2,

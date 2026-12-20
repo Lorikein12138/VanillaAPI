@@ -17,6 +17,29 @@ type OpenAIMessagesDispatchModelConfig = domain.OpenAIMessagesDispatchModelConfi
 type GroupCodexModelsManifestConfig = domain.GroupCodexModelsManifestConfig
 type ReasoningEffortMapping = domain.ReasoningEffortMapping
 
+const (
+	ModelPlazaPriceSourceChannel = "channel"
+	ModelPlazaPriceSourceCatalog = "catalog"
+)
+
+func EffectiveModelPlazaPriceSource(source string) string {
+	if source == ModelPlazaPriceSourceCatalog {
+		return source
+	}
+	return ModelPlazaPriceSourceChannel
+}
+
+func normalizeModelPlazaPriceSource(source string) (string, error) {
+	switch source {
+	case "", ModelPlazaPriceSourceChannel:
+		return ModelPlazaPriceSourceChannel, nil
+	case ModelPlazaPriceSourceCatalog:
+		return source, nil
+	default:
+		return "", fmt.Errorf("model_plaza_original_price_source must be channel or catalog")
+	}
+}
+
 type Group struct {
 	ID             int64
 	Name           string
@@ -80,8 +103,10 @@ type Group struct {
 
 	// ModelPricing overrides channel and built-in prices for matching models.
 	// Token intervals are selected only when LongContextPricingEnabled is true.
-	LongContextPricingEnabled bool
-	ModelPricing              []ChannelModelPricing
+	LongContextPricingEnabled         bool
+	ModelPricing                      []ChannelModelPricing
+	ModelPlazaOriginalPriceSource     string
+	KeepModelPlazaOriginalPriceSource bool `json:"-"`
 
 	// Claude Code 客户端限制
 	ClaudeCodeOnly  bool

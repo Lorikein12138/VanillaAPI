@@ -85,6 +85,7 @@ func (r *groupRepository) Create(ctx context.Context, groupIn *service.Group) er
 	// Consume one-shot changes so reusing the group cannot replay a stale icon.
 	groupIn.DisplayPlatformIcon = nil
 	groupIn.KeepDisplayCategory = false
+	groupIn.KeepModelPlazaOriginalPriceSource = false
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group create failed: group=%d err=%v", groupIn.ID, err)
 	}
@@ -107,6 +108,7 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetSortOrder(groupIn.SortOrder).
 		SetDisplayCategory(groupIn.DisplayCategory).
 		SetModelType(service.EffectiveGroupModelType(groupIn.ModelType)).
+		SetModelPlazaOriginalPriceSource(service.EffectiveModelPlazaPriceSource(groupIn.ModelPlazaOriginalPriceSource)).
 		SetIsExclusive(groupIn.IsExclusive).
 		SetStatus(groupIn.Status).
 		SetSubscriptionType(groupIn.SubscriptionType).
@@ -192,6 +194,7 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		return err
 	}
 	groupIn.ID = created.ID
+	groupIn.ModelPlazaOriginalPriceSource = service.EffectiveModelPlazaPriceSource(created.ModelPlazaOriginalPriceSource)
 	groupIn.CreatedAt = created.CreatedAt
 	groupIn.UpdatedAt = created.UpdatedAt
 	return nil
@@ -307,6 +310,7 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 	// Consume one-shot changes so reusing the group cannot replay a stale icon.
 	groupIn.DisplayPlatformIcon = nil
 	groupIn.KeepDisplayCategory = false
+	groupIn.KeepModelPlazaOriginalPriceSource = false
 	if err := enqueueSchedulerOutbox(ctx, r.sql, service.SchedulerOutboxEventGroupChanged, nil, &groupIn.ID, nil); err != nil {
 		logger.LegacyPrintf("repository.group", "[SchedulerOutbox] enqueue group update failed: group=%d err=%v", groupIn.ID, err)
 	}
@@ -514,6 +518,9 @@ func updateGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 	}
 	builder = builder.SetI18n(i18n)
 
+	if !groupIn.KeepModelPlazaOriginalPriceSource {
+		builder.SetModelPlazaOriginalPriceSource(service.EffectiveModelPlazaPriceSource(groupIn.ModelPlazaOriginalPriceSource))
+	}
 	updated, err := builder.Save(ctx)
 	if err != nil {
 		return translatePersistenceError(err, service.ErrGroupNotFound, service.ErrGroupExists)
@@ -521,6 +528,7 @@ func updateGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 	if err := syncDisplayPlatformIcon(ctx, client, oldCategory, updated.DisplayCategory, groupIn.DisplayPlatformIcon); err != nil {
 		return err
 	}
+	groupIn.ModelPlazaOriginalPriceSource = service.EffectiveModelPlazaPriceSource(updated.ModelPlazaOriginalPriceSource)
 	groupIn.UpdatedAt = updated.UpdatedAt
 	return nil
 }

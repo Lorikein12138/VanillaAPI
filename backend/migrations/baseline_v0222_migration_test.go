@@ -61,7 +61,7 @@ func TestBaselineV0222MigrationIdentity(t *testing.T) {
 	actual = slices.DeleteFunc(actual, func(name string) bool {
 		return name == baselineV0223UltrafastMultiplierMigration || name == baselineV0228OllamaCloudMonitorMigration ||
 			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration || name == groupDisplayPlatformIconsMigration ||
-			name == referenceImagePricingMigration || name == audioDurationPricingMigration || name == audioGenerationTasksMigration || name == channelOriginalCurrencyMigration ||
+			name == referenceImagePricingMigration || name == audioDurationPricingMigration || name == audioGenerationTasksMigration || name == channelOriginalCurrencyMigration || name == modelPlazaOriginalPriceSourceMigration ||
 			isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration
 	})
 	require.Equal(t, expected, actual)

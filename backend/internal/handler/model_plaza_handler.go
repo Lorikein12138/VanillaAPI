@@ -51,13 +51,15 @@ type modelPlazaTimePricing struct {
 	Periods      []modelPlazaTimePricingPeriod `json:"periods"`
 }
 
-// modelPlazaModel 广场模型条目，仅展示渠道原价和实付定价。
+// modelPlazaModel 广场模型条目，展示选定来源的原价与实付定价。
 type modelPlazaModel struct {
-	Name             string                     `json:"name"`
-	Platform         string                     `json:"platform"`
-	Pricing          *userSupportedModelPricing `json:"pricing"`
-	OriginalCurrency string                     `json:"original_currency,omitempty"`
-	OriginalPricing  *userSupportedModelPricing `json:"original_pricing,omitempty"`
+	Name                     string                     `json:"name"`
+	Platform                 string                     `json:"platform"`
+	Pricing                  *userSupportedModelPricing `json:"pricing"`
+	OriginalLongContextBasis string                     `json:"original_long_context_basis,omitempty"`
+	OriginalPriceSource      string                     `json:"original_price_source"`
+	OriginalCurrency         string                     `json:"original_currency,omitempty"`
+	OriginalPricing          *userSupportedModelPricing `json:"original_pricing,omitempty"`
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
@@ -206,14 +208,20 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		if m.OriginalPricing != nil {
 			currency = m.OriginalPricing.OriginalCurrency
 		}
+		source := service.EffectiveModelPlazaPriceSource(m.OriginalPriceSource)
+		if source == service.ModelPlazaPriceSourceCatalog {
+			currency = "USD"
+		}
 		models = append(models, modelPlazaModel{
-			OriginalCurrency: currency,
-			Name:             m.Name,
-			Platform:         m.Platform,
-			Pricing:          toUserPricing(m.Pricing),
-			OriginalPricing:  toUserPricing(m.OriginalPricing),
-			LongContextBasis: string(m.LongContextBasis),
-			TimePricing:      toModelPlazaTimePricing(m.TimePricing),
+			OriginalLongContextBasis: string(m.OriginalLongContextBasis),
+			OriginalPriceSource:      source,
+			OriginalCurrency:         currency,
+			Name:                     m.Name,
+			Platform:                 m.Platform,
+			Pricing:                  toUserPricing(m.Pricing),
+			OriginalPricing:          toUserPricing(m.OriginalPricing),
+			LongContextBasis:         string(m.LongContextBasis),
+			TimePricing:              toModelPlazaTimePricing(m.TimePricing),
 		})
 	}
 	dto := modelPlazaGroup{

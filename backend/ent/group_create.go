@@ -636,6 +636,20 @@ func (_c *GroupCreate) SetNillableAudioSttPricePerHour(v *float64) *GroupCreate 
 	return _c
 }
 
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (_c *GroupCreate) SetModelPlazaOriginalPriceSource(v string) *GroupCreate {
+	_c.mutation.SetModelPlazaOriginalPriceSource(v)
+	return _c
+}
+
+// SetNillableModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableModelPlazaOriginalPriceSource(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetModelPlazaOriginalPriceSource(*v)
+	}
+	return _c
+}
+
 // SetLongContextPricingEnabled sets the "long_context_pricing_enabled" field.
 func (_c *GroupCreate) SetLongContextPricingEnabled(v bool) *GroupCreate {
 	_c.mutation.SetLongContextPricingEnabled(v)
@@ -1245,6 +1259,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultVideoRateMultiplier
 		_c.mutation.SetVideoRateMultiplier(v)
 	}
+	if _, ok := _c.mutation.ModelPlazaOriginalPriceSource(); !ok {
+		v := group.DefaultModelPlazaOriginalPriceSource
+		_c.mutation.SetModelPlazaOriginalPriceSource(v)
+	}
 	if _, ok := _c.mutation.LongContextPricingEnabled(); !ok {
 		v := group.DefaultLongContextPricingEnabled
 		_c.mutation.SetLongContextPricingEnabled(v)
@@ -1476,6 +1494,14 @@ func (_c *GroupCreate) check() error {
 	if v, ok := _c.mutation.AudioSttPricePerHour(); ok {
 		if err := group.AudioSttPricePerHourValidator(v); err != nil {
 			return &ValidationError{Name: "audio_stt_price_per_hour", err: fmt.Errorf(`ent: validator failed for field "Group.audio_stt_price_per_hour": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.ModelPlazaOriginalPriceSource(); !ok {
+		return &ValidationError{Name: "model_plaza_original_price_source", err: errors.New(`ent: missing required field "Group.model_plaza_original_price_source"`)}
+	}
+	if v, ok := _c.mutation.ModelPlazaOriginalPriceSource(); ok {
+		if err := group.ModelPlazaOriginalPriceSourceValidator(v); err != nil {
+			return &ValidationError{Name: "model_plaza_original_price_source", err: fmt.Errorf(`ent: validator failed for field "Group.model_plaza_original_price_source": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.LongContextPricingEnabled(); !ok {
@@ -1787,6 +1813,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AudioSttPricePerHour(); ok {
 		_spec.SetField(group.FieldAudioSttPricePerHour, field.TypeFloat64, value)
 		_node.AudioSttPricePerHour = &value
+	}
+	if value, ok := _c.mutation.ModelPlazaOriginalPriceSource(); ok {
+		_spec.SetField(group.FieldModelPlazaOriginalPriceSource, field.TypeString, value)
+		_node.ModelPlazaOriginalPriceSource = value
 	}
 	if value, ok := _c.mutation.LongContextPricingEnabled(); ok {
 		_spec.SetField(group.FieldLongContextPricingEnabled, field.TypeBool, value)
@@ -2853,6 +2883,18 @@ func (u *GroupUpsert) AddAudioSttPricePerHour(v float64) *GroupUpsert {
 // ClearAudioSttPricePerHour clears the value of the "audio_stt_price_per_hour" field.
 func (u *GroupUpsert) ClearAudioSttPricePerHour() *GroupUpsert {
 	u.SetNull(group.FieldAudioSttPricePerHour)
+	return u
+}
+
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (u *GroupUpsert) SetModelPlazaOriginalPriceSource(v string) *GroupUpsert {
+	u.Set(group.FieldModelPlazaOriginalPriceSource, v)
+	return u
+}
+
+// UpdateModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateModelPlazaOriginalPriceSource() *GroupUpsert {
+	u.SetExcluded(group.FieldModelPlazaOriginalPriceSource)
 	return u
 }
 
@@ -4245,6 +4287,20 @@ func (u *GroupUpsertOne) UpdateAudioSttPricePerHour() *GroupUpsertOne {
 func (u *GroupUpsertOne) ClearAudioSttPricePerHour() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearAudioSttPricePerHour()
+	})
+}
+
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (u *GroupUpsertOne) SetModelPlazaOriginalPriceSource(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetModelPlazaOriginalPriceSource(v)
+	})
+}
+
+// UpdateModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateModelPlazaOriginalPriceSource() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateModelPlazaOriginalPriceSource()
 	})
 }
 
@@ -5873,6 +5929,20 @@ func (u *GroupUpsertBulk) UpdateAudioSttPricePerHour() *GroupUpsertBulk {
 func (u *GroupUpsertBulk) ClearAudioSttPricePerHour() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearAudioSttPricePerHour()
+	})
+}
+
+// SetModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field.
+func (u *GroupUpsertBulk) SetModelPlazaOriginalPriceSource(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetModelPlazaOriginalPriceSource(v)
+	})
+}
+
+// UpdateModelPlazaOriginalPriceSource sets the "model_plaza_original_price_source" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateModelPlazaOriginalPriceSource() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateModelPlazaOriginalPriceSource()
 	})
 }
 

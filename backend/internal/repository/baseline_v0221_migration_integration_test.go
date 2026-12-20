@@ -58,7 +58,7 @@ func TestBaselineV0221Migrations(t *testing.T) {
 			for name, entry := range before {
 				require.Equal(t, entry, after[name], "%s checksum/applied_at", name)
 			}
-			for _, name := range []string{baselineV0221CostIndexMigration, baselineGroupDisplayMigration, baselineV0220MCPOAuthMigration, baselineV0221CacheTTLMigration, advisorRequestIDMigration} {
+			for _, name := range []string{baselineV0221CostIndexMigration, baselineGroupDisplayMigration, baselineV0220MCPOAuthMigration, baselineV0221CacheTTLMigration, advisorRequestIDMigration, modelPlazaOriginalPriceSourceMigration} {
 				data, readErr := dbmigrations.FS.ReadFile(name)
 				require.NoError(t, readErr)
 				sum := sha256.Sum256([]byte(strings.TrimSpace(string(data))))
@@ -96,12 +96,13 @@ func TestBaselineV0221Migrations(t *testing.T) {
 
 			if mode == "upgrade-from-306" {
 				require.Equal(t, sentinels, baselineV0219BusinessSentinels(t, ctx, fixture.db))
-				var category string
+				var category, priceSource string
 				var forceUltraFast bool
 				require.NoError(t, fixture.db.QueryRowContext(ctx, `
-					SELECT display_category, force_openai_ultrafast FROM groups WHERE name='baseline v0217'
-				`).Scan(&category, &forceUltraFast))
+					SELECT display_category, force_openai_ultrafast, model_plaza_original_price_source FROM groups WHERE name='baseline v0217'
+				`).Scan(&category, &forceUltraFast, &priceSource))
 				require.Equal(t, "domestic", category)
+				require.Equal(t, "channel", priceSource)
 				require.False(t, forceUltraFast, "existing groups must not force Ultra Fast after migration")
 				var short, long int
 				require.NoError(t, fixture.db.QueryRowContext(ctx, `

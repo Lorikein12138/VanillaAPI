@@ -9,7 +9,7 @@ import (
 )
 
 // PlazaOfficialPricing 模型广场展示用的官方参考价（USD per token），与计费同源：
-// LiteLLM → 内置兜底价卡 → 模型策略。字段为 nil 表示该项缺失（0 视为未配置）。
+// LiteLLM → 内置兜底价卡 → 模型策略。字段为 nil 表示该项缺失。目录对照保留源数据明确配置的零价，旧官方参考价仍将零视为未配置。
 type PlazaOfficialPricing struct {
 	InputPrice         *float64
 	OutputPrice        *float64
@@ -18,16 +18,19 @@ type PlazaOfficialPricing struct {
 	CacheWrite12hPrice *float64 // OpenAI 12h cache-write price
 	CacheReadPrice     *float64
 	// Intervals 官方长上下文阶梯（多档时给出），不受分组开关影响。
-	Intervals []PricingInterval
+	Intervals        []PricingInterval
+	LongContextBasis ContextPricingBasis
 }
 
-// PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
+// PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价与选定来源的原价。
 type PlazaModel struct {
-	Name            string
-	Platform        string
-	Pricing         *ChannelModelPricing
-	OriginalPricing *ChannelModelPricing // 渠道配置，不含目录兜底、分组覆盖或倍率。
-	OfficialPricing *PlazaOfficialPricing
+	Name                     string
+	Platform                 string
+	Pricing                  *ChannelModelPricing
+	OriginalPriceSource      string
+	OriginalLongContextBasis ContextPricingBasis
+	OriginalPricing          *ChannelModelPricing // Selected original price before group overrides or multipliers.
+	OfficialPricing          *PlazaOfficialPricing
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
@@ -245,6 +248,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		}
 	}
 
+	catalogMemo := make(map[string]*PlazaOfficialPricing)
 	var officialMemo map[string]*PlazaOfficialPricing
 	if showOfficialPricing {
 		officialMemo = make(map[string]*PlazaOfficialPricing)
@@ -265,6 +269,11 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		for j := range pg.Models {
 			// The paid price can use catalog prices as its billing base.
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
+			m := &pg.Models[j]
+			m.OriginalPriceSource = EffectiveModelPlazaPriceSource(g.ModelPlazaOriginalPriceSource)
+			if m.OriginalPriceSource == ModelPlazaPriceSourceCatalog {
+				m.OriginalPricing = s.catalogOriginalPricing(ctx, m, g, catalogMemo)
+			}
 			if showOfficialPricing {
 				pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
 			}
@@ -473,14 +482,32 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 	if cached, ok := memo[modelName]; ok {
 		return cached
 	}
+	pricingAt := standardContextPricingAt()
+	mp, _, err := s.billingService.lookupBaseModelPricingAt(modelName, pricingAt)
+	var result *PlazaOfficialPricing
+	if err == nil {
+		result = s.officialPricingFromBase(ctx, modelName, mp, false)
+	}
+	memo[modelName] = result
+	return result
+}
+
+func plazaCatalogPricePtr(value float64, explicitZero bool) *float64 {
+	if explicitZero && value == 0 {
+		return &value
+	}
+	return nonZeroPtr(value)
+}
+
+func (s *ModelPlazaService) officialPricingFromBase(ctx context.Context, modelName string, mp *ModelPricing, includeExplicitZero bool) *PlazaOfficialPricing {
 	var result *PlazaOfficialPricing
 	pricingAt := standardContextPricingAt()
-	if mp, _, err := s.billingService.lookupBaseModelPricingAt(modelName, pricingAt); err == nil && mp != nil {
+	if mp != nil {
 		result = &PlazaOfficialPricing{
-			InputPrice:      nonZeroPtr(mp.InputPricePerToken),
-			OutputPrice:     nonZeroPtr(mp.OutputPricePerToken),
-			CacheWritePrice: nonZeroPtr(mp.CacheCreationPricePerToken),
-			CacheReadPrice:  nonZeroPtr(mp.CacheReadPricePerToken),
+			InputPrice:      plazaCatalogPricePtr(mp.InputPricePerToken, includeExplicitZero && mp.catalogZeros.input),
+			OutputPrice:     plazaCatalogPricePtr(mp.OutputPricePerToken, includeExplicitZero && mp.catalogZeros.output),
+			CacheWritePrice: plazaCatalogPricePtr(mp.CacheCreationPricePerToken, includeExplicitZero && mp.catalogZeros.cacheWrite),
+			CacheReadPrice:  plazaCatalogPricePtr(mp.CacheReadPricePerToken, includeExplicitZero && mp.catalogZeros.cacheRead),
 		}
 		// 计费只在支持 5m/1h 分档时使用 1h 价，其余情况 1h 价对用户无意义。
 		if mp.SupportsCacheBreakdown {
@@ -498,6 +525,7 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 			sched, schedErr := s.billingService.resolveContextPricingScheduleFromResolved(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName}, resolved, pricingAt)
 			if schedErr == nil && sched != nil && len(sched.Tiers) > 1 {
 				result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
+				result.LongContextBasis = sched.Basis
 			}
 		}
 		if result.InputPrice == nil && result.OutputPrice == nil && result.CacheWritePrice == nil &&
@@ -505,6 +533,59 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 			result = nil
 		}
 	}
-	memo[modelName] = result
 	return result
+}
+
+// catalogOriginalPricing uses the upstream catalog independently of the payable price.
+// A fixed per-unit price is only comparable when its catalog unit agrees with the billing mode.
+func (s *ModelPlazaService) catalogOriginalPricing(ctx context.Context, m *PlazaModel, g *Group, memo map[string]*PlazaOfficialPricing) *ChannelModelPricing {
+	model := m.Name
+	if s.resolver != nil && s.resolver.channelService != nil {
+		if g.Platform == PlatformComposite {
+			ctx = WithResolvedTargetPlatform(ctx, m.Platform)
+		}
+		mapping := s.resolver.channelService.ResolveChannelMapping(ctx, g.ID, model)
+		if mapping.Mapped && mapping.MappedModel != "" {
+			model = mapping.MappedModel
+		}
+	}
+	mode := BillingModeToken
+	if m.Pricing != nil && m.Pricing.BillingMode != "" {
+		mode = m.Pricing.BillingMode
+	}
+	if mode == BillingModeImage && s.pricingService != nil {
+		if lp := s.pricingService.GetIdentifiedModelPricing(model); lp != nil && lp.OutputCostPerImage >= 0 {
+			if price := plazaCatalogPricePtr(lp.OutputCostPerImage, lp.catalogZeros.image); price != nil {
+				return &ChannelModelPricing{BillingMode: BillingModeImage, OriginalCurrency: "USD", PerRequestPrice: price}
+			}
+		}
+	}
+	if mode != BillingModeToken || s.billingService == nil {
+		return nil
+	}
+	original, ok := memo[model]
+	if !ok {
+		// Avoid guessing a series price for an unidentified model.
+		base, _, err := s.billingService.lookupBaseModelPricingOnce(model, standardContextPricingAt(), true)
+		if err != nil {
+			if stripped, ok := normalizePricingModelNameForLookup(model); ok {
+				base, _, err = s.billingService.lookupBaseModelPricingOnce(stripped, standardContextPricingAt(), true)
+			}
+		}
+		if err == nil {
+			original = s.officialPricingFromBase(ctx, model, base, true)
+		}
+		memo[model] = original
+	}
+	if original == nil {
+		return nil
+	}
+	m.OriginalLongContextBasis = original.LongContextBasis
+	return &ChannelModelPricing{
+		BillingMode: BillingModeToken, OriginalCurrency: "USD",
+		InputPrice: original.InputPrice, OutputPrice: original.OutputPrice,
+		CacheWritePrice: original.CacheWritePrice, CacheWrite1hPrice: original.CacheWrite1hPrice,
+		CacheWrite12hPrice: original.CacheWrite12hPrice, CacheReadPrice: original.CacheReadPrice,
+		Intervals: original.Intervals,
+	}
 }
