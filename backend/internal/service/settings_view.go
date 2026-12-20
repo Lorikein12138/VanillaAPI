@@ -335,6 +335,8 @@ type DefaultSubscriptionSetting struct {
 }
 
 type PublicSettings struct {
+	SEO                                 SEOSettings
+	ModelPlazaDescription               string
 	RegistrationEnabled                 bool
 	EmailVerifyEnabled                  bool
 	ForceEmailOnThirdPartySignup        bool

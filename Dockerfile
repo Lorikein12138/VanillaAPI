@@ -95,6 +95,7 @@ RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
 # CI-only target. Reuse the runtime builder's frontend dist and Go caches.
 FROM backend-builder AS embed-tests
 COPY backend/internal/web/embed_test.go ./internal/web/
+COPY frontend/src/router/index.ts /app/frontend/src/router/index.ts
 RUN --mount=type=cache,id=sub2api-gomod,target=/go/pkg/mod \
     --mount=type=cache,id=sub2api-gobuild,target=/root/.cache/go-build \
     test -s internal/web/dist/index.html && \

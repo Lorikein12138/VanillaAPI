@@ -45,7 +45,9 @@
 
         <UpstreamRefusalCooldownCard v-show="activeTab === 'security'" :active="activeTab === 'security'" />
 
-      <form id="system-settings-form" @submit.prevent="saveSettings" class="space-y-6" novalidate>
+        <SEOSettingsView v-if="seoOpened" v-show="activeTab === 'seo'" :active="activeTab === 'seo'" :general-saving="saving" role="tabpanel" aria-labelledby="settings-tab-seo" />
+
+      <form v-show="activeTab !== 'seo'" id="system-settings-form" @submit.prevent="saveSettings" class="space-y-6" novalidate>
         <!-- Tab: Security — Admin API Key -->
         <div v-show="activeTab === 'security'" class="space-y-6">
           <AdminAccessKeysSettings />
@@ -9049,7 +9051,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from "vue";
+import { ref, reactive, computed, onMounted, watch, inject } from "vue";
+import { routerKey } from "vue-router";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { adminAPI } from "@/api";
@@ -9107,6 +9110,7 @@ import { useChannelDetectionStore } from "@/stores/channelDetection";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
+import SEOSettingsView from "@/views/admin/settings/SEOSettingsView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import PaymentQuickAmountsEditor from "@/components/admin/settings/PaymentQuickAmountsEditor.vue";
@@ -9186,10 +9190,23 @@ type SettingsTab =
   | "gateway"
   | "payment"
   | "email"
-  | "backup";
-const activeTab = ref<SettingsTab>("general");
+  | "backup"
+  | "seo";
+const props = defineProps<{ initialTab?: "general" | "seo" }>();
+const activeTab = ref<SettingsTab>(props.initialTab ?? "general");
+const seoOpened = ref(activeTab.value === "seo");
+const router = inject(routerKey, null);
+watch(() => props.initialTab, (tab) => {
+  if (tab === "seo") {
+    activeTab.value = "seo";
+    seoOpened.value = true;
+  } else if (activeTab.value === "seo") {
+    activeTab.value = "general";
+  }
+});
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
+  { key: "seo" as SettingsTab, icon: "search" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
   { key: "security" as SettingsTab, icon: "shield" as const },
@@ -9210,7 +9227,17 @@ const settingsTabKeyboardActions = {
 } as const;
 
 function selectSettingsTab(tab: SettingsTab): void {
+  const wasSEO = activeTab.value === "seo";
   activeTab.value = tab;
+  const isSEO = tab === "seo";
+  if (isSEO) seoOpened.value = true;
+  if (router && (wasSEO !== isSEO)) {
+    const current = router.currentRoute.value;
+    const query = { ...current.query };
+    if (isSEO) query.tab = "seo";
+    else if (query.tab === "seo") delete query.tab;
+    void router.replace({ path: current.path, query, hash: current.hash });
+  }
 }
 
 function focusSettingsTab(tab: SettingsTab): void {
@@ -13486,7 +13513,7 @@ watch(
   }
 
   .settings-tab {
-    @apply min-w-0 flex-1 basis-0 overflow-hidden px-2 text-[13px];
+    @apply min-w-[6.75rem] flex-[1_0_auto] px-2 text-[13px];
   }
 
   .settings-tab-icon {
@@ -13541,7 +13568,7 @@ watch(
 }
 
 .settings-tab-label {
-  @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap leading-none;
+  @apply shrink-0 whitespace-nowrap leading-none;
 }
 
 /* ============ 系统设置 保存浮标 ============ */

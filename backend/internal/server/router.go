@@ -60,6 +60,7 @@ func SetupRouter(
 	refreshFrameOrigins() // 启动时初始化
 
 	// 应用中间件
+	r.Use(web.DefaultNoIndex())
 	r.Use(middleware2.RequestLogger())
 	if refusal != nil {
 		r.Use(func(c *gin.Context) {

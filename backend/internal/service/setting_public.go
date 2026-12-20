@@ -181,6 +181,9 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyAliyunCaptchaRegion,
 		SettingKeyAPIKeyACLTrustForwardedIP,
 		SettingKeySiteName,
+		SettingKeySEO,
+		SettingKeyFrontendURL,
+		SettingKeyModelPlazaDescription,
 		SettingKeySiteLogo,
 		SettingKeySiteSubtitle,
 		SettingKeyAPIBaseURL,
@@ -304,7 +307,13 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 	}
 
 	customHomeEnabled, customHomeTemplate := parseCustomHome(settings)
+	modelPlazaDescription := ""
+	if settings[SettingKeyModelPlazaEnabled] == "true" && settings[SettingKeyModelPlazaRequireAuth] != "true" && settings[SettingKeyBackendModeEnabled] != "true" {
+		modelPlazaDescription = settings[SettingKeyModelPlazaDescription]
+	}
 	return &PublicSettings{
+		SEO:                                 s.publicSEOSettings(settings),
+		ModelPlazaDescription:               modelPlazaDescription,
 		RegistrationEnabled:                 settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                  emailVerifyEnabled,
 		ForceEmailOnThirdPartySignup:        settings[SettingKeyForceEmailOnThirdPartySignup] == "true",
@@ -573,6 +582,8 @@ func (s *SettingService) IsUserErrorViewAllowed(ctx context.Context) bool {
 // A unit test diffs this struct's JSON keys against dto.PublicSettings to catch
 // drift automatically (see setting_service_injection_test.go).
 type PublicSettingsInjectionPayload struct {
+	SEO                                 SEOSettings              `json:"seo"`
+	ModelPlazaDescription               string                   `json:"model_plaza_description"`
 	RegistrationEnabled                 bool                     `json:"registration_enabled"`
 	EmailVerifyEnabled                  bool                     `json:"email_verify_enabled"`
 	RegistrationEmailSuffixWhitelist    []string                 `json:"registration_email_suffix_whitelist"`
@@ -672,6 +683,8 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 	}
 
 	return &PublicSettingsInjectionPayload{
+		SEO:                                 settings.SEO,
+		ModelPlazaDescription:               settings.ModelPlazaDescription,
 		RegistrationEnabled:                 settings.RegistrationEnabled,
 		EmailVerifyEnabled:                  settings.EmailVerifyEnabled,
 		RegistrationEmailSuffixWhitelist:    settings.RegistrationEmailSuffixWhitelist,

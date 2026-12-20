@@ -733,8 +733,8 @@ func TestFrontendServer_Middleware(t *testing.T) {
 		spaPaths := []string{
 			"/",
 			"/dashboard",
-			"/users/123",
-			"/settings/profile",
+			"/custom/123",
+			"/profile",
 		}
 
 		for _, path := range spaPaths {
@@ -832,7 +832,6 @@ func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 		"/custom/page-1",
 		"/monitor",
 		"/setup",
-		"/v3/other",
 	} {
 		require.False(t, shouldBypassEmbeddedFrontend(path), "path=%s", path)
 	}
@@ -912,7 +911,7 @@ func TestServeEmbeddedFrontend(t *testing.T) {
 		router := gin.New()
 		router.Use(middleware)
 
-		spaPaths := []string{"/dashboard", "/users/123", "/settings"}
+		spaPaths := []string{"/dashboard", "/custom/123", "/profile"}
 
 		for _, path := range spaPaths {
 			t.Run(path, func(t *testing.T) {
@@ -971,69 +970,21 @@ func TestServeEmbeddedFrontend(t *testing.T) {
 
 // Tests for HTMLCache
 func TestHTMLCache(t *testing.T) {
-	t.Run("new_cache_returns_nil", func(t *testing.T) {
-		cache := NewHTMLCache()
-		assert.Nil(t, cache.Get())
-	})
-
-	t.Run("set_and_get", func(t *testing.T) {
-		cache := NewHTMLCache()
-		cache.SetBaseHTML([]byte("<html></html>"))
-
-		html := []byte("<html><body>test</body></html>")
-		settings := []byte(`{"key":"value"}`)
-		cache.Set(html, settings)
-
-		result := cache.Get()
-		require.NotNil(t, result)
-		assert.Equal(t, html, result.Content)
-		assert.NotEmpty(t, result.ETag)
-	})
-
-	t.Run("invalidate_clears_cache", func(t *testing.T) {
-		cache := NewHTMLCache()
-		cache.SetBaseHTML([]byte("<html></html>"))
-
-		html := []byte("<html><body>test</body></html>")
-		settings := []byte(`{"key":"value"}`)
-		cache.Set(html, settings)
-
-		require.NotNil(t, cache.Get())
-
-		cache.Invalidate()
-
-		assert.Nil(t, cache.Get())
-	})
-
-	t.Run("etag_changes_with_settings", func(t *testing.T) {
-		cache := NewHTMLCache()
-		cache.SetBaseHTML([]byte("<html></html>"))
-
-		html := []byte("<html><body>test</body></html>")
-
-		cache.Set(html, []byte(`{"v":1}`))
-		etag1 := cache.Get().ETag
-
-		cache.Invalidate()
-		cache.Set(html, []byte(`{"v":2}`))
-		etag2 := cache.Get().ETag
-
-		assert.NotEqual(t, etag1, etag2)
-	})
-
-	t.Run("etag_format", func(t *testing.T) {
-		cache := NewHTMLCache()
-		cache.SetBaseHTML([]byte("<html></html>"))
-
-		cache.Set([]byte("<html></html>"), []byte(`{}`))
-		result := cache.Get()
-
-		// ETag should be quoted
-		assert.True(t, strings.HasPrefix(result.ETag, `"`))
-		assert.True(t, strings.HasSuffix(result.ETag, `"`))
-		// Should contain dash separator
-		assert.Contains(t, result.ETag[1:len(result.ETag)-1], "-")
-	})
+	cache := NewHTMLCache()
+	entry, version := cache.Get()
+	assert.Nil(t, entry)
+	first := &CachedHTML{Content: []byte("first")}
+	require.True(t, cache.Set(first, version))
+	entry, _ = cache.Get()
+	assert.Equal(t, first, entry)
+	cache.Invalidate()
+	entry, newVersion := cache.Get()
+	assert.Nil(t, entry)
+	assert.False(t, cache.Set(first, version))
+	second := &CachedHTML{Content: []byte("second")}
+	require.True(t, cache.Set(second, newVersion))
+	entry, _ = cache.Get()
+	assert.Equal(t, second, entry)
 }
 
 // Benchmark tests

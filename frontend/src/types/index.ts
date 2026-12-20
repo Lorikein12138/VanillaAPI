@@ -210,7 +210,17 @@ export interface LoginAgreementDocument {
 
 export type SiteDisplayCurrency = 'USD' | 'CNY'
 
+export interface SEOSettings {
+  index_enabled: boolean
+  home_title: string
+  home_description: string
+  canonical_origin: string
+  social_image_url: string
+}
+
 export interface PublicSettings {
+  seo?: SEOSettings
+  model_plaza_description?: string
   registration_enabled: boolean
   email_verify_enabled: boolean
   force_email_on_third_party_signup: boolean

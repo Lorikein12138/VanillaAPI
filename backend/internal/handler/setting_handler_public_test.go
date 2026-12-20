@@ -203,3 +203,30 @@ func TestDisplaySettingsPublicAPIAndInjectionAgree(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingHandler_GetPublicSettings_ExposesSEO(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &settingHandlerPublicRepoStub{values: map[string]string{
+		service.SettingKeySEO:                   `{"index_enabled":false,"home_title":"SEO title","canonical_origin":"https://example.com","social_image_url":"/logo.png"}`,
+		service.SettingKeySiteSubtitle:          "Brand description",
+		service.SettingKeyModelPlazaEnabled:     "true",
+		service.SettingKeyModelPlazaRequireAuth: "true",
+		service.SettingKeyModelPlazaDescription: "Private description",
+	}}
+	h := NewSettingHandler(service.NewSettingService(repo, &config.Config{}), "test-version")
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/settings/public", nil)
+	h.GetPublicSettings(c)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var result struct {
+		Data struct {
+			SEO                   service.SEOSettings `json:"seo"`
+			ModelPlazaDescription string              `json:"model_plaza_description"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &result))
+	require.Equal(t, service.SEOSettings{HomeTitle: "SEO title", HomeDescription: "Brand description", CanonicalOrigin: "https://example.com", SocialImageURL: "https://example.com/logo.png"}, result.Data.SEO)
+	require.Empty(t, result.Data.ModelPlazaDescription)
+	require.NotContains(t, recorder.Body.String(), "Private description")
+}

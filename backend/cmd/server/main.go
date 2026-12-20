@@ -96,6 +96,7 @@ func main() {
 
 func runSetupServer() {
 	r := gin.New()
+	r.Use(web.DefaultNoIndex())
 	r.Use(middleware.Recovery())
 	r.Use(middleware.CORS(config.CORSConfig{}))
 	r.Use(middleware.SecurityHeaders(config.CSPConfig{Enabled: true, Policy: config.DefaultCSPPolicy}, nil))

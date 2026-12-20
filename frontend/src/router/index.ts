@@ -12,7 +12,7 @@ import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
-import { resolveRouteDocumentTitle } from './title'
+import { syncRouteSEO } from './seo'
 
 /**
  * Route definitions with lazy loading
@@ -653,12 +653,25 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/settings',
     name: 'AdminSettings',
     component: () => import('@/views/admin/SettingsView.vue'),
+    props: route => ({ initialTab: route.query.tab === 'seo' ? 'seo' : 'general' }),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
       title: 'System Settings',
       titleKey: 'admin.settings.title',
       descriptionKey: 'admin.settings.description'
+    }
+  },
+  {
+    path: '/admin/settings/seo',
+    name: 'AdminSEOSettings',
+    redirect: to => ({ name: 'AdminSettings', query: { ...to.query, tab: 'seo' }, hash: to.hash }),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'SEO Settings',
+      titleKey: 'admin.seo.title',
+      descriptionKey: 'admin.seo.description'
     }
   },
   {
@@ -785,6 +798,7 @@ const routes: RouteRecordRaw[] = [
     name: 'NotFound',
     component: () => import('@/views/NotFoundView.vue'),
     meta: {
+      requiresAuth: false,
       title: '404 Not Found'
     }
   }
@@ -856,14 +870,19 @@ router.beforeEach(async (to, _from, next) => {
     authInitialized = true
   }
 
-  // Set page title
   const appStore = useAppStore()
-  const adminSettingsStore = useAdminSettingsStore()
-  const customMenuItems = [
-    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
-    ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
-  ]
-  document.title = resolveRouteDocumentTitle(to, appStore.siteName, customMenuItems)
+  // Match the server redirects before checking public plaza access, so case
+  // and trailing-slash aliases cannot bypass the exact-path guards below.
+  const normalizedPath = to.path.toLowerCase().replace(/\/$/, '')
+  const canonicalPath = normalizedPath === '/index.html' ? '/home' : normalizedPath
+  if ((canonicalPath === '/home' || canonicalPath === '/model-plaza') && to.path !== canonicalPath) {
+    next({ path: canonicalPath, query: to.query, hash: to.hash, replace: true })
+    return
+  }
+  if (to.name === 'NotFound') {
+    next()
+    return
+  }
 
   // Check if route requires authentication
   const requiresAuth = to.meta.requiresAuth !== false // Default to true
@@ -1047,7 +1066,16 @@ router.beforeEach(async (to, _from, next) => {
 /**
  * Navigation guard: End loading and trigger prefetch
  */
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
+  if (!failure) {
+    const appStore = useAppStore()
+    const authStore = useAuthStore()
+    const adminSettingsStore = useAdminSettingsStore()
+    syncRouteSEO(to, appStore.cachedPublicSettings, appStore.siteName, [
+      ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
+      ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
+    ])
+  }
   // 结束导航加载状态
   navigationLoading.endNavigation()
 
