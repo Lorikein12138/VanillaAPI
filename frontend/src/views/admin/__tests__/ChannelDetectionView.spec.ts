@@ -43,6 +43,7 @@ const config = {
   suspension_enabled: false,
   suspend_minutes: 45,
   auto_confirm_missing_svg: false,
+  protect_last_account: false,
   daily_anchor_time: '',
   groups: [{ group_id: 7, model: 'detector' }],
 }
@@ -95,6 +96,16 @@ it('keeps the saved suspension rules while disabling the master switch', async (
   expect(mocks.save.mock.lastCall?.[0]).toMatchObject({
     enabled: true, suspension_enabled: false, suspend_minutes: 45, auto_confirm_missing_svg: true,
   })
+})
+
+it('saves last-account protection', async () => {
+  mocks.config.mockResolvedValueOnce({ ...config, suspension_enabled: true, protect_last_account: undefined })
+  const wrapper = await openView()
+  const toggle = wrapper.get('#detection-protect-last-account')
+  expect(toggle.attributes('aria-checked')).toBe('false')
+  await toggle.trigger('click')
+  await wrapper.get('form').trigger('submit')
+  expect(mocks.save.mock.lastCall?.[0]).toMatchObject({ protect_last_account: true })
 })
 
 it('defaults legacy concurrency to one and saves an integer from one through four with the form', async () => {

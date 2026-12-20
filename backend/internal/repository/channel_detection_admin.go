@@ -281,6 +281,56 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 	if !slices.Contains(service.ResolveEffectiveGroupModelAllowlist(group.ModelAllowlist, members).Models, input.Selection.Model) {
 		return receipt, service.ErrDetectionChanged
 	}
+	// Confirmation and automatic publication share the settings lease lock.
+	// Read eligibility from the transaction so a previously committed detection
+	// suspension cannot still count as an available alternative.
+	if plan.ProtectLastAccount != nil && *plan.ProtectLastAccount {
+		var thresholds string
+		err := scanDetectionRow(ctx, client, `SELECT value FROM settings WHERE key = $1 FOR SHARE`, []any{&thresholds}, service.SettingKeyAccountSchedulingThresholds)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return receipt, err
+		}
+		for _, id := range lockedGroups {
+			affected, err := groups.GetByIDLite(ctx, id)
+			if err != nil {
+				return receipt, err
+			}
+			if !affected.IsActive() {
+				continue
+			}
+			lockedCandidates, err := lockDetectionAlternativeAccounts(ctx, client, id, proof.AccountID)
+			if err != nil {
+				return receipt, err
+			}
+			candidates, err := accounts.ListSchedulableByGroupID(ctx, id)
+			if err != nil {
+				return receipt, err
+			}
+			model := ""
+			for _, selection := range plan.Groups {
+				if selection.GroupID == id {
+					model = selection.Model
+					break
+				}
+			}
+			if id == groupID {
+				model = input.Selection.Model
+			}
+			models := []string{model}
+			if model == "" {
+				if allowed := service.ResolveEffectiveGroupModelAllowlist(affected.ModelAllowlist, candidates).Models; len(allowed) > 0 {
+					models = allowed
+				}
+			}
+			if !slices.ContainsFunc(candidates, func(candidate service.Account) bool {
+				return slices.Contains(lockedCandidates, candidate.ID) && slices.ContainsFunc(models, func(requestedModel string) bool {
+					return service.DetectionAlternativeAccountAvailable(ctx, &candidate, requestedModel, affected, account.Platform, account.RateMultiplier, thresholds)
+				})
+			}) {
+				return receipt, service.ErrDetectionLastAccount
+			}
+		}
+	}
 	if err := scanDetectionRow(ctx, client, `SELECT clock_timestamp()`, []any{&now}); err != nil {
 		return receipt, err
 	}
@@ -380,6 +430,26 @@ func lockDetectionMemberships(ctx context.Context, client *dbent.Client, account
 		// Drain the result so the database has acquired all row locks.
 	}
 	return rows.Err()
+}
+
+func lockDetectionAlternativeAccounts(ctx context.Context, client *dbent.Client, groupID, targetID int64) ([]int64, error) {
+	rows, err := client.QueryContext(ctx, `
+		SELECT a.id FROM accounts AS a JOIN account_groups AS ag ON ag.account_id = a.id
+		WHERE ag.group_id = $1 AND a.id <> $2 AND a.deleted_at IS NULL
+		ORDER BY a.id FOR SHARE OF a, ag`, groupID, targetID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func detectionAccountScopeForConfirmation(ctx context.Context, accounts *accountRepository, selection service.ChannelDetectionSelection, proof service.ChannelDetectionProof) (*service.ChannelDetectionScope, error) {

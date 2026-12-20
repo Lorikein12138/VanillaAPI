@@ -3,17 +3,60 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
+// DetectionAlternativeAccountAvailable checks the durable scheduling conditions
+// needed before treating another account as a safe alternative to suspension.
+func DetectionAlternativeAccountAvailable(ctx context.Context, candidate *Account, model string, group *Group, targetPlatform string, targetRate float64, rawThresholds string) bool {
+	if candidate.IsShadow() || !candidate.IsSchedulableForModelWithContext(ctx, model) {
+		return false
+	}
+	platform := group.Platform
+	if platform == PlatformComposite {
+		// Composite routing is model-dependent. Only use alternatives in the
+		// same concrete platform as the proven upstream.
+		platform = targetPlatform
+	}
+	allowMixed := group.Platform != PlatformComposite && (platform == PlatformAnthropic || platform == PlatformGemini)
+	if isPlatformFilteredForSelection(candidate, platform, allowMixed) || (model != "" && !gatewayAccountSupportsModel(candidate, model)) {
+		return false
+	}
+	thresholds, err := parseAccountSchedulingThresholdsSetting(rawThresholds)
+	if err != nil {
+		return false
+	}
+	now := time.Now()
+	if EvaluateAccountSchedulingThreshold(candidate, thresholds, now).ShouldPause ||
+		(isAnthropicFableModel(candidate.GetMappedModel(model)) && evaluateAnthropicFableSchedulingThreshold(candidate, thresholds, now).ShouldPause) {
+		return false
+	}
+	if candidate.IsAnthropicOAuthOrSetupToken() && (candidate.GetBaseRPM() > 0 || candidate.GetWindowCostLimit() > 0) {
+		// The detection transaction does not own live RPM/window counters.
+		return false
+	}
+	if group.ProfitControlEnabled {
+		// A user-specific price can vary. An alternative at most as expensive
+		// as the detected account cannot reduce the profitability eligibility.
+		rate := candidate.RateMultiplier
+		if rate == nil || math.IsNaN(*rate) || math.IsInf(*rate, 0) || *rate < 0 ||
+			math.IsNaN(targetRate) || math.IsInf(targetRate, 0) || *rate > targetRate {
+			return false
+		}
+	}
+	return true
+}
+
 var (
 	ErrDetectionBusy         = infraerrors.Conflict("CHANNEL_DETECTION_BUSY", "A detection is running. Refresh and try again.")
 	ErrDetectionChanged      = infraerrors.Conflict("CHANNEL_DETECTION_CHANGED", "The group, sample, or account has changed. Refresh and try again.")
 	ErrDetectionScopeChanged = infraerrors.Conflict("CHANNEL_DETECTION_SCOPE_CHANGED", "Account group membership has changed. Refresh and review the scope.")
 	ErrDetectionProtected    = infraerrors.Conflict("CHANNEL_DETECTION_ALREADY_PROTECTED", "This account already has an active detection suspension.")
+	ErrDetectionLastAccount  = infraerrors.Conflict("CHANNEL_DETECTION_LAST_ACCOUNT", "Suspension would leave a group without an available account.")
 )
 
 type channelDetectionRun struct {

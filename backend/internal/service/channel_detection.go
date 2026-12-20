@@ -56,6 +56,7 @@ type ChannelDetectionConfig struct {
 	SuspendMinutes        *int                          `json:"suspend_minutes"`
 	SuspensionEnabled     *bool                         `json:"suspension_enabled"`
 	AutoConfirmMissingSVG *bool                         `json:"auto_confirm_missing_svg"`
+	ProtectLastAccount    *bool                         `json:"protect_last_account"`
 	DailyAnchorTime       *string                       `json:"daily_anchor_time"`
 	Groups                []ChannelDetectionSelection   `json:"groups"`
 	VisionReviewer        *ChannelDetectionVisionConfig `json:"vision_reviewer"`
@@ -224,6 +225,7 @@ func decodeChannelDetectionConfig(raw string) (channelDetectionConfigRecord, err
 		SuspendMinutes:              new(ChannelDetectionDefaultSuspendMinutes),
 		SuspensionEnabled:           new(false),
 		AutoConfirmMissingSVG:       new(false),
+		ProtectLastAccount:          new(false),
 		DailyAnchorTime:             new(""),
 		VisionReviewer:              new(ChannelDetectionVisionConfig),
 		VisionConcurrency:           new(1),
@@ -258,6 +260,9 @@ func (c *ChannelDetectionConfig) applyDefaults(previous ChannelDetectionConfig) 
 	}
 	if c.AutoConfirmMissingSVG == nil {
 		c.AutoConfirmMissingSVG = previous.AutoConfirmMissingSVG
+	}
+	if c.ProtectLastAccount == nil {
+		c.ProtectLastAccount = previous.ProtectLastAccount
 	}
 	if c.DailyAnchorTime == nil {
 		c.DailyAnchorTime = previous.DailyAnchorTime
@@ -421,7 +426,8 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 		*current.PublicManualCooldownEnabled != *input.PublicManualCooldownEnabled ||
 		*current.PublicManualCooldownMinutes != *input.PublicManualCooldownMinutes
 	policyChanged := current.AllowsAccountSuspension() != input.AllowsAccountSuspension() ||
-		*current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG
+		*current.SuspendMinutes != *input.SuspendMinutes || *current.AutoConfirmMissingSVG != *input.AutoConfirmMissingSVG ||
+		*current.ProtectLastAccount != *input.ProtectLastAccount
 	groupsChanged := !slices.Equal(current.Groups, input.Groups)
 	viewer, keyCiphertext, err := s.vision.prepareConfig(ctx, *input.VisionReviewer, input.VisionAPIKey, current, input.Groups, input.active() || groupsChanged)
 	if err != nil {

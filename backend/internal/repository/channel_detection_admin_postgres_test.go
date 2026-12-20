@@ -356,6 +356,75 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 				require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
 			})
 		}
+		t.Run("last account protection", func(t *testing.T) {
+			setPolicy(true, true, 35, "policy")
+			guard.Config = guard.Config[:len(guard.Config)-1] + `,"protect_last_account":true}`
+			_, err := firstDB.ExecContext(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, service.SettingKeyChannelDetectionConfig, guard.Config)
+			require.NoError(t, err)
+			id, next := stage("policy", "policy", true)
+			publish(next)
+			require.Contains(t, readLatest(), id)
+			require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+			guard.Snapshot = readLatest()
+			require.NoError(t, json.Unmarshal([]byte(guard.Snapshot), &snapshot))
+			request := input
+			request.Guard, request.Proof = guard, snapshot.Proofs[groupID]
+			scope, err := first.ConfirmationScope(ctx, selection, request.Proof, guard.Config)
+			require.NoError(t, err)
+			request.ScopeVersion = scope.Version
+			_, err = first.Confirm(ctx, request)
+			require.ErrorIs(t, err, service.ErrDetectionLastAccount)
+			backup := firstClient.Account.Create().SetName("Backup").SetPlatform(service.PlatformOpenAI).
+				SetType(service.AccountTypeAPIKey).SetCredentials(map[string]any{"api_key": "fixture"}).SaveX(ctx).ID
+			firstClient.AccountGroup.Create().SetAccountID(backup).SetGroupID(groupID).SaveX(ctx)
+			_, err = first.Confirm(ctx, request)
+			require.ErrorIs(t, err, service.ErrDetectionLastAccount, "the other bound group must retain availability too")
+			firstClient.AccountGroup.Create().SetAccountID(backup).SetGroupID(otherGroupID).SaveX(ctx)
+			require.NoError(t, first.accounts.SetSchedulable(ctx, backup, false))
+			_, err = first.Confirm(ctx, request)
+			require.ErrorIs(t, err, service.ErrDetectionLastAccount)
+			require.NoError(t, first.accounts.SetSchedulable(ctx, backup, true))
+			require.NoError(t, first.accounts.SetModelRateLimit(ctx, backup, "fixture-model", time.Now().Add(time.Hour)))
+			_, err = first.Confirm(ctx, request)
+			require.ErrorIs(t, err, service.ErrDetectionLastAccount)
+			require.NoError(t, first.accounts.ClearModelRateLimit(ctx, backup, "fixture-model"))
+
+			// Distinct samples identifying each of the two remaining accounts
+			// compete across coordinators. Only one may suspend its account.
+			backupProof := request.Proof
+			backupProof.AccountID, backupProof.SampleID = backup, uuid.NewString()
+			encoded, err := json.Marshal(map[string]any{
+				"proofs":  map[int64]service.ChannelDetectionProof{groupID: request.Proof, otherGroupID: backupProof},
+				"samples": map[int64]service.ChannelDetectionSample{groupID: {Pelican: "error"}, otherGroupID: {Pelican: "error"}},
+			})
+			require.NoError(t, err)
+			_, err = firstDB.ExecContext(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, service.SettingKeyChannelDetectionLatest, string(encoded))
+			require.NoError(t, err)
+			request.Guard.Snapshot = string(encoded)
+			other := request
+			other.Selection.GroupID, other.Proof = otherGroupID, backupProof
+			otherScope, err := second.ConfirmationScope(ctx, other.Selection, other.Proof, guard.Config)
+			require.NoError(t, err)
+			require.NotNil(t, otherScope)
+			other.ScopeVersion = otherScope.Version
+			results := make(chan error, 2)
+			go func() { _, err := first.Confirm(ctx, request); results <- err }()
+			go func() { _, err := second.Confirm(ctx, other); results <- err }()
+			one, two := <-results, <-results
+			if one != nil {
+				one, two = two, one
+			}
+			require.NoError(t, one)
+			require.ErrorIs(t, two, service.ErrDetectionLastAccount)
+			for _, id := range []int64{groupID, otherGroupID} {
+				candidates, err := first.accounts.ListSchedulableByGroupID(ctx, id)
+				require.NoError(t, err)
+				require.Len(t, candidates, 1)
+			}
+			require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
+			require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, backup))
+			require.NoError(t, firstClient.Account.DeleteOneID(backup).Exec(ctx))
+		})
 		setPolicy(true, true, 35, "policy")
 		longer := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
 		require.NoError(t, first.accounts.SetTempUnschedulable(ctx, accountID, longer, "existing"))

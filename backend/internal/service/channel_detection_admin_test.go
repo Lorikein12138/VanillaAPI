@@ -15,6 +15,38 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestChannelDetectionAlternativeAccountEligibility(t *testing.T) {
+	ctx := context.Background()
+	group := &Group{Platform: PlatformOpenAI}
+	candidate := &Account{Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeAPIKey, RateMultiplier: new(0.5)}
+	available := func(model, thresholds string) bool {
+		return DetectionAlternativeAccountAvailable(ctx, candidate, model, group, PlatformOpenAI, 1, thresholds)
+	}
+	require.True(t, available("fixture-model", ""))
+	reset := time.Now().Add(time.Hour).Format(time.RFC3339)
+	candidate.Extra = map[string]any{"model_rate_limits": map[string]any{"fixture-model": map[string]any{"rate_limit_reset_at": reset}}}
+	require.False(t, available("fixture-model", ""))
+	require.True(t, available("another-model", ""))
+	candidate.Extra = map[string]any{"codex_7d_used_percent": 90.0, "codex_7d_reset_at": reset}
+	require.False(t, available("fixture-model", `{"openai":80}`))
+	require.True(t, available("fixture-model", `{"openai":95}`))
+	group.ProfitControlEnabled = true
+	require.True(t, available("fixture-model", ""))
+	candidate.RateMultiplier = new(2.0)
+	require.False(t, available("fixture-model", ""))
+	group.ProfitControlEnabled = false
+	group.Platform = PlatformComposite
+	candidate.Platform = PlatformGrok
+	require.False(t, available("fixture-model", ""), "a different composite platform cannot guarantee route availability")
+	group.Platform = PlatformAnthropic
+	candidate = &Account{Platform: PlatformAntigravity, Type: AccountTypeOAuth, Status: StatusActive, Schedulable: true, Extra: map[string]any{"mixed_scheduling": true}}
+	require.False(t, available("claude-unknown-model", ""))
+	require.True(t, available("claude-sonnet-4-5", ""))
+	candidate = &Account{Platform: PlatformAnthropic, Type: AccountTypeBedrock, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"aws_region": "us-east-1"}}
+	require.False(t, available("claude-3-5-sonnet-20241022", ""))
+	require.True(t, available("claude-sonnet-4-5", ""))
+}
+
 func TestChannelDetectionManualRoundUsesLeaseAndWorkerContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newDetectionFixture(t)
