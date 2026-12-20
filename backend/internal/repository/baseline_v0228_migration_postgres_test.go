@@ -31,7 +31,8 @@ const (
 	audioDurationPricingMigration            = "261_audio_duration_pricing.sql"
 	audioGenerationTasksMigration            = "262_audio_generation_tasks.sql"
 	channelOriginalCurrencyMigration         = "263_channel_pricing_original_currency.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 8
+	modelPlazaOriginalPriceSourceMigration   = "264_group_model_plaza_original_price_source.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 9
 )
 
 type baselineV0228MigrationRecord struct {
@@ -111,7 +112,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				prior := make(fstest.MapFS)
 				for _, name := range names {
 					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
-						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration {
+						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -163,6 +164,11 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			require.Contains(t, after, audioDurationPricingMigration)
 			require.Contains(t, after, audioGenerationTasksMigration)
 			require.Contains(t, after, channelOriginalCurrencyMigration)
+			priceSourceMigration, err := dbmigrations.FS.ReadFile(modelPlazaOriginalPriceSourceMigration)
+			require.NoError(t, err)
+			priceSourceSum := sha256.Sum256([]byte(strings.TrimSpace(string(priceSourceMigration))))
+			require.Equal(t, hex.EncodeToString(priceSourceSum[:]), after[modelPlazaOriginalPriceSourceMigration].Checksum)
+			require.False(t, after[modelPlazaOriginalPriceSourceMigration].AppliedAt.IsZero())
 			var referenceColumns int
 			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
                 WHERE table_schema = 'public' AND (
@@ -173,10 +179,11 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			require.Equal(t, 4, referenceColumns)
 
 			if upgrade {
-				var modelType, displayCategory string
-				require.NoError(t, db.QueryRowContext(ctx, `SELECT model_type, display_category FROM groups WHERE name = 'legacy model type'`).Scan(&modelType, &displayCategory))
+				var modelType, displayCategory, priceSource string
+				require.NoError(t, db.QueryRowContext(ctx, `SELECT model_type, display_category, model_plaza_original_price_source FROM groups WHERE name = 'legacy model type'`).Scan(&modelType, &displayCategory, &priceSource))
 				require.Equal(t, "text", modelType)
 				require.Equal(t, "domestic", displayCategory)
+				require.Equal(t, "channel", priceSource)
 			}
 			var displayCategorySize int
 			require.NoError(t, db.QueryRowContext(ctx, `
@@ -185,12 +192,13 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			`).Scan(&displayCategorySize))
 			require.Equal(t, 64, displayCategorySize)
 			custom := "custom:" + strings.Repeat("界", 48)
-			var stored string
+			var stored, priceSource string
 			require.NoError(t, db.QueryRowContext(ctx, `
 				INSERT INTO groups (name, platform, display_category)
-				VALUES ('custom display platform', 'openai', $1) RETURNING display_category
-			`, custom).Scan(&stored))
+				VALUES ('custom display platform', 'openai', $1) RETURNING display_category, model_plaza_original_price_source
+			`, custom).Scan(&stored, &priceSource))
 			require.Equal(t, custom, stored)
+			require.Equal(t, "channel", priceSource)
 
 			for _, modelType := range []string{"text", "image", "audio", "video"} {
 				_, err := db.ExecContext(ctx, `INSERT INTO groups (name, platform, model_type) VALUES ($1, 'openai', $1)`, modelType)
