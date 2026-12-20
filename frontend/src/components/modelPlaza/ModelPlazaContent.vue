@@ -1,26 +1,28 @@
 <template>
   <div class="space-y-5">
-    <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <div v-if="!embedded">
-      <h1 class="text-2xl font-serif font-normal tracking-tight text-gray-950 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
-      <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
-    </div>
-
-    <!-- 全局价格说明(管理员配置,Markdown) -->
-    <div
-      v-if="descriptionHtml"
-      class="plaza-description rounded-2xl border border-gray-100 bg-white px-5 py-4 text-sm shadow-card dark:border-dark-700/50 dark:bg-dark-800/50"
-      v-html="descriptionHtml"
-    ></div>
-
-    <!-- 未登录提示 -->
-    <p
-      v-if="!isAuthenticated"
-      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+    <header
+      v-if="!embedded || descriptionHtml || !isAuthenticated"
+      class="grid min-w-0 items-start gap-5"
+      :class="!embedded && descriptionHtml ? 'lg:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]' : ''"
     >
-      <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
-      {{ t('modelPlaza.anonymousHint') }}
-    </p>
+      <div v-if="!embedded || !isAuthenticated" class="min-w-0 space-y-3">
+        <!-- 后台内嵌形态 AppHeader 已有页面标题 -->
+        <div v-if="!embedded">
+          <h1 class="text-2xl font-serif font-normal tracking-tight text-gray-950 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
+          <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
+        </div>
+        <p v-if="!isAuthenticated" class="flex items-start gap-1.5 text-xs text-gray-400 dark:text-dark-500">
+          <Icon name="infoCircle" size="xs" class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          {{ t('modelPlaza.anonymousHint') }}
+        </p>
+      </div>
+      <!-- 管理员配置的 Markdown 公告 -->
+      <div
+        v-if="descriptionHtml"
+        class="plaza-description min-w-0 rounded-xl border border-gray-200 bg-white px-5 py-4 text-sm dark:border-dark-700 dark:bg-dark-800/60"
+        v-html="descriptionHtml"
+      ></div>
+    </header>
 
     <!-- 加载/错误/空 -->
     <div v-if="loading" class="flex min-h-[240px] items-center justify-center">
@@ -33,20 +35,6 @@
       {{ t('modelPlaza.loadFailed') }}
     </div>
     <template v-else>
-      <div role="group" :aria-label="t('modelPlaza.filters.modelType')" class="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1.5 dark:border-dark-700 dark:bg-dark-800/60">
-        <button
-          v-for="type in GROUP_MODEL_TYPES"
-          :key="type"
-          type="button"
-          :data-model-type="type"
-          :aria-pressed="selectedType === type"
-          class="rounded-lg px-3 py-2 text-sm font-semibold transition focus-visible:outline-primary-500 sm:px-5"
-          :class="selectedType === type ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-dark-200 dark:hover:bg-dark-700'"
-          @click="selectType(type)"
-        >
-          {{ t(`modelPlaza.types.${type}`) }}
-        </button>
-      </div>
       <PlazaFilterBar
         :groups="groupOptions"
         :icons="response?.display_platform_icons"
@@ -60,6 +48,22 @@
         @update:rate="selectedRate = $event"
         @update:search="updateSearch"
       >
+      <template #model-types>
+      <div role="group" :aria-label="t('modelPlaza.filters.modelType')" class="grid shrink-0 grid-cols-4 gap-1 rounded-xl border border-gray-200 bg-white p-1.5 dark:border-dark-700 dark:bg-dark-800 lg:grid-cols-2">
+        <button
+          v-for="type in GROUP_MODEL_TYPES"
+          :key="type"
+          type="button"
+          :data-model-type="type"
+          :aria-pressed="selectedType === type"
+          class="min-w-0 rounded-lg px-1.5 py-2 text-sm font-semibold transition focus-visible:outline-primary-500"
+          :class="selectedType === type ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-dark-200 dark:hover:bg-dark-700'"
+          @click="selectType(type)"
+        >
+          {{ t(`modelPlaza.types.${type}`) }}
+        </button>
+      </div>
+      </template>
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
       <div v-if="filteredGroups.length > 0" class="space-y-5">

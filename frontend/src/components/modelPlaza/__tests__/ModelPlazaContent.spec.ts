@@ -118,6 +118,24 @@ afterEach(() => {
 })
 
 describe('ModelPlazaContent filter integration', () => {
+  it('places the configured announcement beside the standalone heading and omits an empty announcement', async () => {
+    const { wrapper } = mountContent({ ...response([]), description: '**Announcement**' })
+    const announcement = wrapper.get('.plaza-description')
+    const header = wrapper.get('h1').element.closest('header')
+    expect(header?.contains(announcement.element)).toBe(true)
+    expect(announcement.get('strong').text()).toBe('Announcement')
+    await wrapper.setProps({ response: response([]) })
+    expect(wrapper.find('.plaza-description').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps all model types inside the sticky filter sidebar', () => {
+    const { wrapper } = mountContent(response([]))
+    const sidebar = wrapper.get('aside')
+    expect(sidebar.classes()).toContain('sticky')
+    expect(sidebar.findAll('[data-model-type]').map(button => button.attributes('data-model-type'))).toEqual(['text', 'image', 'audio', 'video'])
+    wrapper.unmount()
+  })
   it('uses one preset-sized custom icon across model types and falls back to the initial', async () => {
     const data = response([
       { ...plazaGroup(1, 'Chat', 'openai', 1, ['chat']), display_category: 'custom:Qwen' },

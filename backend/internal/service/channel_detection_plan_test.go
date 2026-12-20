@@ -248,6 +248,7 @@ func TestChannelDetectionFixedSchedulePlanKeepsSlots(t *testing.T) {
 
 	input.SuspendMinutes = new(15)
 	input.AutoConfirmMissingSVG = new(true)
+	input.ProtectLastAccount = new(true)
 	input.SuspensionEnabled = new(true)
 	require.NoError(t, s.Save(ctx, input))
 	_, policy, kept, err := s.state(ctx, true)
@@ -259,10 +260,12 @@ func TestChannelDetectionFixedSchedulePlanKeepsSlots(t *testing.T) {
 	require.Equal(t, start, kept.Images[1].CheckedAt)
 
 	input.SuspensionEnabled = nil
+	input.ProtectLastAccount = nil
 	require.NoError(t, s.Save(ctx, input))
 	_, legacy, _, err := s.state(ctx, true)
 	require.NoError(t, err)
 	require.True(t, legacy.AllowsAccountSuspension())
+	require.True(t, *legacy.ProtectLastAccount)
 	require.Equal(t, policy.SuspensionRevision, legacy.SuspensionRevision)
 	input.SuspensionEnabled = new(false)
 	require.NoError(t, s.Save(ctx, input))
@@ -270,6 +273,7 @@ func TestChannelDetectionFixedSchedulePlanKeepsSlots(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, disabled.AllowsAccountSuspension())
 	require.True(t, *disabled.AutoConfirmMissingSVG)
+	require.True(t, *disabled.ProtectLastAccount)
 	require.NotEqual(t, policy.SuspensionRevision, disabled.SuspensionRevision)
 
 	input.IntervalMinutes = 1439

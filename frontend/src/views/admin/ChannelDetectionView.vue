@@ -56,6 +56,11 @@
             </div>
           </div>
           <p class="text-xs leading-5 text-gray-500 dark:text-dark-400" id="detection-auto-suspend-hint">{{ t('channelDetection.autoSuspendHint') }}</p>
+          <div class="flex items-center justify-between gap-3">
+            <p id="detection-protect-last-label" class="text-sm font-medium text-gray-950 dark:text-dark-50">{{ t('channelDetection.protectLastAccount') }}</p>
+            <Toggle id="detection-protect-last-account" v-model="config.protect_last_account" :disabled="saving || !config.suspension_enabled" aria-labelledby="detection-protect-last-label" aria-describedby="detection-protect-last-hint" />
+          </div>
+          <p id="detection-protect-last-hint" class="text-xs leading-5 text-gray-500 dark:text-dark-400">{{ t('channelDetection.protectLastAccountHint') }}</p>
         </section>
       </div>
 
@@ -511,6 +516,7 @@ async function load() {
     config.value = {
       ...data,
       suspension_enabled: data.suspension_enabled ?? false,
+      protect_last_account: data.protect_last_account ?? false,
       vision_concurrency: data.vision_concurrency ?? 1,
       public_manual_enabled: data.public_manual_enabled ?? false,
       public_manual_cooldown_enabled: data.public_manual_cooldown_enabled ?? false,

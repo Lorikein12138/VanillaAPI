@@ -584,7 +584,8 @@ func (r *channelDetectionCoordinator) publishAndConfirmDetection(ctx context.Con
 			input := service.ChannelDetectionConfirmationRequest{Selection: selection, Proof: proof, GroupPlatform: run.GroupPlatform}
 			receipt, err = r.applyDetectionConfirmation(ctx, client, input, latest, plan, deadline)
 			if err != nil && !errors.Is(err, service.ErrDetectionChanged) &&
-				!errors.Is(err, service.ErrDetectionScopeChanged) && !errors.Is(err, service.ErrDetectionProtected) {
+				!errors.Is(err, service.ErrDetectionScopeChanged) && !errors.Is(err, service.ErrDetectionProtected) &&
+				!errors.Is(err, service.ErrDetectionLastAccount) {
 				return false, receipt, err
 			}
 		}

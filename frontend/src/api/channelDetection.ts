@@ -34,6 +34,7 @@ export interface DetectionConfig {
   suspension_enabled: boolean
   suspend_minutes: number
   auto_confirm_missing_svg: boolean
+  protect_last_account: boolean
   daily_anchor_time: string
   groups: DetectionSelection[]
   vision_reviewer?: DetectionVisionReviewer | null
