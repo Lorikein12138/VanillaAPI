@@ -159,8 +159,16 @@
         </template>
 
         <template #cell-tokens="{ row }">
+          <div v-if="row.billing_mode === BILLING_MODE_AUDIO" class="flex flex-col gap-0.5">
+            <span class="font-medium tabular-nums text-gray-900 dark:text-white">
+              {{ row.audio_duration_ms == null ? '-' : t('usage.audioDurationSeconds', { seconds: row.audio_duration_ms / 1000 }) }}
+            </span>
+            <span v-if="row.audio_reference_video != null" class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t(row.audio_reference_video ? 'usage.audioWithReferenceVideo' : 'usage.audioWithoutReferenceVideo') }}
+            </span>
+          </div>
           <!-- 图片生成请求（仅按次计费时显示图片格式） -->
-          <div v-if="isImageUsage(row)" class="flex items-center gap-1.5">
+          <div v-else-if="isImageUsage(row)" class="flex items-center gap-1.5">
             <svg class="h-4 w-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
@@ -487,6 +495,20 @@
                 <span class="font-medium text-pink-300">{{ formatTokenPricePerMillion(tooltipData.image_output_cost ?? 0, tooltipData.image_output_tokens) }} {{ t('usage.perMillionTokens') }}</span>
               </div>
             </template>
+            <template v-else-if="tooltipData?.billing_mode === BILLING_MODE_AUDIO">
+              <div class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.audioDuration') }}</span>
+                <span class="font-medium text-white">{{ tooltipData.audio_duration_ms == null ? '-' : t('usage.audioDurationSeconds', { seconds: tooltipData.audio_duration_ms / 1000 }) }}</span>
+              </div>
+              <div v-if="tooltipData.audio_reference_video != null" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.audioReferenceVideo') }}</span>
+                <span class="font-medium text-white">{{ t(tooltipData.audio_reference_video ? 'common.yes' : 'common.no') }}</span>
+              </div>
+              <div v-if="tooltipData.audio_duration_ms != null && tooltipData.audio_duration_ms > 0" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.audioSecondPrice') }}</span>
+                <span class="font-medium text-sky-300">{{ formatScaled(tooltipData.total_cost / (tooltipData.audio_duration_ms / 1000), 1, 8) }}</span>
+              </div>
+            </template>
             <template v-else-if="tooltipData && isImageUsage(tooltipData)">
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.imageCount') }}</span>
@@ -612,6 +634,7 @@ import {
 } from '@/utils/latencyHealth'
 import {
   BILLING_MODE_TOKEN,
+  BILLING_MODE_AUDIO,
   getBillingModeLabel,
   getBillingModeBadgeClass,
   isImageUsage,
@@ -647,6 +670,7 @@ import IpGeoCell from '@/components/common/IpGeoCell.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
 import type { AdminUsageLog } from '@/types'
+import { formatScaled } from '@/utils/pricing'
 import type { Column } from '@/components/common/types'
 
 interface Props {

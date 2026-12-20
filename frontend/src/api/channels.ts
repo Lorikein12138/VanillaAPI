@@ -41,6 +41,8 @@ export interface UserPricingInterval {
 
 export interface UserSupportedModelPricing {
   billing_mode: BillingMode
+  audio_second_price?: number | null
+  audio_reference_video_second_price?: number | null
   input_price: number | null
   output_price: number | null
   cache_write_price: number | null

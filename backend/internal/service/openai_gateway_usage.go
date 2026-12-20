@@ -470,6 +470,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
+	if result.AudioDurationMS > 0 && result.AudioQuotedAccountMultiplier != nil {
+		accountRateMultiplier = *result.AudioQuotedAccountMultiplier
+	}
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
 	if result.OpenAIWSMode {
 		if upstreamRequestID := strings.TrimSpace(result.RequestID); upstreamRequestID != "" {
@@ -569,6 +572,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	if isVideoUsage && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = videoMultiplier
+	} else if result.AudioDurationMS > 0 {
+		usageLog.RateMultiplier = baseMultiplier
+		if result.AudioQuotedMultiplier != nil {
+			usageLog.RateMultiplier = *result.AudioQuotedMultiplier
+		}
 	} else if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = imageMultiplier
 	} else {
@@ -610,6 +618,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.IPAddress = &ipAddress
 	}
 
+	if result.AudioDurationMS > 0 {
+		usageLog.AudioDurationMS = new(result.AudioDurationMS)
+		usageLog.AudioReferenceVideo = new(result.AudioReferenceVideo)
+	}
 	// 添加 SessionID（客户端显式会话标识；缺失/无效时保持 nil）
 	usageLog.SessionID = optionalTrimmedStringPtr(input.SessionID)
 
@@ -628,13 +640,23 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			accountStatsLongContextPricingEnabled(longContextBillingGate) && !modelLongContextExempt, 1,
 		)
 	}
+	if result.AudioDurationMS > 0 && result.AudioQuotedStatsPrice != nil {
+		stats := float64(result.AudioDurationMS) / 1000 * *result.AudioQuotedStatsPrice
+		usageLog.AccountStatsCost = &stats
+	}
 	if referenceFee > 0 && usageLog.AccountStatsCost == nil {
 		usageLog.AccountStatsCost = new(cost.TotalCost)
 	}
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
-		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
+		if result.AudioGeneration {
+			if _, err := s.usageLogRepo.Create(ctx, usageLog); err != nil {
+				return err
+			}
+		} else {
+			writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
+		}
 		logger.LegacyPrintf("service.openai_gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
 		s.deferredService.ScheduleLastUsedUpdate(account.ID)
 		return nil
@@ -652,9 +674,13 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
+		DurableAudioTask:           result.AudioGeneration,
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {
+		if result.AudioDurationMS > 0 {
+			return billingErr
+		}
 		if referenceFee > 0 {
 			logger.L().Warn("openai_usage.reference_image_billing_failed",
 				zap.String("request_id", requestID), zap.Int64("api_key_id", apiKey.ID),
@@ -664,6 +690,12 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		return billingErr
+	}
+	// Durable audio tasks retry this idempotent insert even when the financial
+	// deduction already committed. A dropped best-effort log cannot close them.
+	if result.AudioGeneration {
+		_, err := s.usageLogRepo.Create(ctx, usageLog)
+		return err
 	}
 	writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 
@@ -730,6 +762,22 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	pricingAt time.Time,
 ) (*CostBreakdown, error) {
 	billingModel := firstUsageBillingModel(billingModels)
+	if result != nil && result.AudioDurationMS > 0 {
+		if result.AudioQuotedUnitPrice != nil {
+			rate := webSearchMultiplier
+			if result.AudioQuotedMultiplier != nil {
+				rate = *result.AudioQuotedMultiplier
+			}
+			p := &ChannelModelPricing{BillingMode: BillingModeAudio, AudioSecondPrice: result.AudioQuotedUnitPrice, AudioReferenceVideoSecondPrice: result.AudioQuotedUnitPrice}
+			return calculateAudioDurationCost(p, result.AudioDurationMS, result.AudioReferenceVideo, rate)
+		}
+		for _, model := range billingModels {
+			if resolved := s.resolveOpenAIChannelPricing(ctx, model, apiKey); resolved != nil && resolved.Mode == BillingModeAudio {
+				return calculateAudioDurationCost(resolved.channelPricing, result.AudioDurationMS, result.AudioReferenceVideo, webSearchMultiplier)
+			}
+		}
+		return nil, fmt.Errorf("audio usage requires configured audio billing")
+	}
 	if result != nil && result.WebSearchCalls > 0 {
 		// Codex alpha/search 网页搜索按次计费：上游不返回 usage/token 字段，单价只取
 		// 分组覆盖价（nil 时默认 0.01 = 官方 $10/1000 次），不参与渠道级模型定价。

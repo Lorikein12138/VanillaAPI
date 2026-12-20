@@ -994,6 +994,7 @@ export type ProxyProtocol = 'http' | 'https' | 'socks5' | 'socks5h'
 
 // Claude Model type (returned by /v1/models and account models API)
 export interface ClaudeModel {
+  image_output?: boolean
   id: string
   type: string
   display_name: string
@@ -1921,6 +1922,8 @@ export interface UsageLog {
 
   // 图片生成字段
   image_count: number
+  audio_duration_ms?: number | null
+  audio_reference_video?: boolean | null
   reference_image_count?: number | null
   reference_image_cost?: number
   image_size: string | null

@@ -228,6 +228,57 @@ func TestListPlazaGroups_AutomaticAccountUnionFiltersExistingChannelCandidates(t
 	}
 }
 
+func TestListPlazaGroups_AudioMappedPricing(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		source        string
+		aliasPrice    bool
+		groupOverride bool
+		want          float64
+	}{
+		{"mapped target only", BillingModelSourceChannelMapped, false, false, 0.0375},
+		{"mapped target preferred", BillingModelSourceChannelMapped, true, false, 0.0375},
+		{"requested alias preferred", BillingModelSourceRequested, true, false, 0.075},
+		{"requested fallback target", BillingModelSourceRequested, false, false, 0.0375},
+		{"group mapped override", BillingModelSourceChannelMapped, true, true, 0.025},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{10},
+				BillingModelSource: tc.source,
+				ModelPricing: []ChannelModelPricing{{
+					Platform: PlatformOpenAI, Models: []string{"seed-audio-1.5"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.0375), AudioReferenceVideoSecondPrice: testPtrFloat64(0.1125),
+				}},
+				ModelMapping: map[string]map[string]string{PlatformOpenAI: {"public-audio": "seed-audio-1.5"}},
+			}
+			if tc.aliasPrice {
+				ch.ModelPricing = append(ch.ModelPricing, ChannelModelPricing{
+					Platform: PlatformOpenAI, Models: []string{"public-audio"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.075), AudioReferenceVideoSecondPrice: testPtrFloat64(0.225),
+				})
+			}
+			g := Group{ID: 10, Platform: PlatformOpenAI, RateMultiplier: 2}
+			if tc.groupOverride {
+				g.ModelPricing = []ChannelModelPricing{{
+					Platform: PlatformOpenAI, Models: []string{"seed-audio-1.5"}, BillingMode: BillingModeAudio,
+					AudioSecondPrice: testPtrFloat64(0.025), AudioReferenceVideoSecondPrice: testPtrFloat64(0.075),
+				}}
+			}
+			svc := newPlazaServiceWithBilling([]Channel{ch}, []Group{g}, map[int64]string{10: PlatformOpenAI}, nil)
+			out, err := svc.ListGroups(context.Background(), false)
+			require.NoError(t, err)
+			require.Len(t, out, 1)
+			require.Len(t, out[0].Models, 1)
+			model := out[0].Models[0]
+			require.Equal(t, "public-audio", model.Name)
+			require.NotNil(t, model.Pricing)
+			require.Equal(t, BillingModeAudio, model.Pricing.BillingMode)
+			require.Equal(t, tc.want, *model.Pricing.AudioSecondPrice)
+			require.InDelta(t, tc.want*3, *model.Pricing.AudioReferenceVideoSecondPrice, 1e-12)
+		})
+	}
+}
+
 func TestListPlazaGroups_MappedKeyDisplayAndPricing(t *testing.T) {
 	channels := []Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{{Platform: PlatformAnthropic, Models: []string{"client-name"}, InputPrice: testPtrFloat64(3e-6)}}, ModelMapping: map[string]map[string]string{PlatformAnthropic: {"client-name": "upstream-name"}}}}
 	groups := []Group{{ID: 10, Platform: PlatformAnthropic, RateMultiplier: 1, ModelAllowlist: GroupModelAllowlist{Enabled: true}}}

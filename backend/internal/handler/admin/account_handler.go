@@ -2818,6 +2818,7 @@ func (h *AccountHandler) SetSchedulable(c *gin.Context) {
 }
 
 type accountTestExplicitModelOption struct {
+	ImageOutput *bool  `json:"image_output,omitempty"`
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 	Type        string `json:"type"`
@@ -2894,6 +2895,12 @@ func (h *AccountHandler) GetAvailableModels(c *gin.Context) {
 func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service.Account) {
 	if !account.IsOpenAIPassthroughEnabled() {
 		if options := accountTestExplicitModelOptions(account); len(options) > 0 {
+			if account.IsGemini() || account.IsOpenAI() || account.Platform == service.PlatformAntigravity && account.Type == service.AccountTypeAPIKey {
+				for i := range options {
+					imageOutput := h.accountTestService.AccountTestImageCapability(c.Request.Context(), account, options[i].ID)
+					options[i].ImageOutput = &imageOutput
+				}
+			}
 			response.Success(c, options)
 			return
 		}
@@ -2904,19 +2911,19 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 		// retain the legacy local catalog below so the test dialog remains usable.
 		if h.accountTestService != nil {
 			if models, fetchErr := h.accountTestService.FetchOpenAIAccountModels(c.Request.Context(), account); fetchErr == nil {
-				response.Success(c, models)
+				h.respondOpenAIAccountTestModels(c, account, models)
 				return
 			}
 		}
 		// OpenAI 自动透传会绕过常规模型改写，测试/模型列表也应回落到默认模型集。
 		if account.IsOpenAIPassthroughEnabled() {
-			response.Success(c, openai.DefaultModels)
+			h.respondOpenAIAccountTestModels(c, account, openai.DefaultModels)
 			return
 		}
 
 		mapping := account.GetModelMapping()
 		if len(mapping) == 0 {
-			response.Success(c, openai.DefaultModels)
+			h.respondOpenAIAccountTestModels(c, account, openai.DefaultModels)
 			return
 		}
 
@@ -2940,7 +2947,7 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 				})
 			}
 		}
-		response.Success(c, models)
+		h.respondOpenAIAccountTestModels(c, account, models)
 		return
 	}
 
@@ -2951,17 +2958,17 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 		// channel cannot serve.
 		if account.IsOAuth() {
 			if account.IsGeminiGoogleOne() {
-				response.Success(c, geminicli.GoogleOneModels)
+				h.respondGeminiAccountTestModels(c, account, geminicli.GoogleOneModels)
 				return
 			}
-			response.Success(c, geminicli.DefaultModels)
+			h.respondGeminiAccountTestModels(c, account, geminicli.DefaultModels)
 			return
 		}
 
 		// For API Key accounts: return models based on model_mapping
 		mapping := account.GetModelMapping()
 		if len(mapping) == 0 {
-			response.Success(c, geminicli.DefaultModels)
+			h.respondGeminiAccountTestModels(c, account, geminicli.DefaultModels)
 			return
 		}
 
@@ -2984,7 +2991,7 @@ func (h *AccountHandler) respondAvailableModels(c *gin.Context, account *service
 				})
 			}
 		}
-		response.Success(c, models)
+		h.respondGeminiAccountTestModels(c, account, models)
 		return
 	}
 

@@ -411,6 +411,7 @@ const billingModeOptions = computed<SelectOption[]>(() => [
   { value: 'per_request', label: t('admin.usage.billingModePerRequest') },
   { value: 'image', label: t('admin.usage.billingModeImage') },
   { value: 'video', label: t('admin.usage.billingModeVideo') },
+  { value: 'audio', label: t('admin.usage.billingModeAudio') },
 ])
 
 const apiKeys = ref<ApiKey[]>([])

@@ -40,6 +40,95 @@ func inflightCount(t *testing.T, cache *billingCache, userID int64) int64 {
 	return n
 }
 
+type audioAdmissionUsers struct {
+	service.UserRepository
+	balance float64
+}
+
+func (r *audioAdmissionUsers) GetByID(_ context.Context, id int64) (*service.User, error) {
+	return &service.User{ID: id, Balance: r.balance}, nil
+}
+
+type audioAdmissionCache struct {
+	*billingCache
+	afterRead func()
+}
+
+func (c *audioAdmissionCache) GetUserBalance(ctx context.Context, userID int64) (float64, error) {
+	balance, err := c.billingCache.GetUserBalance(ctx, userID)
+	if c.afterRead != nil {
+		c.afterRead()
+	}
+	return balance, err
+}
+
+func TestAudioTaskReserveBalanceAcrossRelease(t *testing.T) {
+	for i, name := range []string{"before second read", "after second read before Lua"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			_, redisCache, _ := newInflightTestEnv(t, true, 60)
+			cache := &audioAdmissionCache{billingCache: redisCache}
+			users := &audioAdmissionUsers{balance: 10}
+			cfg := &config.Config{}
+			cfg.Billing.InflightReservation.Enabled = true
+			svc := service.NewBillingCacheService(cache, users, nil, nil, nil, nil, cfg, nil)
+			t.Cleanup(svc.Stop)
+			user := &service.User{ID: 42}
+			require.NoError(t, cache.SetUserBalance(ctx, user.ID, 10))
+			first, err := svc.ReserveAudioCharge(ctx, user, nil, nil, nil, 10)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), inflightCount(t, redisCache, user.ID))
+
+			reads := 0
+			cache.afterRead = func() {
+				reads++
+				if reads == i+1 {
+					// The old task commits, invalidates and releases while the
+					// new request still holds an earlier balance snapshot.
+					users.balance = 0
+					require.NoError(t, cache.InvalidateUserBalance(ctx, user.ID))
+					first.Release()
+				}
+			}
+			next, err := svc.ReserveAudioCharge(ctx, user, nil, nil, nil, 10)
+			require.ErrorIs(t, err, service.ErrInsufficientBalance)
+			require.Nil(t, next)
+			require.Zero(t, inflightCount(t, redisCache, user.ID))
+		})
+	}
+}
+
+func TestAudioTaskReserveBalanceIncludesOtherHolds(t *testing.T) {
+	ctx := t.Context()
+	_, cache, _ := newInflightTestEnv(t, true, 60)
+	cfg := &config.Config{}
+	cfg.Billing.InflightReservation.Enabled = true
+	svc := service.NewBillingCacheService(cache, &audioAdmissionUsers{balance: 10}, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(svc.Stop)
+	user := &service.User{ID: 42}
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 100)) // stale but sufficient for every Redis admission
+	var wg sync.WaitGroup
+	holds := make(chan *service.InflightReservation, 10)
+	for range cap(holds) {
+		wg.Go(func() {
+			hold, err := svc.ReserveAudioCharge(ctx, user, nil, nil, nil, 5)
+			if err == nil {
+				holds <- hold
+			} else if !errors.Is(err, service.ErrInsufficientBalance) {
+				t.Errorf("unexpected error: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	close(holds)
+	require.Len(t, holds, 2, "only two charges of five fit the authoritative balance of ten")
+	require.Equal(t, int64(2), inflightCount(t, cache, user.ID))
+	for hold := range holds {
+		hold.Release()
+	}
+	require.Zero(t, inflightCount(t, cache, user.ID))
+}
+
 func TestInflightReservation_ConcurrentAdmitsOnlyWhatBalanceCovers(t *testing.T) {
 	_, cache, svc := newInflightTestEnv(t, true, 60)
 	ctx := context.Background()
@@ -353,4 +442,26 @@ func TestReserveFixedCharge_ConcurrentChargesAdmitOnlyWhatAPIKeyQuotaCovers(t *t
 	require.NoError(t, err)
 	require.Zero(t, remaining)
 	require.Equal(t, int64(0), inflightCount(t, cache, user.ID))
+}
+
+func TestInflightReservationLongAndShortTTLsCoexist(t *testing.T) {
+	mr, cache, _ := newInflightTestEnv(t, true, 60)
+	ctx := context.Background()
+	ok, _, err := cache.ReserveInflightBalance(ctx, 1, "long", 2, 10, 24*time.Hour)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, _, err = cache.ReserveInflightBalance(ctx, 1, "short", 2, 10, time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, err = cache.ReserveInflightScope(ctx, "sub:1", "long", 2, 24*time.Hour)
+	require.NoError(t, err)
+	_, err = cache.ReserveInflightScope(ctx, "sub:1", "short", 2, time.Minute)
+	require.NoError(t, err)
+	mr.FastForward(2 * time.Minute)
+	balanceZ, balanceH := billingInflightKeys(1)
+	scopeZ, scopeH := billingInflightScopeKeys("sub:1")
+	for _, key := range []string{balanceZ, balanceH, scopeZ, scopeH} {
+		require.True(t, mr.Exists(key))
+		require.Greater(t, mr.TTL(key), 23*time.Hour)
+	}
 }

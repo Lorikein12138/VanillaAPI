@@ -48,6 +48,8 @@ var baselineV0216CurrentMigrationNames = []string{
 	groupDisplayPlatformMigration,
 	groupDisplayPlatformIconsMigration,
 	referenceImagePricingMigration,
+	audioDurationPricingMigration,
+	audioGenerationTasksMigration,
 }
 
 type baselineV0216MigrationRecord struct {

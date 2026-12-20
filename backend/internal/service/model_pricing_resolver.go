@@ -102,7 +102,7 @@ func (r *ModelPricingResolver) resolve(ctx context.Context, input PricingInput, 
 			if mode == "" {
 				mode = BillingModeToken
 			}
-			if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
+			if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo || mode == BillingModeAudio {
 				resolved := &ResolvedPricing{
 					Mode:           mode,
 					Source:         PricingSourceChannel,
@@ -148,7 +148,7 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 		mode = BillingModeToken
 	}
 	resolved := &ResolvedPricing{Mode: mode, Source: source, channelPricing: config}
-	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
+	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo || mode == BillingModeAudio {
 		r.applyRequestTierOverrides(config, resolved)
 		return resolved
 	}
@@ -241,19 +241,25 @@ func (r *ModelPricingResolver) lookupChannelPricingNormalized(ctx context.Contex
 	if r.channelService == nil {
 		return nil
 	}
-	if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, model); pricing != nil {
+	return lookupNormalizedPricing(model, func(candidate string) *ChannelModelPricing {
+		return r.channelService.GetChannelModelPricing(ctx, groupID, candidate)
+	})
+}
+
+func lookupNormalizedPricing(model string, lookup func(string) *ChannelModelPricing) *ChannelModelPricing {
+	if pricing := lookup(model); pricing != nil {
 		return pricing
 	}
 	// 第二级：OpenAI/Codex 归一重试（issue #5256，行为不变）。
 	normalized := normalizeKnownOpenAICodexModel(model)
 	if normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, normalized); pricing != nil {
+		if pricing := lookup(normalized); pricing != nil {
 			return pricing
 		}
 	}
 	// 第三级：剥 ":tag" 重试（剥后名必与字面名不同，无需再去重）。
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		return r.channelService.GetChannelModelPricing(ctx, groupID, stripped)
+		return lookup(stripped)
 	}
 	return nil
 }
@@ -275,7 +281,7 @@ func (r *ModelPricingResolver) applyChannelOverrides(ctx context.Context, groupI
 	switch resolved.Mode {
 	case BillingModeToken:
 		r.applyTokenOverrides(chPricing, resolved)
-	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
+	case BillingModePerRequest, BillingModeImage, BillingModeVideo, BillingModeAudio:
 		r.applyRequestTierOverrides(chPricing, resolved)
 	}
 }

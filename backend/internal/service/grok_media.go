@@ -53,7 +53,7 @@ func (e GrokMediaEndpoint) IsVideoLookupRequest() bool {
 }
 
 func (e GrokMediaEndpoint) IsGenerationRequest() bool {
-	if e == SeedanceEndpointCreate {
+	if e == SeedanceEndpointCreate || e == SeedanceEndpointAudio {
 		return true
 	}
 	switch e {
@@ -65,19 +65,21 @@ func (e GrokMediaEndpoint) IsGenerationRequest() bool {
 }
 
 type GrokMediaRequestInfo struct {
-	Model           string
-	Prompt          string
-	N               int
-	Size            string
-	SizeTier        string
-	AspectRatio     string
-	ImageResolution string
-	Resolution      string
-	DurationSeconds int
-	InputImageURLs  []string
-	MaskImageURL    string
-	Uploads         []OpenAIImagesUpload
-	MaskUpload      *OpenAIImagesUpload
+	AudioReferenceVideo bool
+	AudioMaxDurationMS  int64
+	Model               string
+	Prompt              string
+	N                   int
+	Size                string
+	SizeTier            string
+	AspectRatio         string
+	ImageResolution     string
+	Resolution          string
+	DurationSeconds     int
+	InputImageURLs      []string
+	MaskImageURL        string
+	Uploads             []OpenAIImagesUpload
+	MaskUpload          *OpenAIImagesUpload
 }
 
 func (r GrokMediaRequestInfo) ModerationBody() []byte {
@@ -385,12 +387,21 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
-	Model                string `json:"model"`
-	BillingModel         string `json:"billing_model,omitempty"`
-	UpstreamModel        string `json:"upstream_model,omitempty"`
-	VideoResolution      string `json:"video_resolution,omitempty"`
-	VideoDurationSeconds int    `json:"video_duration_seconds,omitempty"`
-	OriginalModel        string `json:"original_model,omitempty"`
+	AudioChannelMappedModel      string                   `json:"audio_channel_mapped_model,omitempty"`
+	AudioMaxDurationMS           int64                    `json:"audio_max_duration_ms,omitempty"`
+	AudioReservation             *TaskInflightReservation `json:"audio_reservation,omitempty"`
+	AudioQuotedUnitPrice         *float64                 `json:"audio_quoted_unit_price,omitempty"`
+	AudioQuotedStatsPrice        *float64                 `json:"audio_quoted_stats_price,omitempty"`
+	AudioQuotedMultiplier        *float64                 `json:"audio_quoted_multiplier,omitempty"`
+	AudioQuotedAccountMultiplier *float64                 `json:"audio_quoted_account_multiplier,omitempty"`
+	AudioGeneration              bool                     `json:"audio_generation,omitempty"`
+	AudioReferenceVideo          bool                     `json:"audio_reference_video,omitempty"`
+	Model                        string                   `json:"model"`
+	BillingModel                 string                   `json:"billing_model,omitempty"`
+	UpstreamModel                string                   `json:"upstream_model,omitempty"`
+	VideoResolution              string                   `json:"video_resolution,omitempty"`
+	VideoDurationSeconds         int                      `json:"video_duration_seconds,omitempty"`
+	OriginalModel                string                   `json:"original_model,omitempty"`
 	// CreatedAt is when the gateway accepted the async create (RFC3339Nano UTC).
 	// duration_ms for deferred billing is measured from this instant until the
 	// first official done+video.url observation (status poll or content download),

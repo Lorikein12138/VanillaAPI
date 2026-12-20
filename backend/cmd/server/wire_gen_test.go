@@ -111,6 +111,7 @@ func newMinimalCleanup(rdb *redis.Client, channelSvc *service.ChannelService, tl
 		antigravityOAuthSvc,
 		nil,           // grokOAuth
 		nil,           // openAIGateway
+		nil,           // audioTasks
 		nil,           // scheduledTestRunner
 		nil,           // backupSvc
 		nil,           // paymentOrderExpiry

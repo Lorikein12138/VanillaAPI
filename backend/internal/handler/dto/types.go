@@ -667,6 +667,8 @@ type UsageLog struct {
 
 	// 图片生成字段
 	ImageCount          int            `json:"image_count"`
+	AudioDurationMS     *int64         `json:"audio_duration_ms,omitempty"`
+	AudioReferenceVideo *bool          `json:"audio_reference_video,omitempty"`
 	ReferenceImageCount *int           `json:"reference_image_count,omitempty"`
 	ReferenceImageCost  *float64       `json:"reference_image_cost,omitempty"`
 	ImageSize           *string        `json:"image_size"`

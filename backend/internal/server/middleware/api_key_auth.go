@@ -25,7 +25,11 @@ const statusClientClosedRequest = 499
 
 // NewAPIKeyAuthMiddleware 创建 API Key 认证中间件
 func NewAPIKeyAuthMiddleware(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config) APIKeyAuthMiddleware {
-	return APIKeyAuthMiddleware(apiKeyAuthWithSubscription(apiKeyService, subscriptionService, cfg))
+	return ProvideAPIKeyAuthMiddleware(apiKeyService, subscriptionService, cfg, nil)
+}
+
+func ProvideAPIKeyAuthMiddleware(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config, tasks *service.AudioTaskService) APIKeyAuthMiddleware {
+	return APIKeyAuthMiddleware(apiKeyAuthWithSubscription(apiKeyService, subscriptionService, cfg, tasks))
 }
 
 // apiKeyAuthWithSubscription API Key认证中间件（支持订阅验证）
@@ -37,7 +41,7 @@ func NewAPIKeyAuthMiddleware(apiKeyService *service.APIKeyService, subscriptionS
 // /v1/usage、/v1/sub2api/billing 端点与异步生图任务查询只需鉴权，不需要计费执行。
 // usage 允许过期/配额耗尽的 Key 查询自身用量，billing 用于读取当前 Key 的倍率配置，
 // 异步生图查询允许已耗尽额度的 Key 拉取自身任务结果。
-func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config) gin.HandlerFunc {
+func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscriptionService *service.SubscriptionService, cfg *config.Config, tasks *service.AudioTaskService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// ── 1. 提取 API Key ──────────────────────────────────────────
 		if rejectInvalidAuthAbuse(c, apiKeyService) {
@@ -188,6 +192,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		skipBilling := c.Request.URL.Path == "/v1/usage" ||
 			billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
+			isOwnedAudioTaskRead(c, apiKey, tasks) ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
@@ -359,6 +364,22 @@ func isAsyncImageTaskRead(method, path string) bool {
 		return false
 	}
 	return strings.HasPrefix(path, "/v1/images/tasks/") || strings.HasPrefix(path, "/images/tasks/")
+}
+
+// Completion can consume the owner's last credit before they collect the
+// result. Only an authenticated, unexpired key reading its own audio task is
+// exempt from balance, quota and subscription checks. POST and video stay gated.
+func isOwnedAudioTaskRead(c *gin.Context, key *service.APIKey, tasks *service.AudioTaskService) bool {
+	if tasks == nil || c.Request.Method != http.MethodGet || key.Status == service.StatusAPIKeyExpired || key.IsExpired() {
+		return false
+	}
+	switch c.FullPath() {
+	case "/api/v3/contents/generations/tasks/:task_id", "/v3/contents/generations/tasks/:task_id",
+		"/v1/contents/generations/tasks/:task_id", "/contents/generations/tasks/:task_id":
+		task, err := tasks.Lookup(c.Request.Context(), service.SeedanceTaskKey(c.Param("task_id")), key.User.ID, key.ID, key.GroupID)
+		return err == nil && task != nil && task.Snapshot.Quote.AudioGeneration
+	}
+	return false
 }
 
 func isStagedFileDelete(method, path string) bool {

@@ -8,11 +8,13 @@ export const BILLING_MODE_TOKEN = 'token' as const
 export const BILLING_MODE_PER_REQUEST = 'per_request' as const
 export const BILLING_MODE_IMAGE = 'image' as const
 export const BILLING_MODE_VIDEO = 'video' as const
+export const BILLING_MODE_AUDIO = 'audio' as const
 export type BillingMode =
   | typeof BILLING_MODE_TOKEN
   | typeof BILLING_MODE_PER_REQUEST
   | typeof BILLING_MODE_IMAGE
   | typeof BILLING_MODE_VIDEO
+  | typeof BILLING_MODE_AUDIO
 
 /** Supported request reasoning effort levels, ordered from lowest to highest. */
 export const REASONING_EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const

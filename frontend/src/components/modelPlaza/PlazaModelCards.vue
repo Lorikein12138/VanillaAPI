@@ -155,6 +155,7 @@ import {
   BILLING_MODE_PER_REQUEST,
   BILLING_MODE_IMAGE,
   BILLING_MODE_VIDEO,
+  BILLING_MODE_AUDIO,
   REASONING_EFFORT_LEVELS,
   type BillingMode
 } from '@/constants/channel'
@@ -290,6 +291,7 @@ function perUnitSuffix(m: PlazaModel): string {
     case BILLING_MODE_IMAGE:
       return t('modelPlaza.table.perUnitImage')
     case BILLING_MODE_VIDEO:
+    case BILLING_MODE_AUDIO:
       return t('modelPlaza.table.perUnitSecond')
     case BILLING_MODE_PER_REQUEST:
     default:
@@ -454,6 +456,20 @@ function mediaPriceField(model: PlazaModel, value: number | null | undefined): P
   }
 }
 
+function audioPriceFields(model: PlazaModel): PriceField[] {
+  return ([
+    { key: 'audio_second_price', label: 'audioSecondPrice' },
+    { key: 'audio_reference_video_second_price', label: 'audioReferenceVideoSecondPrice' }
+  ] as const).map(({ key, label }) => {
+    const value = model.pricing?.[key]
+    return {
+      key,
+      label: t('modelPlaza.detail.' + label),
+      value: value == null ? '-' : paidRequestPrice(model, value) + ' ' + perUnitSuffix(model)
+    }
+  })
+}
+
 function modelKey(model: PlazaModel): string {
   return JSON.stringify([model.platform, model.name])
 }
@@ -472,7 +488,9 @@ const cards = computed(() => sortedModels.value.map(model => ({
   model,
   prices: billingMode(model) === BILLING_MODE_TOKEN
     ? tokenPriceFields(firstStandardTier(tokenIntervals(model)) ?? model.pricing, paidPerMillion, false)
-    : [mediaPriceField(model, requestIntervals(model)[0]?.per_request_price ?? model.pricing?.per_request_price)]
+    : billingMode(model) === BILLING_MODE_AUDIO
+      ? audioPriceFields(model)
+      : [mediaPriceField(model, requestIntervals(model)[0]?.per_request_price ?? model.pricing?.per_request_price)]
 })))
 
 function tokenPriceGroups(model: PlazaModel, format: PriceFormatter): PriceGroup[] {
@@ -517,7 +535,9 @@ const detailSections = computed<PriceSection[]>(() => {
     groups: !model.pricing ? [] : [{
       prices: token
         ? tokenPriceFields(firstStandardTier(tiers) ?? model.pricing, paidPerMillion, !tiers.length)
-        : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing.per_request_price)]
+        : billingMode(model) === BILLING_MODE_AUDIO
+          ? audioPriceFields(model)
+          : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing.per_request_price)]
     }]
   }]
 

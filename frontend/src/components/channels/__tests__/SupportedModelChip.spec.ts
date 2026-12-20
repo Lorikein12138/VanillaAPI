@@ -12,6 +12,30 @@ vi.mock('vue-i18n', async () => {
 })
 
 describe('SupportedModelChip', () => {
+  it('shows both configured prices per audio second', async () => {
+    const wrapper = mount(SupportedModelChip, {
+      attachTo: document.body,
+      props: {
+        model: {
+          name: 'seed-audio-1.5', platform: '',
+          pricing: {
+            billing_mode: 'audio', input_price: null, output_price: null,
+            cache_write_price: null, cache_read_price: null,
+            image_input_price: null, image_output_price: null, per_request_price: null,
+            audio_second_price: 0.0375, audio_reference_video_second_price: 0.1125, intervals: []
+          }
+        }
+      }
+    })
+    try {
+      await wrapper.find('[tabindex="0"]').trigger('mouseenter')
+      expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('$0.0375')
+      expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('$0.1125')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each(['availableChannels.pricing', 'admin.availableChannels.pricing'])(
     'shows video prices per second using %s translations',
     async (pricingKeyPrefix) => {

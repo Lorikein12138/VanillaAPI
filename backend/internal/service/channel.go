@@ -15,13 +15,14 @@ const (
 	BillingModeToken      BillingMode = "token"       // 按 token 区间计费
 	BillingModePerRequest BillingMode = "per_request" // 按次计费（支持上下文窗口分层）
 	BillingModeImage      BillingMode = "image"       // 图片计费（当前按次，预留 token 计费）
-	BillingModeVideo      BillingMode = "video"       // 视频生成计费（按视频生成次数）
+	BillingModeAudio      BillingMode = "audio"
+	BillingModeVideo      BillingMode = "video" // 视频生成计费（按视频生成次数）
 )
 
 // IsValid 检查 BillingMode 是否为合法值
 func (m BillingMode) IsValid() bool {
 	switch m {
-	case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo, "":
+	case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo, BillingModeAudio, "":
 		return true
 	}
 	return false
@@ -30,7 +31,7 @@ func (m BillingMode) IsValid() bool {
 // IsValidUsageFilter 检查 BillingMode 是否可用于使用记录筛选。
 func (m BillingMode) IsValidUsageFilter() bool {
 	switch m {
-	case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo, "":
+	case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo, BillingModeAudio, "":
 		return true
 	}
 	return false
@@ -88,30 +89,32 @@ type AccountStatsPricingRule struct {
 
 // ChannelModelPricing 渠道模型定价条目
 type ChannelModelPricing struct {
-	ID                         int64               `json:"id,omitempty"`
-	ChannelID                  int64               `json:"channel_id,omitempty"`
-	Platform                   string              `json:"platform"` // 所属平台（anthropic/openai/gemini/...）
-	Models                     []string            `json:"models"`
-	BillingMode                BillingMode         `json:"billing_mode"`
-	InputPrice                 *float64            `json:"input_price"`
-	OutputPrice                *float64            `json:"output_price"`
-	CacheWritePrice            *float64            `json:"cache_write_price"`
-	CacheWrite1hPrice          *float64            `json:"cache_write_1h_price"`
-	CacheWrite12hPrice         *float64            `json:"cache_write_12h_price"`
-	CacheReadPrice             *float64            `json:"cache_read_price"`
-	FastMultiplier             *float64            `json:"fast_multiplier"`
-	FlexMultiplier             *float64            `json:"flex_multiplier"`
-	UltrafastMultiplier        *float64            `json:"ultrafast_multiplier"`
-	ReasoningEffortMultipliers map[string]float64  `json:"reasoning_effort_multipliers,omitempty"`
-	ImageInputPrice            *float64            `json:"image_input_price"`
-	ImageOutputPrice           *float64            `json:"image_output_price"`
-	FreeReferenceImages        *int                `json:"free_reference_images,omitempty"`
-	ExcessImagePrice           *float64            `json:"excess_image_price,omitempty"`
-	PerRequestPrice            *float64            `json:"per_request_price"`
-	Intervals                  []PricingInterval   `json:"intervals"`
-	TimePricing                *ChannelTimePricing `json:"time_pricing,omitempty"`
-	CreatedAt                  time.Time           `json:"created_at,omitempty"`
-	UpdatedAt                  time.Time           `json:"updated_at,omitempty"`
+	ID                             int64               `json:"id,omitempty"`
+	ChannelID                      int64               `json:"channel_id,omitempty"`
+	Platform                       string              `json:"platform"` // 所属平台（anthropic/openai/gemini/...）
+	Models                         []string            `json:"models"`
+	BillingMode                    BillingMode         `json:"billing_mode"`
+	InputPrice                     *float64            `json:"input_price"`
+	OutputPrice                    *float64            `json:"output_price"`
+	CacheWritePrice                *float64            `json:"cache_write_price"`
+	CacheWrite1hPrice              *float64            `json:"cache_write_1h_price"`
+	CacheWrite12hPrice             *float64            `json:"cache_write_12h_price"`
+	CacheReadPrice                 *float64            `json:"cache_read_price"`
+	FastMultiplier                 *float64            `json:"fast_multiplier"`
+	FlexMultiplier                 *float64            `json:"flex_multiplier"`
+	UltrafastMultiplier            *float64            `json:"ultrafast_multiplier"`
+	ReasoningEffortMultipliers     map[string]float64  `json:"reasoning_effort_multipliers,omitempty"`
+	ImageInputPrice                *float64            `json:"image_input_price"`
+	ImageOutputPrice               *float64            `json:"image_output_price"`
+	FreeReferenceImages            *int                `json:"free_reference_images,omitempty"`
+	ExcessImagePrice               *float64            `json:"excess_image_price,omitempty"`
+	AudioSecondPrice               *float64            `json:"audio_second_price,omitempty"`
+	AudioReferenceVideoSecondPrice *float64            `json:"audio_reference_video_second_price,omitempty"`
+	PerRequestPrice                *float64            `json:"per_request_price"`
+	Intervals                      []PricingInterval   `json:"intervals"`
+	TimePricing                    *ChannelTimePricing `json:"time_pricing,omitempty"`
+	CreatedAt                      time.Time           `json:"created_at,omitempty"`
+	UpdatedAt                      time.Time           `json:"updated_at,omitempty"`
 }
 
 // ChannelTimePricing 渠道模型定价的分时倍率配置。
@@ -557,12 +560,16 @@ func buildPricingIndex(pricings []ChannelModelPricing) map[string]*platformPrici
 	return idx
 }
 
+func isAudioModelPricing(pricing *ChannelModelPricing) bool {
+	return pricing != nil && pricing.BillingMode == BillingModeAudio
+}
+
 // SupportedModels 计算渠道的支持模型列表，结果保证不含通配符。
 //
 // 算法（mapping ∪ pricing 并联）：
 //
 //   - Pass A（mapping）：遍历 ModelMapping
-//   - 精确 src → target：显示名和定价都按客户端的 src 查找。
+//   - 精确 src → target：按客户端 src 展示；音频定价按计费模型来源选择，其他模式沿用 src 定价。
 //   - 通配符 src（如 "claude-3-*"）：用同 platform 定价里前缀匹配的模型作为候选展开，
 //     每个候选用自身定价（通配符场景一般是 passthrough，target 通常也是通配符）。
 //   - "*" 单独 mapping key 走通配符分支（前缀为空 → 全展开）。
@@ -582,6 +589,46 @@ func (c *Channel) SupportedModels() []SupportedModel {
 	}
 
 	idx := buildPricingIndex(c.ModelPricing)
+	// 音频需要与计费热路径使用相同的精确、通配符及归一查价规则。
+	// 此索引只供本次展示，不绑定真实分组，也不参与模型枚举。
+	const displayGroupID int64 = 0
+	var audioPricingCache *channelCache
+	for i := range c.ModelPricing {
+		if isAudioModelPricing(&c.ModelPricing[i]) {
+			audioPricingCache = newEmptyChannelCache()
+			for platform := range c.ModelMapping {
+				if platform == PlatformComposite {
+					continue
+				}
+				expandPricingToCache(audioPricingCache, c, displayGroupID, platform)
+				expandMappingToCache(audioPricingCache, c, displayGroupID, platform)
+			}
+			break
+		}
+	}
+	resolveAudioPricing := func(platform, model string, original *ChannelModelPricing) *ChannelModelPricing {
+		if audioPricingCache == nil || platform == PlatformComposite {
+			return original
+		}
+		mapped := lookupMappingAcrossPlatforms(audioPricingCache, displayGroupID, platform, strings.ToLower(model))
+		if mapped == "" {
+			mapped = model
+		}
+		lookup := func(candidate string) *ChannelModelPricing {
+			return lookupPricingAcrossPlatforms(audioPricingCache, displayGroupID, platform, candidate)
+		}
+		requestedPricing := lookupNormalizedPricing(model, lookup)
+		mappedPricing := lookupNormalizedPricing(mapped, lookup)
+		if !isAudioModelPricing(requestedPricing) && !isAudioModelPricing(mappedPricing) {
+			return original
+		}
+		pricing := requestedPricing
+		if (c.BillingModelSource != BillingModelSourceRequested && mappedPricing != nil) || pricing == nil {
+			pricing = mappedPricing
+		}
+		clone := pricing.Clone()
+		return &clone
+	}
 
 	type dedupKey struct {
 		platform string
@@ -631,14 +678,14 @@ func (c *Channel) SupportedModels() []SupportedModel {
 				for _, candidate := range pidx.names {
 					if strings.HasPrefix(strings.ToLower(candidate), prefixLower) {
 						display, pricing := lookup(pidx, candidate)
-						add(platform, display, pricing)
+						add(platform, display, resolveAudioPricing(platform, candidate, pricing))
 					}
 				}
 				continue
 			}
-			// 精确 mapping 的客户端 key 同时决定展示名和定价键；target 只用于转发。
+			// 客户端 key 始终决定展示名；音频使用实际计费模型的配置价。
 			displayName, pricing := lookup(pidx, src)
-			add(platform, displayName, pricing)
+			add(platform, displayName, resolveAudioPricing(platform, src, pricing))
 		}
 	}
 

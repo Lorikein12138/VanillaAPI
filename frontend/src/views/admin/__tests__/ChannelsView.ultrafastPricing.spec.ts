@@ -93,7 +93,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
     })
   })
 
-  async function createPricingForm() {
+  async function createPricingForm(model = 'gpt-6-astra') {
     const wrapper = mountView()
     await flushPromises()
     await clickButton(wrapper, 'admin.channels.createChannel')
@@ -106,7 +106,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await wrapper.findAll('button').filter(button => button.text() === '+ common.add').at(-1)!.trigger('click')
     await flushPromises()
     const modelInput = wrapper.get('input[placeholder="admin.channels.form.modelsPlaceholder"]')
-    await modelInput.setValue('gpt-6-astra')
+    await modelInput.setValue(model)
     await modelInput.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     return wrapper
@@ -150,6 +150,75 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await flushPromises()
     expect(showError).toHaveBeenCalledWith(expect.stringContaining('admin.channels.form.multiplierPositive'))
     expect(create).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('saves and reopens both audio second prices and rejects a missing price', async () => {
+    const wrapper = await createPricingForm('seed-audio-1.5')
+    wrapper.getComponent(PricingEntryCard).getComponent(Select).vm.$emit('update:modelValue', 'audio')
+    await flushPromises()
+    const ordinary = () => wrapper.get<HTMLInputElement>('input[aria-label="admin.channels.form.audioSecondPrice"]')
+    const reference = () => wrapper.get<HTMLInputElement>('input[aria-label="admin.channels.form.audioReferenceVideoSecondPrice"]')
+    await ordinary().setValue('0.0375')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    await reference().setValue('0.1125')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create.mock.lastCall?.[0].model_pricing[0]).toMatchObject({
+      billing_mode: 'audio', audio_second_price: 0.0375, audio_reference_video_second_price: 0.1125
+    })
+    await clickButton(wrapper, 'common.edit')
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(ordinary().element.value).toBe('0.0375')
+    expect(reference().element.value).toBe('0.1125')
+    await ordinary().setValue('0')
+    await reference().setValue('0')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(update.mock.lastCall?.[1].model_pricing[0]).toMatchObject({
+      audio_second_price: 0, audio_reference_video_second_price: 0
+    })
+    wrapper.unmount()
+  })
+
+  it('validates and preserves audio prices for account statistics rules', async () => {
+    const wrapper = await createPricingForm()
+    await clickButton(wrapper, '+ admin.channels.form.addRule')
+    await wrapper.findAll('label').filter(label => label.text().includes('OpenAI group')).at(-1)!
+      .get('input[type="checkbox"]').setValue(true)
+    await wrapper.findAll('button').filter(button => button.text() === '+ common.add').at(-1)!.trigger('click')
+    const ruleCard = wrapper.findAllComponents(PricingEntryCard).at(-1)!
+    const modelInput = ruleCard.get('input[placeholder="admin.channels.form.modelsPlaceholder"]')
+    await modelInput.setValue('seed-audio-1.5')
+    await modelInput.trigger('keydown', { key: 'Enter' })
+    ruleCard.getComponent(Select).vm.$emit('update:modelValue', 'audio')
+    await flushPromises()
+    const ordinary = () => wrapper.findAllComponents(PricingEntryCard).at(-1)!.get<HTMLInputElement>('input[aria-label="admin.channels.form.audioSecondPrice"]')
+    const reference = () => wrapper.findAllComponents(PricingEntryCard).at(-1)!.get<HTMLInputElement>('input[aria-label="admin.channels.form.audioReferenceVideoSecondPrice"]')
+    await ordinary().setValue('-0.0375')
+    await reference().setValue('0.1125')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    await ordinary().setValue('0.0375')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create.mock.lastCall?.[0].account_stats_pricing_rules[0].pricing[0]).toMatchObject({
+      models: ['seed-audio-1.5'], billing_mode: 'audio',
+      audio_second_price: 0.0375, audio_reference_video_second_price: 0.1125
+    })
+    await clickButton(wrapper, 'common.edit')
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(ordinary().element.value).toBe('0.0375')
+    expect(reference().element.value).toBe('0.1125')
+    wrapper.findAllComponents(PricingEntryCard).at(-1)!.getComponent(Select).vm.$emit('update:modelValue', 'token')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(update.mock.lastCall?.[1].account_stats_pricing_rules[0].pricing[0]).toMatchObject({
+      billing_mode: 'token', audio_second_price: null, audio_reference_video_second_price: null
+    })
     wrapper.unmount()
   })
 

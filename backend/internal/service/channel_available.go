@@ -140,7 +140,7 @@ func pricingNeedsFallback(p *ChannelModelPricing) bool {
 	}
 	if p.InputPrice != nil || p.OutputPrice != nil ||
 		p.CacheWritePrice != nil || p.CacheWrite1hPrice != nil || p.CacheWrite12hPrice != nil || p.CacheReadPrice != nil ||
-		p.ImageOutputPrice != nil || p.PerRequestPrice != nil {
+		p.ImageOutputPrice != nil || p.PerRequestPrice != nil || p.AudioSecondPrice != nil || p.AudioReferenceVideoSecondPrice != nil {
 		return false
 	}
 	for _, iv := range p.Intervals {

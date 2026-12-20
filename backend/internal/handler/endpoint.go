@@ -31,6 +31,7 @@ const (
 	EndpointVideosExtensions     = "/v1/videos/extensions"
 	EndpointVideos               = "/v1/videos"
 	EndpointFiles                = "/v1/files"
+	EndpointSeedanceAudio        = "/api/v3/contents/generations"
 	EndpointSeedanceTasks        = "/api/v3/contents/generations/tasks"
 	EndpointGeminiModels         = "/v1beta/models"
 	EndpointGeminiCachedContents = "/v1beta/cachedContents"
@@ -88,6 +89,8 @@ func NormalizeInboundEndpoint(path string) string {
 	switch {
 	case strings.Contains(path, "/contents/generations/tasks"):
 		return EndpointSeedanceTasks
+	case strings.Contains(path, "/contents/generations"):
+		return EndpointSeedanceAudio
 	case strings.Contains(path, EndpointResponsesInputTokens) || isResponsesInputTokensAliasPath(path):
 		return EndpointResponsesInputTokens
 	case strings.Contains(path, EndpointEmbeddings):

@@ -402,6 +402,7 @@ func RegisterGatewayRoutes(
 		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, adaptiveIngress, handler)
 	}
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
+		rootRoute(http.MethodPost, prefix+"/contents/generations", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodGet, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodDelete, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
@@ -619,7 +620,7 @@ func gatewayAdaptiveIngressRoute(c *gin.Context) (operation, transport string) {
 			strings.HasSuffix(path, "/images/generations"), strings.HasSuffix(path, "/images/edits"),
 			strings.HasSuffix(path, "/images/batches"), strings.HasSuffix(path, "/videos"),
 			strings.HasSuffix(path, "/videos/generations"), strings.HasSuffix(path, "/videos/edits"),
-			strings.HasSuffix(path, "/videos/extensions"), strings.HasSuffix(path, "/contents/generations/tasks"),
+			strings.HasSuffix(path, "/videos/extensions"), strings.HasSuffix(path, "/contents/generations/tasks"), strings.HasSuffix(path, "/contents/generations"),
 			strings.HasSuffix(path, "/cachedContents"):
 		default:
 			return "", ""

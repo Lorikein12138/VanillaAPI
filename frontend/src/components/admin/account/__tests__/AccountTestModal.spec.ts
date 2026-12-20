@@ -103,6 +103,15 @@ function mountModal(account: Record<string, unknown> = {
 }
 
 describe('AccountTestModal', () => {
+  it('uses the server image capability for custom model aliases', async () => {
+    getAvailableModels.mockResolvedValue([{ id: 'gemini-nano-banana-3-svg', display_name: 'Custom image', image_output: true }])
+    const wrapper = mountModal()
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.find('textarea.textarea-stub').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('supports image prompts for the mounted Antigravity OAuth modal with raw model IDs', async () => {
     const wrapper = mountModal({ id: 42, name: 'AGY image', platform: 'antigravity', type: 'oauth' })
     await wrapper.setProps({ show: true })

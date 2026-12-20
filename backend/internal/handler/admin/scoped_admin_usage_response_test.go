@@ -77,6 +77,22 @@ func TestScopedAdminUsageListDoesNotGrantNestedResourceRead(t *testing.T) {
 		})
 	}
 }
+func TestScopedAdminUsageAudioBillingFields(t *testing.T) {
+	duration := int64(10500)
+	hasReference := false
+	mode := string(service.BillingModeAudio)
+	record := &service.UsageLog{AudioDurationMS: &duration, AudioReferenceVideo: &hasReference, BillingMode: &mode}
+	out := scopedAdminUsageLogResponse(record)
+	require.Contains(t, out, "audio_duration_ms")
+	require.Contains(t, out, "audio_reference_video")
+	require.Equal(t, &duration, out["audio_duration_ms"])
+	require.Equal(t, &hasReference, out["audio_reference_video"])
+	legacy, err := json.Marshal(scopedAdminUsageLogResponse(&service.UsageLog{}))
+	require.NoError(t, err)
+	require.Contains(t, string(legacy), `"audio_duration_ms":null`)
+	require.Contains(t, string(legacy), `"audio_reference_video":null`)
+}
+
 func TestScopedAdminUsageListEmptyRemainsArray(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewUsageHandler(service.NewUsageService(&scopedUsageResponseRepo{}, nil, nil, nil), nil, nil, nil)

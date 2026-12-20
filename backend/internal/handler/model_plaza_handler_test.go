@@ -265,3 +265,26 @@ func TestFilterPlazaVisibleGroups_SubscribedExclusiveGroup(t *testing.T) {
 		require.Equal(t, int64(42), visible[0].ID)
 	}
 }
+
+func TestToModelPlazaGroupDTO_AudioMappedSeconds(t *testing.T) {
+	channel := service.Channel{
+		BillingModelSource: service.BillingModelSourceChannelMapped,
+		ModelMapping:       map[string]map[string]string{service.PlatformOpenAI: {"public-audio": "seed-audio-1.5"}},
+		ModelPricing: []service.ChannelModelPricing{{
+			Platform: service.PlatformOpenAI, Models: []string{"seed-audio-1.5"},
+			BillingMode: service.BillingModeAudio, AudioSecondPrice: testPtr(0.0375),
+			AudioReferenceVideoSecondPrice: testPtr(0.1125),
+		}},
+	}
+	supported := channel.SupportedModels()
+	require.Len(t, supported, 1)
+	group := service.PlazaGroup{Models: []service.PlazaModel{{
+		Name: supported[0].Name, Platform: supported[0].Platform, Pricing: supported[0].Pricing,
+	}}}
+	dto := toModelPlazaGroupDTO(&group, nil)
+	require.Len(t, dto.Models, 1)
+	require.Equal(t, "public-audio", dto.Models[0].Name)
+	require.NotNil(t, dto.Models[0].Pricing)
+	require.Equal(t, 0.0375, *dto.Models[0].Pricing.AudioSecondPrice)
+	require.Equal(t, 0.1125, *dto.Models[0].Pricing.AudioReferenceVideoSecondPrice)
+}

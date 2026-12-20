@@ -27,6 +27,9 @@ export default {
         billingModePerRequest: 'Per Request',
         billingModeImage: 'Per Image',
         billingModeVideo: 'Per Video',
+        billingModeAudio: 'Audio (per second)',
+        audioSecondPrice: 'Standard audio price',
+        audioReferenceVideoSecondPrice: 'Audio price with reference video',
         videoPrice: 'Video Price',
         unitPerSecond: '/ second',
         inputPrice: 'Input',
@@ -113,7 +116,8 @@ export default {
         token: 'Token',
         perRequest: 'Per Request',
         image: 'Image (Per Request)',
-        video: 'Video (Per Second)'
+        video: 'Video (Per Second)',
+        audio: 'Audio (per second)'
       },
       form: {
         name: 'Name',
@@ -214,6 +218,9 @@ export default {
         defaultPerRequestPrice: 'Default per-request price (fallback when no tier matches)',
         defaultImagePrice: 'Default image price (fallback when no tier matches)',
         defaultVideoPrice: 'Default video price per second (fallback when no tier matches)',
+        audioSecondPrice: 'Standard audio price',
+        audioReferenceVideoSecondPrice: 'Audio price with reference video',
+        audioPricesRequired: 'Enter both audio prices per second (zero is allowed).',
         platformConfig: 'Platform Configuration',
         webSearchEmulation: 'Web Search Emulation',
         webSearchEmulationHint: '⚠️ When enabled, accounts of the matching platforms in this channel will intercept web_search requests. Use with caution.',

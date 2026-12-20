@@ -282,6 +282,10 @@ func applyAccountStatsCost(
 	upstreamPriceFactor float64,
 ) {
 	requestCount := 1
+	if usageLog != nil && usageLog.AudioDurationMS != nil && usageLog.AudioReferenceVideo != nil {
+		usageLog.AccountStatsCost = resolveAudioStatsCost(ctx, cs, accountID, groupID, requestedModel, "", upstreamModel, *usageLog.AudioDurationMS, *usageLog.AudioReferenceVideo, totalCost)
+		return
+	}
 	if usageLog != nil && usageLog.ImageCount > 0 {
 		requestCount = usageLog.ImageCount
 	}
@@ -335,6 +339,10 @@ func applyAccountStatsCostWithTurns(
 		return
 	}
 	requestCount := 1
+	if usageLog != nil && usageLog.AudioDurationMS != nil && usageLog.AudioReferenceVideo != nil {
+		usageLog.AccountStatsCost = resolveAudioStatsCost(ctx, cs, accountID, groupID, requestedModel, "", upstreamModel, *usageLog.AudioDurationMS, *usageLog.AudioReferenceVideo, totalCost)
+		return
+	}
 	if usageLog != nil && usageLog.ImageCount > 0 {
 		requestCount = usageLog.ImageCount
 	}
@@ -419,4 +427,42 @@ func applyAccountStatsCostWithTurns(
 // 不参与成本判断。
 func accountStatsLongContextPricingEnabled(accountGate *bool) bool {
 	return accountGate == nil || *accountGate
+}
+
+func resolveAudioStatsCost(ctx context.Context, cs *ChannelService, accountID, groupID int64, requestedModel, channelMappedModel, upstreamModel string, durationMS int64, referenceVideo bool, totalCost float64) *float64 {
+	if cs == nil {
+		return nil
+	}
+	channel, err := cs.GetChannelForGroup(ctx, groupID)
+	if err != nil || channel == nil {
+		return nil
+	}
+	model := requestedModel
+	if model == "" {
+		model = upstreamModel
+	}
+	platform := channelLookupPlatform(ctx, cs.GetGroupPlatform(ctx, groupID))
+	for _, rule := range channel.AccountStatsPricingRules {
+		if !matchAccountStatsRule(&rule, accountID, groupID) {
+			continue
+		}
+		for _, candidate := range usageBillingModelCandidates(upstreamModel, channelMappedModel, model) {
+			if p := findPricingForModel(rule.Pricing, platform, strings.ToLower(candidate)); p != nil && p.BillingMode == BillingModeAudio {
+				if c, err := calculateAudioDurationCost(p, durationMS, referenceVideo, 1); err == nil {
+					return &c.TotalCost
+				}
+			}
+		}
+	}
+	for _, candidate := range usageBillingModelCandidates(model, channelMappedModel, upstreamModel) {
+		if p := cs.GetChannelModelPricing(ctx, groupID, candidate); p != nil && p.BillingMode == BillingModeAudio {
+			if c, err := calculateAudioDurationCost(p, durationMS, referenceVideo, 1); err == nil {
+				return &c.TotalCost
+			}
+		}
+	}
+	if channel.ApplyPricingToAccountStats {
+		return &totalCost
+	}
+	return nil
 }

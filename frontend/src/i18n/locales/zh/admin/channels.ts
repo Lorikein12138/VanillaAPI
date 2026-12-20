@@ -27,6 +27,9 @@ export default {
         billingModePerRequest: '按次',
         billingModeImage: '按图片',
         billingModeVideo: '按视频',
+        billingModeAudio: '音频（按秒）',
+        audioSecondPrice: '普通音频秒价',
+        audioReferenceVideoSecondPrice: '含参考视频音频秒价',
         videoPrice: '视频单价',
         unitPerSecond: '/ 秒',
         inputPrice: '输入',
@@ -113,7 +116,8 @@ export default {
         token: 'Token',
         perRequest: '按次',
         image: '图片（按次）',
-        video: '视频（按秒）'
+        video: '视频（按秒）',
+        audio: '音频（按秒）'
       },
       form: {
         name: '名称',
@@ -214,6 +218,9 @@ export default {
         defaultPerRequestPrice: '默认单次价格（未命中层级时使用）',
         defaultImagePrice: '默认图片价格（未命中层级时使用）',
         defaultVideoPrice: '默认视频每秒价格（未命中层级时使用）',
+        audioSecondPrice: '普通音频秒价',
+        audioReferenceVideoSecondPrice: '含参考视频音频秒价',
+        audioPricesRequired: '请配置普通及含参考视频的每秒价格（均可为 0）。',
         platformConfig: '平台配置',
         webSearchEmulation: 'Web Search 模拟',
         webSearchEmulationHint: '⚠️ 开启后该渠道下对应平台的账号将自动拦截 web_search 请求，请谨慎操作',

@@ -85,6 +85,22 @@ function section(id: string) {
 }
 
 describe('PlazaModelCards', () => {
+  it('shows both audio second prices using the effective group rate', async () => {
+    const model = tokenModel({ name: 'seed-audio-1.5', official_pricing: null })
+    model.pricing = {
+      ...model.pricing!, billing_mode: 'audio',
+      audio_second_price: 0.0375, audio_reference_video_second_price: 0.1125
+    }
+    const wrapper = mountCards([model], 3, 2, {
+      imageRateIndependent: true, imageRateMultiplier: 4, videoRateIndependent: true, videoRateMultiplier: 5
+    })
+    expect(wrapper.get(price('audio_second_price')).text()).toContain('$0.075')
+    expect(wrapper.get(price('audio_reference_video_second_price')).text()).toContain('$0.225')
+    const dialog = await openDetails(wrapper)
+    expect(dialog.get(price('audio_second_price')).text()).toContain('$0.075')
+    expect(dialog.get(price('audio_reference_video_second_price')).text()).toContain('$0.225')
+  })
+
   it('shows reference pricing at its fixed site-currency price alongside output and resolution prices', async () => {
     const model = tokenModel({ name: 'seedream-5.0-pro', official_pricing: null })
     const pricing = {

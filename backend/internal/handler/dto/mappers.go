@@ -756,6 +756,8 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		FirstTokenMs:              l.FirstTokenMs,
 		ImageCount:                l.ImageCount,
 		ReferenceImageCount:       l.ReferenceImageCount,
+		AudioDurationMS:           l.AudioDurationMS,
+		AudioReferenceVideo:       l.AudioReferenceVideo,
 		ReferenceImageCost:        referenceImageCost,
 		ImageSize:                 l.ImageSize,
 		ImageInputSize:            l.ImageInputSize,

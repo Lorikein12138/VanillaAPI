@@ -296,15 +296,16 @@ const previewImageUrl = ref('')
 const prioritizedGeminiModels = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3-flash-preview', 'gemini-3-pro-preview', 'gemini-2.0-flash']
 const supportsGeminiImageTest = computed(() => {
   const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gemini-') || !modelID.includes('-image')) return false
-
-  return props.account?.platform === 'gemini' || props.account?.platform === 'antigravity'
+  if (props.account?.platform !== 'gemini' && props.account?.platform !== 'antigravity') return false
+  const declared = availableModels.value.find((model) => model.id === selectedModelId.value)?.image_output
+  return declared ?? (modelID.startsWith('gemini-') && (modelID.includes('-image') || modelID === 'gemini-nano-banana-3'))
 })
 
 const supportsOpenAIImageTest = computed(() => {
   const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gpt-image-')) return false
-  return props.account?.platform === 'openai'
+  if (props.account?.platform !== 'openai') return false
+  const declared = availableModels.value.find((model) => model.id === selectedModelId.value)?.image_output
+  return declared ?? modelID.startsWith('gpt-image-')
 })
 
 const supportsImageTest = computed(() => supportsGeminiImageTest.value || supportsOpenAIImageTest.value)
