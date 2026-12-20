@@ -1,6 +1,7 @@
 <template>
   <div class="grid min-w-0 gap-5 lg:grid-cols-[14rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
-    <aside class="min-w-0">
+    <aside class="sticky top-20 z-20 flex min-w-0 flex-col gap-2 self-start bg-gray-50 dark:bg-dark-950 lg:max-h-[calc(100dvh-6rem)]">
+      <slot name="model-types" />
       <button
         ref="catalogTrigger"
         type="button"
@@ -13,8 +14,8 @@
       </button>
       <nav
         :aria-label="t('modelPlaza.filters.catalog')"
-        class="catalog-scroll space-y-1 rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800/60 lg:max-h-[65vh] lg:overflow-y-auto lg:overscroll-contain"
-        :class="sidebarOpen ? 'mt-2 lg:mt-0' : 'hidden lg:block'"
+        class="catalog-scroll min-h-0 max-h-[40dvh] space-y-1 overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white p-3 dark:border-dark-700 dark:bg-dark-800/60 lg:max-h-none"
+        :class="sidebarOpen ? 'block' : 'hidden lg:block'"
       >
         <button
           type="button"
