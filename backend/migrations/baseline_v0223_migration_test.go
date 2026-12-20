@@ -25,7 +25,8 @@ const (
 	referenceImagePricingMigration              = "260_reference_image_pricing.sql"
 	audioDurationPricingMigration               = "261_audio_duration_pricing.sql"
 	audioGenerationTasksMigration               = "262_audio_generation_tasks.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 11
+	channelOriginalCurrencyMigration            = "263_channel_pricing_original_currency.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 12
 )
 
 func isAccountTempUnschedulableMigration(name string) bool {
@@ -48,7 +49,8 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		referenceImagePricingMigration,
 		audioDurationPricingMigration,
 		audioGenerationTasksMigration,
-	}, names[len(names)-11:])
+		channelOriginalCurrencyMigration,
+	}, names[len(names)-12:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

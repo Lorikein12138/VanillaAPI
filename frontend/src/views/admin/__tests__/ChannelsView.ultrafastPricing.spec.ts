@@ -227,6 +227,10 @@ describe('ChannelsView Ultra Fast pricing', () => {
     wrapper.getComponent(PricingEntryCard).getComponent(Select).vm.$emit('update:modelValue', 'image')
     await flushPromises()
     await wrapper.getComponent(PricingEntryCard).get('input[type="number"]').setValue('0.1')
+    const currency = () => wrapper.getComponent(PricingEntryCard).findAllComponents(Select)[1]
+    currency().vm.$emit('update:modelValue', 'CNY')
+    await flushPromises()
+    expect(wrapper.getComponent(PricingEntryCard).text()).toContain('¥')
     const free = () => wrapper.get<HTMLInputElement>('input[aria-label="admin.channels.form.freeReferenceImages"]')
     const excess = () => wrapper.get<HTMLInputElement>('input[aria-label="admin.channels.form.excessImagePrice"]')
     await free().setValue('1')
@@ -236,12 +240,16 @@ describe('ChannelsView Ultra Fast pricing', () => {
     expect(create.mock.lastCall?.[0].model_pricing[0]).toMatchObject({
       billing_mode: 'image',
       per_request_price: 0.1,
+      original_currency: 'CNY',
       free_reference_images: 1,
       excess_image_price: 0.05
     })
 
     await clickButton(wrapper, 'common.edit')
     await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(currency().props('modelValue')).toBe('CNY')
+    currency().vm.$emit('update:modelValue', '')
+    await flushPromises()
     expect(free().element.value).toBe('1')
     expect(excess().element.value).toBe('0.05')
     await free().setValue('')
@@ -249,6 +257,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
     expect(update.mock.lastCall?.[1].model_pricing[0]).toMatchObject({
+      original_currency: '',
       free_reference_images: null,
       excess_image_price: null
     })
@@ -276,6 +285,7 @@ describe('ChannelsView Ultra Fast pricing', () => {
 
     const rulePricing = create.mock.lastCall?.[0].account_stats_pricing_rules[0].pricing[0]
     expect(rulePricing.models).toEqual(['gpt-image-2'])
+    expect(rulePricing).not.toHaveProperty('original_currency')
     expect(rulePricing).not.toHaveProperty('free_reference_images')
     expect(rulePricing).not.toHaveProperty('excess_image_price')
     wrapper.unmount()

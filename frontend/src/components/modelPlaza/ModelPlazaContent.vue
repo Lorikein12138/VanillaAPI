@@ -67,7 +67,6 @@
           v-for="g in filteredGroups"
           :key="g.id"
           :group="g"
-          :show-official-pricing="response?.model_plaza_show_official_pricing !== false"
         />
       </div>
       <div

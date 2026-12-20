@@ -427,10 +427,14 @@ func readChannelMonitorV2V0215SideEffectSnapshot(ctx context.Context, db *sql.DB
 	if err != nil {
 		return snapshot, err
 	}
-	// Historical schemas lack the optional reference-image and audio prices. Normalize
-	// their expected NULL defaults while retaining actual values in newer schemas.
+	// Supply defaults only for missing historical columns. The actual row on the
+	// right wins, so any changed price or non-inherited currency remains visible.
 	snapshot.ChannelModelPrices, err = readJSON(`
-		SELECT COALESCE(jsonb_agg((jsonb_build_object('free_reference_images', NULL, 'excess_image_price', NULL, 'audio_second_price', NULL, 'audio_reference_video_second_price', NULL) || to_jsonb(pricing_row)) - 'cache_write_12h_price' - 'ultrafast_multiplier'
+		SELECT COALESCE(jsonb_agg((jsonb_build_object(
+			'free_reference_images', NULL, 'excess_image_price', NULL,
+			'audio_second_price', NULL, 'audio_reference_video_second_price', NULL,
+			'original_currency', ''
+		) || to_jsonb(pricing_row)) - 'cache_write_12h_price' - 'ultrafast_multiplier'
 			ORDER BY pricing_row.channel_id, pricing_row.platform, pricing_row.id), '[]'::jsonb)::text
 		FROM public.channel_model_pricing AS pricing_row
 		JOIN public.channels AS channel_row ON channel_row.id = pricing_row.channel_id
@@ -466,6 +470,18 @@ func requireChannelMonitorV2V0215HistoryPreserved(t *testing.T, before, after ma
 		require.True(t, afterOK, "historical migration record missing after 245: %s", name)
 		require.Equal(t, beforeRecord, afterRecord, "241–244 checksum/applied_at must remain unchanged: %s", name)
 	}
+}
+
+func requireChannelMonitorV2V0215InheritedCurrency(t *testing.T, ctx context.Context, db *sql.DB, wantRows int) {
+	t.Helper()
+	// Read the migrated column directly so the snapshot default cannot mask a missing column.
+	var inherited int
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM public.channel_model_pricing AS p
+		JOIN public.channels AS c ON c.id = p.channel_id
+		WHERE c.name LIKE 'CMV2 V0215 %' AND p.original_currency = ''
+	`).Scan(&inherited))
+	require.Equal(t, wantRows, inherited, "migration 263 must preserve site currency inheritance for all historical prices")
 }
 
 func requireChannelMonitorV2V0215SideEffectSnapshotEqual(t *testing.T, before, after channelMonitorV2V0215SideEffectSnapshot) {
@@ -781,6 +797,7 @@ func TestChannelMonitorV2V0215PlatformReadsWithoutConfigSave(t *testing.T) {
 		require.NotEqual(t, "[]", sideEffectsBefore.Samples["channel_monitor_v2_metrics_rollup"], "300-second rollup sentinel must be present")
 
 		require.NoError(t, ApplyMigrations(ctx, fixture.db), "runner applies and commits migration 245")
+		requireChannelMonitorV2V0215InheritedCurrency(t, ctx, fixture.db, 2)
 		migrationRecordsAfterApply, err := readChannelMonitorV2V0215MigrationRecords(ctx, fixture.db)
 		require.NoError(t, err)
 		require.Len(t, migrationRecordsAfterApply, 5)

@@ -58,6 +58,7 @@ type updateChannelRequest struct {
 }
 
 type channelModelPricingRequest struct {
+	OriginalCurrency               string                     `json:"original_currency" binding:"omitempty,oneof=USD CNY"`
 	Platform                       string                     `json:"platform" binding:"omitempty,max=50"`
 	Models                         []string                   `json:"models" binding:"required,min=1,max=100"`
 	BillingMode                    string                     `json:"billing_mode" binding:"omitempty,oneof=token per_request image video audio"`
@@ -138,6 +139,7 @@ type channelResponse struct {
 }
 
 type channelModelPricingResponse struct {
+	OriginalCurrency               string                      `json:"original_currency,omitempty"`
 	ID                             int64                       `json:"id"`
 	Platform                       string                      `json:"platform"`
 	Models                         []string                    `json:"models"`
@@ -287,6 +289,7 @@ func pricingToResponse(p *service.ChannelModelPricing) channelModelPricingRespon
 		CacheReadPrice:                 p.CacheReadPrice,
 		FastMultiplier:                 p.FastMultiplier,
 		FlexMultiplier:                 p.FlexMultiplier,
+		OriginalCurrency:               p.OriginalCurrency,
 		UltrafastMultiplier:            p.UltrafastMultiplier,
 		ReasoningEffortMultipliers:     p.ReasoningEffortMultipliers,
 		ImageInputPrice:                p.ImageInputPrice,
@@ -376,8 +379,10 @@ func pricingRequestToService(reqs []channelModelPricingRequest, allowChannelMult
 				SortOrder:            iv.SortOrder,
 			})
 		}
+		var originalCurrency string
 		var fastMultiplier, flexMultiplier, ultrafastMultiplier *float64
 		if allowChannelMultipliers {
+			originalCurrency = r.OriginalCurrency
 			fastMultiplier = r.FastMultiplier
 			flexMultiplier = r.FlexMultiplier
 			ultrafastMultiplier = r.UltrafastMultiplier
@@ -394,6 +399,7 @@ func pricingRequestToService(reqs []channelModelPricingRequest, allowChannelMult
 			CacheReadPrice:                 r.CacheReadPrice,
 			FastMultiplier:                 fastMultiplier,
 			FlexMultiplier:                 flexMultiplier,
+			OriginalCurrency:               originalCurrency,
 			UltrafastMultiplier:            ultrafastMultiplier,
 			ReasoningEffortMultipliers:     r.ReasoningEffortMultipliers,
 			ImageInputPrice:                r.ImageInputPrice,

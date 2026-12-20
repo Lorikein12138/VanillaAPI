@@ -683,3 +683,18 @@ func TestGetModelDefaultPricing_OmitsUnsupportedCache1hPrice(t *testing.T) {
 	require.True(t, body.Data.Found)
 	require.Nil(t, body.Data.CacheWrite1hPrice)
 }
+
+func TestPricingOriginalCurrency(t *testing.T) {
+	for _, currency := range []string{"", "USD", "CNY", "EUR"} {
+		var req channelModelPricingRequest
+		require.NoError(t, json.Unmarshal([]byte(`{"models":["same"],"original_currency":"`+currency+`"}`), &req))
+		pricing := pricingRequestToService([]channelModelPricingRequest{req}, true)
+		if currency == "EUR" {
+			require.Error(t, binding.Validator.ValidateStruct(&req))
+			continue
+		}
+		require.NoError(t, binding.Validator.ValidateStruct(&req))
+		require.Equal(t, currency, pricingToResponse(&pricing[0]).OriginalCurrency)
+		require.Empty(t, pricingRequestToService([]channelModelPricingRequest{req}, false)[0].OriginalCurrency)
+	}
+}

@@ -36,18 +36,6 @@ func NewModelPlazaHandler(
 	}
 }
 
-// modelPlazaOfficialPricing 官方参考价（USD per token，与计费目录同源）。
-type modelPlazaOfficialPricing struct {
-	InputPrice         *float64 `json:"input_price"`
-	OutputPrice        *float64 `json:"output_price"`
-	CacheWritePrice    *float64 `json:"cache_write_price"`
-	CacheWrite1hPrice  *float64 `json:"cache_write_1h_price,omitempty"`
-	CacheWrite12hPrice *float64 `json:"cache_write_12h_price,omitempty"`
-	CacheReadPrice     *float64 `json:"cache_read_price"`
-	// Intervals 官方长上下文阶梯，仅多档模型给出。
-	Intervals []userPricingIntervalDTO `json:"intervals,omitempty"`
-}
-
 // modelPlazaTimePricingPeriod 分时倍率时段（配置时区当天 [start, end)）。
 type modelPlazaTimePricingPeriod struct {
 	StartTime  string  `json:"start_time"`
@@ -63,12 +51,13 @@ type modelPlazaTimePricing struct {
 	Periods      []modelPlazaTimePricingPeriod `json:"periods"`
 }
 
-// modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
+// modelPlazaModel 广场模型条目，仅展示渠道原价和实付定价。
 type modelPlazaModel struct {
-	Name            string                     `json:"name"`
-	Platform        string                     `json:"platform"`
-	Pricing         *userSupportedModelPricing `json:"pricing"`
-	OfficialPricing *modelPlazaOfficialPricing `json:"official_pricing"`
+	Name             string                     `json:"name"`
+	Platform         string                     `json:"platform"`
+	Pricing          *userSupportedModelPricing `json:"pricing"`
+	OriginalCurrency string                     `json:"original_currency,omitempty"`
+	OriginalPricing  *userSupportedModelPricing `json:"original_pricing,omitempty"`
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
@@ -107,10 +96,9 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
-	DisplayPlatformIcons          map[string]string `json:"display_platform_icons,omitempty"`
-	ModelPlazaShowOfficialPricing bool              `json:"model_plaza_show_official_pricing"`
-	Description                   string            `json:"description"`
-	Groups                        []modelPlazaGroup `json:"groups"`
+	DisplayPlatformIcons map[string]string `json:"display_platform_icons,omitempty"`
+	Description          string            `json:"description"`
+	Groups               []modelPlazaGroup `json:"groups"`
 }
 
 // Get 返回模型广场数据。
@@ -132,7 +120,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.plazaService.ListGroups(c.Request.Context(), rt.ShowOfficialPricing)
+	groups, err := h.plazaService.ListGroups(c.Request.Context(), false)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -168,10 +156,9 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	c.Writer.Header().Add("Vary", "Accept-Language")
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
 	response.Success(c, modelPlazaResponse{
-		ModelPlazaShowOfficialPricing: rt.ShowOfficialPricing,
-		Description:                   rt.Description,
-		Groups:                        out,
-		DisplayPlatformIcons:          icons,
+		Description:          rt.Description,
+		Groups:               out,
+		DisplayPlatformIcons: icons,
 	})
 }
 
@@ -215,11 +202,16 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
 		m := &g.Models[i]
+		var currency string
+		if m.OriginalPricing != nil {
+			currency = m.OriginalPricing.OriginalCurrency
+		}
 		models = append(models, modelPlazaModel{
+			OriginalCurrency: currency,
 			Name:             m.Name,
 			Platform:         m.Platform,
 			Pricing:          toUserPricing(m.Pricing),
-			OfficialPricing:  toModelPlazaOfficialPricing(m.OfficialPricing),
+			OriginalPricing:  toUserPricing(m.OriginalPricing),
 			LongContextBasis: string(m.LongContextBasis),
 			TimePricing:      toModelPlazaTimePricing(m.TimePricing),
 		})
@@ -265,20 +257,4 @@ func toModelPlazaTimePricing(p *service.TimePricingSchedule) *modelPlazaTimePric
 		})
 	}
 	return &modelPlazaTimePricing{Timezone: p.Timezone, WeekdaysOnly: p.WeekdaysOnly, Periods: periods}
-}
-
-// toModelPlazaOfficialPricing 转换官方参考价；nil 透传（前端显示 "-"）。
-func toModelPlazaOfficialPricing(p *service.PlazaOfficialPricing) *modelPlazaOfficialPricing {
-	if p == nil {
-		return nil
-	}
-	return &modelPlazaOfficialPricing{
-		InputPrice:         p.InputPrice,
-		OutputPrice:        p.OutputPrice,
-		CacheWritePrice:    p.CacheWritePrice,
-		CacheWrite1hPrice:  p.CacheWrite1hPrice,
-		CacheWrite12hPrice: p.CacheWrite12hPrice,
-		CacheReadPrice:     p.CacheReadPrice,
-		Intervals:          toUserPricingIntervals(p.Intervals),
-	}
 }

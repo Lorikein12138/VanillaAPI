@@ -7406,22 +7406,6 @@
               <Toggle v-model="form.model_plaza_require_auth" />
             </div>
 
-            <div v-if="form.model_plaza_enabled" class="flex items-center justify-between">
-              <div>
-                <label for="model-plaza-show-official-pricing" class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {{ t('admin.settings.features.modelPlaza.showOfficialPricing') }}
-                </label>
-                <p id="model-plaza-show-official-pricing-hint" class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  {{ t('admin.settings.features.modelPlaza.showOfficialPricingHint') }}
-                </p>
-              </div>
-              <Toggle
-                id="model-plaza-show-official-pricing"
-                aria-describedby="model-plaza-show-official-pricing-hint"
-                v-model="form.model_plaza_show_official_pricing"
-              />
-            </div>
-
             <div v-if="form.model_plaza_enabled">
               <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
                 {{ t('admin.settings.features.modelPlaza.priceDescription') }}
@@ -9816,6 +9800,7 @@ interface DefaultSubscriptionGroupOption {
 
 type SettingsForm = Omit<
   SystemSettings,
+  | "model_plaza_show_official_pricing"
   | "wechat_connect_open_enabled"
   | "wechat_connect_mp_enabled"
   | "wechat_connect_mobile_enabled"
@@ -10171,7 +10156,6 @@ const form = reactive<SettingsForm>({
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
   model_plaza_require_auth: false,
-  model_plaza_show_official_pricing: true,
   model_plaza_description: '',
   // Plugin management menu visibility; plugin runtime is unaffected.
   plugin_management_enabled: false,
@@ -11942,7 +11926,6 @@ async function saveSettings() {
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,
-      model_plaza_show_official_pricing: form.model_plaza_show_official_pricing,
       model_plaza_description: form.model_plaza_description,
       plugin_management_enabled: form.plugin_management_enabled,
       // Affiliate (邀请返利) feature switch

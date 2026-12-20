@@ -30,7 +30,8 @@ const (
 	referenceImagePricingMigration           = "260_reference_image_pricing.sql"
 	audioDurationPricingMigration            = "261_audio_duration_pricing.sql"
 	audioGenerationTasksMigration            = "262_audio_generation_tasks.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 7
+	channelOriginalCurrencyMigration         = "263_channel_pricing_original_currency.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 8
 )
 
 type baselineV0228MigrationRecord struct {
@@ -110,7 +111,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				prior := make(fstest.MapFS)
 				for _, name := range names {
 					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
-						name != audioDurationPricingMigration && name != audioGenerationTasksMigration {
+						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -161,6 +162,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			require.Contains(t, after, referenceImagePricingMigration)
 			require.Contains(t, after, audioDurationPricingMigration)
 			require.Contains(t, after, audioGenerationTasksMigration)
+			require.Contains(t, after, channelOriginalCurrencyMigration)
 			var referenceColumns int
 			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
                 WHERE table_schema = 'public' AND (

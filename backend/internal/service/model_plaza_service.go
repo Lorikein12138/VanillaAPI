@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -25,6 +26,7 @@ type PlazaModel struct {
 	Name            string
 	Platform        string
 	Pricing         *ChannelModelPricing
+	OriginalPricing *ChannelModelPricing // 渠道配置，不含目录兜底、分组覆盖或倍率。
 	OfficialPricing *PlazaOfficialPricing
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
@@ -196,6 +198,8 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
+		// 全局回落会替换 Pricing 指针，保留原始渠道条目用于价格对照。
+		configured := slices.Clone(supported)
 		fillGlobalPricingFallback(s.pricingService, supported)
 
 		for _, gid := range ch.GroupIDs {
@@ -226,14 +230,16 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 					// 先见者胜；仅当已存条目无定价而新条目有定价时升级。
 					if pg.Models[at].Pricing == nil && m.Pricing != nil {
 						pg.Models[at].Pricing = m.Pricing
+						pg.Models[at].OriginalPricing = configured[j].Pricing
 					}
 					continue
 				}
 				idx[key] = len(pg.Models)
 				pg.Models = append(pg.Models, PlazaModel{
-					Name:     m.Name,
-					Platform: m.Platform,
-					Pricing:  m.Pricing,
+					Name:            m.Name,
+					Platform:        m.Platform,
+					Pricing:         m.Pricing,
+					OriginalPricing: configured[j].Pricing,
 				})
 			}
 		}
@@ -289,19 +295,23 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 		}
 		referencePricing = s.resolver.lookupChannelPricingNormalized(ctx, g.ID, model)
 		// 音频固定秒价沿用实际扣费的配置价优先级，而不是客户端别名的 token 价。
-		audioCtx := ctx
+		targetCtx := ctx
 		if g.Platform == PlatformComposite {
-			audioCtx = WithResolvedTargetPlatform(ctx, m.Platform)
+			targetCtx = WithResolvedTargetPlatform(ctx, m.Platform)
 		}
-		audioMapping := channel.ResolveChannelMapping(audioCtx, g.ID, m.Name)
+		audioMapping := channel.ResolveChannelMapping(targetCtx, g.ID, m.Name)
 		primary := m.Name
 		if audioMapping.BillingModelSource != BillingModelSourceRequested && audioMapping.MappedModel != "" {
 			primary = audioMapping.MappedModel
 		}
 		for _, candidate := range usageBillingModelCandidates(primary, audioMapping.MappedModel, m.Name) {
+			channelPricing := s.resolver.lookupChannelPricingNormalized(targetCtx, g.ID, candidate)
+			if channelPricing != nil {
+				m.OriginalPricing = channelPricing
+			}
 			pricing := matchGroupModelPricing(g, candidate)
 			if pricing == nil {
-				pricing = s.resolver.lookupChannelPricingNormalized(audioCtx, g.ID, candidate)
+				pricing = channelPricing
 			}
 			if pricing == nil {
 				continue

@@ -50,6 +50,7 @@ var baselineV0216CurrentMigrationNames = []string{
 	referenceImagePricingMigration,
 	audioDurationPricingMigration,
 	audioGenerationTasksMigration,
+	channelOriginalCurrencyMigration,
 }
 
 type baselineV0216MigrationRecord struct {
@@ -282,6 +283,7 @@ func TestBaselineV0216UpgradePreservesHistory(t *testing.T) {
 	require.True(t, t.Run("current-repository-after-upgrade-311", func(t *testing.T) {
 		require.NoError(t, ApplyMigrations(ctx, fixture.db))
 		afterRecords := baselineV0216RequireCurrentMigrationHistory(t, ctx, fixture.db, historicalRecords)
+		requireChannelMonitorV2V0215InheritedCurrency(t, ctx, fixture.db, 1)
 		baselineV0216RequireNewSchema(t, ctx, fixture.db)
 		requireImageGeneration(t, true, "current-311")
 		requirePreserved(t, "current-311")

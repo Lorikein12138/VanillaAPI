@@ -273,6 +273,12 @@ func TestListPlazaGroups_AudioMappedPricing(t *testing.T) {
 			require.Equal(t, "public-audio", model.Name)
 			require.NotNil(t, model.Pricing)
 			require.Equal(t, BillingModeAudio, model.Pricing.BillingMode)
+			require.NotNil(t, model.OriginalPricing)
+			wantOriginal := tc.want
+			if tc.groupOverride {
+				wantOriginal = 0.0375
+			}
+			require.Equal(t, wantOriginal, *model.OriginalPricing.AudioSecondPrice)
 			require.Equal(t, tc.want, *model.Pricing.AudioSecondPrice)
 			require.InDelta(t, tc.want*3, *model.Pricing.AudioReferenceVideoSecondPrice, 1e-12)
 		})
@@ -681,6 +687,7 @@ func TestListPlazaGroups_CompositeAndOrdinaryGroupsDoNotLeakPlatforms(t *testing
 	require.Len(t, byName["anthropic-only"].Models, 1)
 	require.Equal(t, []PlazaModel{{
 		Name: "claude-sonnet", Platform: PlatformAnthropic, Pricing: byName["anthropic-only"].Models[0].Pricing,
+		OriginalPricing: byName["anthropic-only"].Models[0].Pricing,
 	}}, byName["anthropic-only"].Models)
 	require.Len(t, byName["composite"].Models, 2)
 	require.Equal(t, []string{"claude-sonnet", "gpt-5"}, []string{
@@ -719,6 +726,24 @@ func TestListPlazaGroups_SortedByRateMultiplierAsc(t *testing.T) {
 	require.Equal(t, "cheap", out[0].Name, "倍率低者在前")
 	require.Equal(t, "a-standard", out[1].Name, "同倍率按名称")
 	require.Equal(t, "b-standard", out[2].Name)
+}
+
+func TestListPlazaGroups_GlobalFallbackIsNotOriginalPricing(t *testing.T) {
+	pricing := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		"catalog-only": {Mode: "chat", InputCostPerToken: 3e-6, OutputCostPerToken: 15e-6},
+	})
+	channel := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{10},
+		ModelMapping: map[string]map[string]string{PlatformAnthropic: {"catalog-only": "catalog-only"}},
+	}
+	svc := newPlazaService([]Channel{channel}, []Group{{ID: 10, Platform: PlatformAnthropic}}, pricing)
+	out, err := svc.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Models, 1)
+	model := out[0].Models[0]
+	require.NotNil(t, model.Pricing)
+	require.Nil(t, model.OriginalPricing)
+	require.Nil(t, model.OfficialPricing)
 }
 
 func TestListPlazaGroups_OfficialPricingFill(t *testing.T) {
@@ -1031,6 +1056,8 @@ func TestListGroups_GroupTokenCardOverridesChannelPricing(t *testing.T) {
 	out, err := svc.ListGroups(context.Background(), true)
 	require.NoError(t, err)
 	m := out[0].Models[0]
+	require.NotNil(t, m.OriginalPricing)
+	require.Equal(t, 3e-6, *m.OriginalPricing.InputPrice)
 	require.InDelta(t, 1e-6, *m.Pricing.InputPrice, 1e-15, "分组价卡优先于渠道平价")
 	require.InDelta(t, 15e-6, *m.Pricing.OutputPrice, 1e-15, "卡未配置的项回落目录价")
 	require.Empty(t, m.Pricing.Intervals)
@@ -1497,4 +1524,26 @@ func TestBuiltinFallbackWarnOnlyForUnconfiguredBilling(t *testing.T) {
 	_, err = billing.GetModelPricing(model)
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(logs.String(), "Using fallback pricing for model: "))
+}
+
+func TestListPlazaGroups_OriginalCurrencyByChannel(t *testing.T) {
+	var channels []Channel
+	var groups []Group
+	currencies := []string{"", "CNY", "USD"}
+	for i, currency := range currencies {
+		id := int64(i + 1)
+		ch := plazaPricedChannel(id, "channel", []int64{id}, "openai", "same")
+		ch.ModelPricing[0].OriginalCurrency = currency
+		channels = append(channels, ch)
+		groups = append(groups, Group{ID: id, Platform: "openai", RateMultiplier: 2})
+	}
+	out, err := newPlazaService(channels, groups, nil).ListGroups(context.Background(), true)
+	require.NoError(t, err)
+	require.Len(t, out, 3)
+	for _, g := range out {
+		require.Equal(t, currencies[g.ID-1], g.Models[0].OriginalPricing.OriginalCurrency)
+		require.Equal(t, 3e-6, *g.Models[0].Pricing.InputPrice)
+	}
+	channels[0].ModelPricing[0].OriginalCurrency = "EUR"
+	require.Error(t, validateChannelConfig(channels[0].ModelPricing, nil))
 }

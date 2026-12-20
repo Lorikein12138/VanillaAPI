@@ -41,13 +41,6 @@ function tokenModel(overrides: Partial<PlazaModel> = {}): PlazaModel {
       per_request_price: null,
       intervals: []
     },
-    official_pricing: {
-      input_price: 3e-6,
-      output_price: 1.5e-5,
-      cache_write_price: 3.75e-6,
-      cache_write_1h_price: 6e-6,
-      cache_read_price: 3e-7
-    },
     ...overrides
   }
 }
@@ -85,24 +78,68 @@ function section(id: string) {
 }
 
 describe('PlazaModelCards', () => {
+  it('ignores reference prices from legacy API responses', async () => {
+    const model = { ...tokenModel(), official_pricing: { input_price: 987e-6 } }
+    const dialog = await openDetails(mountCards([model], 1))
+    expect(dialog.find(section('official')).exists()).toBe(false)
+    expect(dialog.text()).not.toContain('987.00')
+  })
+
+  it('omits unavailable cache rows but preserves explicit zero prices in the paid column', async () => {
+    const model = tokenModel()
+    model.pricing!.cache_write_price = null
+    model.pricing!.cache_read_price = 0
+    const dialog = await openDetails(mountCards([model], 2))
+    const paid = dialog.get(section('paid'))
+    expect(paid.find(price('cache_write_price')).exists()).toBe(false)
+    expect(paid.get(price('cache_read_price')).text()).toBe('$0.00')
+  })
+
+  it('labels original and paid columns independently without converting values', async () => {
+    const model = tokenModel()
+    model.original_currency = 'CNY'
+    model.original_pricing = { ...model.pricing!, output_price: 9e-6 }
+    const dialog = await openDetails(mountCards([model], 2, 0.5))
+    const paid = dialog.get(section('paid'))
+    expect(paid.get('[data-original-field="output_price"]').text()).toBe('¥9.00')
+    expect(paid.get(price('output_price')).text()).toBe('$7.50')
+    expect(paid.get('thead').text()).toContain('¥ / 1M tokens')
+    expect(paid.get('thead').text()).toContain('$ / 1M tokens')
+  })
+
+  it('compares channel configuration with paid prices without inferring missing prices', async () => {
+    const model = tokenModel()
+    model.original_pricing = { ...model.pricing!, input_price: 0, output_price: 9e-6, cache_read_price: null }
+    const dialog = await openDetails(mountCards([model], 2, 0.5))
+    const paid = dialog.get(section('paid'))
+    expect(paid.get('[data-original-field="input_price"]').text()).toBe('$0.00')
+    expect(paid.get('[data-original-field="output_price"]').text()).toBe('$9.00')
+    expect(paid.get('[data-original-field="cache_read_price"]').text()).toBe('-')
+    expect(paid.get(price('output_price')).text()).toBe('$7.50')
+  })
+
   it('shows both audio second prices using the effective group rate', async () => {
-    const model = tokenModel({ name: 'seed-audio-1.5', official_pricing: null })
+    const model = tokenModel({ name: 'seed-audio-1.5' })
     model.pricing = {
       ...model.pricing!, billing_mode: 'audio',
       audio_second_price: 0.0375, audio_reference_video_second_price: 0.1125
     }
+    model.original_currency = 'CNY'
+    model.original_pricing = { ...model.pricing, audio_second_price: 0.025, audio_reference_video_second_price: 0.075 }
     const wrapper = mountCards([model], 3, 2, {
       imageRateIndependent: true, imageRateMultiplier: 4, videoRateIndependent: true, videoRateMultiplier: 5
     })
     expect(wrapper.get(price('audio_second_price')).text()).toContain('$0.075')
     expect(wrapper.get(price('audio_reference_video_second_price')).text()).toContain('$0.225')
     const dialog = await openDetails(wrapper)
+    expect(dialog.get('[data-original-field="audio_second_price"]').text()).toContain('¥0.025')
+    expect(dialog.get('[data-original-field="audio_reference_video_second_price"]').text()).toContain('¥0.075')
     expect(dialog.get(price('audio_second_price')).text()).toContain('$0.075')
     expect(dialog.get(price('audio_reference_video_second_price')).text()).toContain('$0.225')
   })
 
   it('shows reference pricing at its fixed site-currency price alongside output and resolution prices', async () => {
-    const model = tokenModel({ name: 'seedream-5.0-pro', official_pricing: null })
+    const model = tokenModel({ name: 'seedream-5.0-pro' })
     const pricing = {
       ...model.pricing!,
       billing_mode: 'image' as const,
@@ -115,10 +152,14 @@ describe('PlazaModelCards', () => {
       }]
     }
     model.pricing = pricing
+    model.original_pricing = pricing
+    model.original_currency = 'CNY'
     const dialog = await openDetails(mountCards([model], 3, null, {
       imageRateIndependent: true, imageRateMultiplier: 2
     }))
 
+    expect(dialog.get('[data-original-field="excess_image_price"]').text()).toContain('¥0.05')
+    expect(dialog.get(section('resolution')).get('[data-original-field]').text()).toContain('¥0.10')
     expect(dialog.get(price('free_reference_images')).text()).toBe('1')
     expect(dialog.get(price('excess_image_price')).text()).toContain('$0.05')
     expect(dialog.get(section('paid')).text()).toContain('$0.20')
@@ -166,7 +207,7 @@ describe('PlazaModelCards', () => {
     }
   })
 
-  it('reactively uses CNY for site units and prices while preserving official USD and price precision', async () => {
+  it('reactively uses CNY for site units and prices while preserving price precision', async () => {
     const model = tokenModel()
     model.pricing!.input_price = 1.25e-8
     const wrapper = mountCards([model], 1)
@@ -177,9 +218,7 @@ describe('PlazaModelCards', () => {
       await nextTick()
       expect(wrapper.get(price('input_price')).text()).toBe('¥0.0125')
       expect(wrapper.get(price('output_price')).text()).toBe('¥15.00')
-      expect(dialog.get(section('official')).get(price('input_price')).text()).toBe('$3.00')
       expect(dialog.get(section('paid')).text()).toContain('¥ / 1M tokens')
-      expect(dialog.get(section('official')).text()).toContain('$ / 1M tokens')
     } finally {
       wrapper.unmount()
       setSiteDisplayCurrency('USD')
@@ -228,16 +267,13 @@ describe('PlazaModelCards', () => {
     model.pricing!.cache_write_price = null
     model.pricing!.cache_write_12h_price = 2e-6
     model.pricing!.cache_read_price = null
-    model.official_pricing = { input_price: 1e-6, output_price: 5e-6, cache_write_price: null, cache_write_12h_price: 4e-6, cache_read_price: null }
     if (intervals) {
       model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null, cache_write_12h_price: 2e-6, cache_read_price: null, per_request_price: null }]
-      model.official_pricing.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 1e-6, output_price: 5e-6, cache_write_price: null, cache_write_12h_price: 4e-6, cache_read_price: null, per_request_price: null }]
     }
     const wrapper = mountCards([model], 0.5)
     try {
       const dialog = await openDetails(wrapper)
       expect(dialog.get(section(intervals ? 'context' : 'paid')).get(price('cache_write_12h_price')).text()).toBe('$1.00')
-      expect(dialog.get(section('official')).get(price('cache_write_12h_price')).text()).toBe('$4.00')
       expect(dialog.find(price('cache_write_1h_price')).exists()).toBe(false)
     } finally {
       wrapper.unmount()
@@ -252,7 +288,7 @@ describe('PlazaModelCards', () => {
     { enabled: false, multiplier: 1, userRate: 0.05, expected: 0.05 },
     { enabled: false, multiplier: 1, userRate: null, expected: 0.15 }
   ])('uses the video billing multiplier $expected when independent=$enabled', async (tc) => {
-    const model = tokenModel({ name: 'video-test', official_pricing: null })
+    const model = tokenModel({ name: 'video-test' })
     model.pricing!.billing_mode = 'video'
     model.pricing!.per_request_price = 2
     const wrapper = mountCards([model], 0.15, tc.userRate, {
@@ -271,18 +307,40 @@ describe('PlazaModelCards', () => {
     }
   })
 
+  it.each([null, 0, 2])('uses only an explicit 8K original image price (%s)', async original => {
+    const model = tokenModel()
+    const tier = { ...model.pricing!, min_tokens: 0, max_tokens: null, tier_label: '8K', per_request_price: 4 }
+    model.pricing = { ...model.pricing!, billing_mode: 'image', intervals: [tier] }
+    model.original_pricing = {
+      ...model.pricing, per_request_price: 1,
+      intervals: original == null ? [] : [{ ...tier, per_request_price: original }]
+    }
+    const dialog = await openDetails(mountCards([model], 1))
+    for (const id of ['paid', 'resolution']) {
+      const block = dialog.get(section(id))
+      expect(block.get('[data-original-field]').text()).toContain(original == null ? '-' : '$' + original.toFixed(2))
+      expect(block.get('[data-price-field]').text()).toContain('$4.00')
+    }
+  })
+
   it('applies video independent rates to resolution tiers', async () => {
-    const model = tokenModel({ name: 'video-tier-test', official_pricing: null })
+    const model = tokenModel({ name: 'video-tier-test' })
     model.pricing!.billing_mode = 'video'
     model.pricing!.intervals = [{
       min_tokens: 0, max_tokens: null, tier_label: '720p',
       input_price: null, output_price: null, cache_write_price: null,
       cache_read_price: null, per_request_price: 2
     }]
+    model.original_pricing = {
+      ...model.pricing!, intervals: [{ ...model.pricing!.intervals[0], per_request_price: 3 }]
+    }
     const wrapper = mountCards([model], 0.15, 0.05, {
       videoRateIndependent: true, videoRateMultiplier: 0.5
     })
-    expect((await openDetails(wrapper)).get(section('resolution')).text()).toContain('720p')
+    const resolution = (await openDetails(wrapper)).get(section('resolution'))
+    expect(resolution.text()).toContain('720p')
+    expect(resolution.get('[data-original-field]').text()).toContain('$3.00')
+    expect(resolution.get('[data-price-field]').text()).toContain('$1.00')
     expect(wrapper.text()).toContain('$1.00')
     wrapper.unmount()
   })
@@ -322,15 +380,14 @@ describe('PlazaModelCards', () => {
     expect(wrapper.findAll('[data-reasoning-effort]').map(badge => badge.attributes('data-reasoning-effort'))).toEqual(['low'])
   })
 
-  it('倍率 ≠ 1 时价格列为折后实付价,官方价列保持原价', async () => {
+  it('倍率 ≠ 1 时价格列为折后实付价', async () => {
     const wrapper = mountCards([tokenModel()], 0.5)
     const text = (await openDetails(wrapper)).text()
     // 实付 = 3 × 0.5 / 15 × 0.5
     expect(text).toContain('$1.50')
     expect(text).toContain('$7.50')
-    // 官方价原值仍在(官方列不乘倍率)
-    expect(text).toContain('$3.00')
-    expect(text).toContain('$15.00')
+    expect(text).not.toContain('$3.00')
+    expect(text).not.toContain('$15.00')
     expect(text).toContain('0.5x')
   })
 
@@ -348,35 +405,7 @@ describe('PlazaModelCards', () => {
     expect(text).toContain('0.8x')
   })
 
-  it('模型按官方输出价从高到低排序,无官方价的排最后', () => {
-    const expensive = tokenModel({
-      name: 'model-expensive',
-      official_pricing: {
-        input_price: 1e-5,
-        output_price: 7.5e-5,
-        cache_write_price: null,
-        cache_write_1h_price: null,
-        cache_read_price: null
-      }
-    })
-    const cheap = tokenModel({
-      name: 'model-cheap',
-      official_pricing: {
-        input_price: 1e-6,
-        output_price: 5e-6,
-        cache_write_price: null,
-        cache_write_1h_price: null,
-        cache_read_price: null
-      }
-    })
-    const noOfficial = tokenModel({ name: 'model-no-official', official_pricing: null })
-
-    const wrapper = mountCards([cheap, noOfficial, expensive], 1)
-    const names = wrapper.findAll('li > div > h3').map(heading => heading.text())
-    expect(names).toEqual(['model-expensive', 'model-cheap', 'model-no-official'])
-  })
-
-  it('官方输出价相同时按模型名降序(新版本号在前)', () => {
+  it('按模型名降序(新版本号在前)', () => {
     const older = tokenModel({ name: 'gpt-5.5' })
     const newer = tokenModel({ name: 'gpt-5.6-sol' })
 
@@ -385,8 +414,7 @@ describe('PlazaModelCards', () => {
     expect(names).toEqual(['gpt-5.6-sol', 'gpt-5.5'])
   })
 
-  it('按图片/按次计费的模型沉到末尾,不与 token 模型按官方价混排', () => {
-    // 官方输出价 $10,介于下面两个 token 模型之间,但因计费模式不同应排最后
+  it('按图片/按次计费的模型沉到末尾', () => {
     const image = tokenModel({
       name: 'gpt-image-2',
       pricing: {
@@ -399,34 +427,13 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.002,
         intervals: []
-      },
-      official_pricing: {
-        input_price: 5e-6,
-        output_price: 1e-5,
-        cache_write_price: null,
-        cache_write_1h_price: null,
-        cache_read_price: 1.25e-6
       }
     })
     const pricier = tokenModel({
       name: 'gpt-5.6-terra',
-      official_pricing: {
-        input_price: 2.5e-6,
-        output_price: 1.5e-5,
-        cache_write_price: null,
-        cache_write_1h_price: null,
-        cache_read_price: null
-      }
     })
     const cheaper = tokenModel({
       name: 'gpt-5.6-luna',
-      official_pricing: {
-        input_price: 1e-6,
-        output_price: 6e-6,
-        cache_write_price: null,
-        cache_write_1h_price: null,
-        cache_read_price: null
-      }
     })
 
     const wrapper = mountCards([pricier, image, cheaper], 1)
@@ -437,21 +444,11 @@ describe('PlazaModelCards', () => {
     expect(names[2]).toContain('gpt-image-2')
   })
 
-  it('详情按实付和官方参考价分区展示输入输出和缓存价格', async () => {
+  it('详情展示实付的输入输出和缓存价格', async () => {
     const wrapper = mountCards([tokenModel()], 1)
     expect(wrapper.findAll('li dd')).toHaveLength(4)
     const dialog = await openDetails(wrapper)
-    expect(dialog.get(section('paid')).findAll('dd')).toHaveLength(4)
-    expect(dialog.get(section('official')).findAll('dd')).toHaveLength(5)
-  })
-
-  it('官方价显示 1 小时缓存写入价，缺少官方数据时说明定价未配置', async () => {
-    const withOfficial = await openDetails(mountCards([tokenModel()], 1))
-    expect(withOfficial.get(section('official')).get(price('cache_write_1h_price')).text()).toBe('$6.00')
-    const withoutOfficial = await openDetails(mountCards([tokenModel({ official_pricing: null })], 1))
-    const reference = withoutOfficial.get(section('official'))
-    expect(reference.text()).toContain('modelPlaza.detail.noPricing')
-    expect(reference.find('dd').exists()).toBe(false)
+    expect(dialog.get(section('paid')).findAll('[data-price-field]')).toHaveLength(4)
   })
 
   it('实付价分别展示自定义 5m 与 1h 缓存写入价', async () => {
@@ -464,7 +461,7 @@ describe('PlazaModelCards', () => {
     expect(wrapper.get(price('cache_write_1h_price')).text()).toBe('$7.00')
   })
 
-  it('per_request 模型按单次价 × 倍率展示,官方价列显示 -', () => {
+  it('per_request 模型按单次价 × 倍率展示', () => {
     const model = tokenModel({
       name: 'search-tool',
       pricing: {
@@ -477,8 +474,7 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.04,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 0.5)
     const text = wrapper.text()
@@ -502,8 +498,7 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.08,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 0.15, 0.1, {
       videoRateIndependent: true,
@@ -531,8 +526,7 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.08,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 0.15, 0.1, {
       videoRateIndependent: true,
@@ -556,8 +550,7 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.08,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
 
     const closed = mountCards([model], 0.15, 0.1, {
@@ -585,8 +578,7 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.08,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 1)
     const text = wrapper.text()
@@ -670,8 +662,7 @@ describe('PlazaModelCards', () => {
           cache_read_multiplier: 2,
           per_request_price: null
         }]
-      },
-      official_pricing: null
+      }
     })
 
     const text = (await openDetails(mountCards([model], 1))).get(section('context')).text()
@@ -714,8 +705,7 @@ describe('PlazaModelCards', () => {
             per_request_price: 0.02
           }
         ]
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 0.1, null, {
       imageRateIndependent: true,
@@ -743,8 +733,7 @@ describe('PlazaModelCards', () => {
         image_output_price: null,
         per_request_price: 0.2,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 0.1, null, { imageRateIndependent: false })
     const text = wrapper.text()
@@ -788,8 +777,7 @@ describe('PlazaModelCards', () => {
             per_request_price: 0.02
           }
         ]
-      },
-      official_pricing: null
+      }
     })
     const wrapper = mountCards([model], 0.1)
     expect(wrapper.text()).toContain('$0.001')
@@ -869,17 +857,51 @@ describe('PlazaModelCards 长上下文阶梯', () => {
         per_request_price: null,
         intervals: ladderIntervals()
       },
-      official_pricing: {
-        input_price: 5e-6,
-        output_price: 3e-5,
-        cache_write_price: 6.25e-6,
-        cache_read_price: 5e-7,
-        intervals: ladderIntervals()
-      },
       long_context_basis: 'whole_request',
       ...overrides
     })
   }
+
+  it.each([false, true])('preserves all original boundaries with flat or differently tiered paid pricing (%s)', async flat => {
+    const model = ladderModel()
+    model.original_pricing = {
+      ...model.pricing!,
+      intervals: [
+        { ...ladderIntervals()[0], max_tokens: 100000, tier_label: '≤100K', input_price: 2e-6 },
+        { ...ladderIntervals()[1], min_tokens: 100000, tier_label: '>100K', input_price: 4e-6 }
+      ]
+    }
+    if (flat) model.pricing!.intervals = []
+    const dialog = await openDetails(mountCards([model], 0.5))
+    const context = dialog.get(section('context'))
+    expect(context.get('[role="region"]').attributes('tabindex')).toBe('0')
+    expect(context.findAll('th[scope=colgroup]').map(cell => cell.text())).toEqual(
+      flat ? ['≤100K', '>100K'] : ['≤100K', '100K–272K', '>272K']
+    )
+    expect(context.findAll('[data-original-field="input_price"]').map(cell => cell.text())).toEqual(
+      flat ? ['$2.00', '$4.00'] : ['$2.00', '$4.00', '$4.00']
+    )
+    expect(context.findAll(price('input_price')).map(cell => cell.text())).toEqual(
+      flat ? ['$2.50', '$2.50'] : ['$2.50', '$2.50', '$5.00']
+    )
+  })
+
+  it('compares corresponding context tiers, including zero and multiplier-based channel prices', async () => {
+    const model = ladderModel()
+    model.original_currency = 'CNY'
+    model.original_pricing = {
+      ...model.pricing!, input_price: 4e-6,
+      intervals: [
+        { ...ladderIntervals()[1], input_price: null, input_multiplier: 3 },
+        { ...ladderIntervals()[0], input_price: 0 }
+      ]
+    }
+    const dialog = await openDetails(mountCards([model], 0.5))
+    const table = dialog.get(section('context')).get('table')
+    expect(table.findAll('[data-original-field="input_price"]').map(cell => cell.text())).toEqual(['¥0.00', '¥12.00'])
+    expect(table.findAll(price('input_price')).map(cell => cell.text())).toEqual(['$2.50', '$5.00'])
+    expect(table.findAll('th[scope=colgroup]').map(cell => cell.text())).toEqual(['≤272K', '>272K'])
+  })
 
   it('实付上下文档位各自显示缓存读写，并按倍率折算', async () => {
     const dialog = await openDetails(mountCards([ladderModel()], 0.5))
@@ -901,17 +923,6 @@ describe('PlazaModelCards 长上下文阶梯', () => {
     const table = dialog.get(section('context')).get('table')
     expect(table.findAll(price('cache_write_1h_price')).map(cell => cell.text())).toEqual(['–', '$1.50'])
     expect(table.findAll(price('cache_write_12h_price')).map(cell => cell.text())).toEqual(['$4.00', '–'])
-  })
-
-  it('官方参考价按档展示且保留原价', async () => {
-    const dialog = await openDetails(mountCards([ladderModel()], 0.5))
-    const table = dialog.get(section('official')).get('table')
-    expect(table.findAll('th[scope=col]').map(column => column.text())).toEqual(['≤272K', '>272K'])
-    expect(table.findAll(price('input_price')).map(cell => cell.text())).toEqual(['$5.00', '$10.00'])
-    expect(table.findAll(price('output_price')).map(cell => cell.text())).toEqual(['$30.00', '$45.00'])
-    expect(table.findAll(price('cache_write_price')).map(cell => cell.text())).toEqual(['$6.25', '$12.50'])
-    expect(table.findAll(price('cache_read_price')).map(cell => cell.text())).toEqual(['$0.50', '$1.00'])
-    expect(dialog.get(section('official')).find(price('cache_write_1h_price')).exists()).toBe(false)
   })
 
   it('按整单或超出部分计价时，详情给出对应说明', async () => {
@@ -939,31 +950,13 @@ describe('PlazaModelCards 长上下文阶梯', () => {
     expect(rows.map((r) => r.text())).toEqual(['≤100K', '≤200K', '≤1M', '>1M'])
   })
 
-  it('旧官方响应使用平价，实付无阶梯时保留两项缓存标准价格', async () => {
+  it('实付无阶梯时保留两项缓存标准价格', async () => {
     const wrapper = mountCards([tokenModel()], 1)
     const dialog = await openDetails(wrapper)
     const paid = dialog.get(section('paid'))
     expect(paid.get(price('cache_write_price')).text()).toBe('$3.75')
     expect(paid.get(price('cache_read_price')).text()).toBe('$0.30')
     expect(dialog.find(section('context')).exists()).toBe(false)
-    expect(dialog.get(section('official')).get(price('cache_write_1h_price')).text()).toBe('$6.00')
-  })
-})
-
-describe('旧官方缓存价格', () => {
-  it('官方只有输入输出分档时回退到顶层缓存价格，并保留零价', async () => {
-    const model = tokenModel()
-    model.official_pricing!.cache_read_price = 0
-    model.official_pricing!.intervals = [{
-      min_tokens: 0, max_tokens: 1000, input_price: 10e-6, output_price: 20e-6,
-      cache_write_price: null, cache_read_price: null, per_request_price: null
-    }]
-    const dialog = await openDetails(mountCards([model], 0.5))
-    const reference = dialog.get(section('official'))
-    expect(reference.get(price('input_price')).text()).toBe('$10.00')
-    expect(reference.get(price('cache_write_price')).text()).toBe('$3.75')
-    expect(reference.get(price('cache_write_1h_price')).text()).toBe('$6.00')
-    expect(reference.get(price('cache_read_price')).text()).toBe('$0.00')
   })
 })
 
@@ -982,6 +975,19 @@ describe('PlazaModelCards 分时计价', () => {
     })
   }
 
+  it('groups every period and its context tiers in one table with one timezone hint', async () => {
+    const model = timePricedModel()
+    model.pricing!.intervals = [0, 1000].map(min => ({
+      ...model.pricing!, min_tokens: min, max_tokens: min ? null : 1000, tier_label: '', input_price: min ? 6e-6 : 3e-6
+    }))
+    const dialog = await openDetails(mountCards([model], 0.8))
+    const time = dialog.get(section('time'))
+    expect(time.findAll('table')).toHaveLength(1)
+    expect(time.text()).toContain('modelPlaza.detail.paidPrice')
+    expect(time.text().match(/Asia\/Shanghai/g)).toHaveLength(1)
+    expect(time.findAll(price('input_price')).map(cell => cell.text())).toEqual(['$1.20', '$2.40', '$2.88', '$5.76'])
+  })
+
   it('标准价留在卡面，详情逐时段展示折算价格和生效倍率', async () => {
     const wrapper = mountCards([timePricedModel()], 0.8)
     expect(wrapper.findAll('li')).toHaveLength(1)
@@ -990,23 +996,24 @@ describe('PlazaModelCards 分时计价', () => {
     expect(wrapper.text()).not.toContain('00:30–08:30')
     const dialog = await openDetails(wrapper)
     expect(dialog.get(section('paid')).get('[data-price-rate]').text()).toContain('0.8x')
-    const night = dialog.get(section('period-00:30–08:30'))
+    const night = dialog.get(section('time'))
     expect(night.text()).toContain('Asia/Shanghai')
     expect(night.get(price('input_price')).text()).toBe('$1.20')
     expect(night.get(price('output_price')).text()).toBe('$6.00')
     expect(night.get(price('cache_write_price')).text()).toBe('$1.50')
     expect(night.get('[data-price-rate]').text()).toContain('0.4x')
-    const evening = dialog.get(section('period-18:00–22:00'))
-    expect(evening.get(price('input_price')).text()).toBe('$2.88')
-    expect(evening.get('[data-price-rate]').text()).toContain('0.96x')
-    expect(dialog.get(section('official')).get(price('input_price')).text()).toBe('$3.00')
+    const evening = dialog.get(section('time'))
+    expect(evening.text()).toContain('18:00–22:00')
+    expect(night.text()).toContain('00:30–08:30')
+    expect(evening.get('[data-period="18:00–22:00"]' + price('input_price')).text()).toBe('$2.88')
+    expect(evening.get('[data-period="18:00–22:00"] [data-price-rate]').text()).toContain('0.96x')
   })
 
   it('仅工作日生效时显示周末回落说明', async () => {
     const model = timePricedModel()
     model.time_pricing!.weekdays_only = true
     const dialog = await openDetails(mountCards([model], 1))
-    const night = dialog.get(section('period-00:30–08:30'))
+    const night = dialog.get(section('time'))
     expect(night.text()).toContain('modelPlaza.table.timePricingRowHintWeekdays')
     expect(night.text()).toContain('Asia/Shanghai')
     expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHint Asia/Shanghai')
@@ -1014,7 +1021,7 @@ describe('PlazaModelCards 分时计价', () => {
 
   it('每日生效时显示通用分时规则', async () => {
     const dialog = await openDetails(mountCards([timePricedModel()], 1))
-    const night = dialog.get(section('period-00:30–08:30'))
+    const night = dialog.get(section('time'))
     expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHintWeekdays')
     expect(night.text()).toContain('modelPlaza.table.timePricingRowHint Asia/Shanghai')
   })
@@ -1025,7 +1032,7 @@ describe('PlazaModelCards 分时计价', () => {
       peakRateMultiplier: 1.5
     })
     const dialog = await openDetails(wrapper)
-    const night = dialog.get(section('period-00:30–08:30'))
+    const night = dialog.get(section('time'))
     expect(night.text()).toContain('modelPlaza.table.timePricingRowHintPeak')
     expect(night.get(price('input_price')).text()).toBe('$1.20')
     expect(night.get('[data-price-rate]').text()).toContain('0.4x')
@@ -1033,14 +1040,14 @@ describe('PlazaModelCards 分时计价', () => {
 
   it('分组未启用高峰时省略高峰披露', async () => {
     const dialog = await openDetails(mountCards([timePricedModel()], 1))
-    expect(dialog.get(section('period-00:30–08:30')).text()).not.toContain('modelPlaza.table.timePricingRowHintPeak')
+    expect(dialog.get(section('time')).text()).not.toContain('modelPlaza.table.timePricingRowHintPeak')
   })
 
   it('无分时倍率时只展示标准价', async () => {
     const wrapper = mountCards([tokenModel()], 1)
     expect(wrapper.findAll('li')).toHaveLength(1)
     const dialog = await openDetails(wrapper)
-    expect(dialog.find('[data-price-section^="period-"]').exists()).toBe(false)
+    expect(dialog.find(section('time')).exists()).toBe(false)
   })
 })
 
@@ -1104,8 +1111,7 @@ describe('PlazaModelCards Max 与 AG thinking 分组响应', () => {
         image_output_price: null,
         per_request_price: 0.04,
         intervals: []
-      },
-      official_pricing: null
+      }
     })
     const text = mountCards([model], 0.5).text()
     // 0.04 × 0.5 = 0.02；单位跟随计费模式，不跟随模型名
