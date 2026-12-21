@@ -36,6 +36,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/securitysecret"
 	"github.com/Wei-Shaw/sub2api/ent/setting"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
+	"github.com/Wei-Shaw/sub2api/ent/supportticket"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketattachment"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketcategory"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketevent"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketmessage"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketnotificationjob"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketread"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketreplytemplate"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketrequest"
 	"github.com/Wei-Shaw/sub2api/ent/tlsfingerprintprofile"
 	"github.com/Wei-Shaw/sub2api/ent/usagecleanuptask"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
@@ -1944,6 +1953,238 @@ func init() {
 	subscriptionplan.DefaultUpdatedAt = subscriptionplanDescUpdatedAt.Default.(func() time.Time)
 	// subscriptionplan.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	subscriptionplan.UpdateDefaultUpdatedAt = subscriptionplanDescUpdatedAt.UpdateDefault.(func() time.Time)
+	supportticketFields := schema.SupportTicket{}.Fields()
+	_ = supportticketFields
+	// supportticketDescNumber is the schema descriptor for number field.
+	supportticketDescNumber := supportticketFields[0].Descriptor()
+	// supportticket.NumberValidator is a validator for the "number" field. It is called by the builders before save.
+	supportticket.NumberValidator = supportticketDescNumber.Validators[0].(func(string) error)
+	// supportticketDescCategoryName is the schema descriptor for category_name field.
+	supportticketDescCategoryName := supportticketFields[3].Descriptor()
+	// supportticket.CategoryNameValidator is a validator for the "category_name" field. It is called by the builders before save.
+	supportticket.CategoryNameValidator = supportticketDescCategoryName.Validators[0].(func(string) error)
+	// supportticketDescSubject is the schema descriptor for subject field.
+	supportticketDescSubject := supportticketFields[4].Descriptor()
+	// supportticket.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
+	supportticket.SubjectValidator = supportticketDescSubject.Validators[0].(func(string) error)
+	// supportticketDescStatus is the schema descriptor for status field.
+	supportticketDescStatus := supportticketFields[5].Descriptor()
+	// supportticket.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	supportticket.StatusValidator = supportticketDescStatus.Validators[0].(func(string) error)
+	// supportticketDescPriority is the schema descriptor for priority field.
+	supportticketDescPriority := supportticketFields[6].Descriptor()
+	// supportticket.PriorityValidator is a validator for the "priority" field. It is called by the builders before save.
+	supportticket.PriorityValidator = supportticketDescPriority.Validators[0].(func(string) error)
+	// supportticketDescReferenceSnapshot is the schema descriptor for reference_snapshot field.
+	supportticketDescReferenceSnapshot := supportticketFields[8].Descriptor()
+	// supportticket.DefaultReferenceSnapshot holds the default value on creation for the reference_snapshot field.
+	supportticket.DefaultReferenceSnapshot = supportticketDescReferenceSnapshot.Default.([]domain.TicketReference)
+	// supportticketDescCreatedAt is the schema descriptor for created_at field.
+	supportticketDescCreatedAt := supportticketFields[9].Descriptor()
+	// supportticket.DefaultCreatedAt holds the default value on creation for the created_at field.
+	supportticket.DefaultCreatedAt = supportticketDescCreatedAt.Default.(func() time.Time)
+	// supportticketDescUpdatedAt is the schema descriptor for updated_at field.
+	supportticketDescUpdatedAt := supportticketFields[10].Descriptor()
+	// supportticket.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	supportticket.DefaultUpdatedAt = supportticketDescUpdatedAt.Default.(func() time.Time)
+	// supportticketDescPublicUpdatedAt is the schema descriptor for public_updated_at field.
+	supportticketDescPublicUpdatedAt := supportticketFields[11].Descriptor()
+	// supportticket.DefaultPublicUpdatedAt holds the default value on creation for the public_updated_at field.
+	supportticket.DefaultPublicUpdatedAt = supportticketDescPublicUpdatedAt.Default.(func() time.Time)
+	// supportticketDescWaitingSince is the schema descriptor for waiting_since field.
+	supportticketDescWaitingSince := supportticketFields[13].Descriptor()
+	// supportticket.DefaultWaitingSince holds the default value on creation for the waiting_since field.
+	supportticket.DefaultWaitingSince = supportticketDescWaitingSince.Default.(func() time.Time)
+	// supportticketDescVersion is the schema descriptor for version field.
+	supportticketDescVersion := supportticketFields[18].Descriptor()
+	// supportticket.DefaultVersion holds the default value on creation for the version field.
+	supportticket.DefaultVersion = supportticketDescVersion.Default.(int64)
+	// supportticketDescPublicVersion is the schema descriptor for public_version field.
+	supportticketDescPublicVersion := supportticketFields[19].Descriptor()
+	// supportticket.DefaultPublicVersion holds the default value on creation for the public_version field.
+	supportticket.DefaultPublicVersion = supportticketDescPublicVersion.Default.(int64)
+	// supportticketDescLastSequence is the schema descriptor for last_sequence field.
+	supportticketDescLastSequence := supportticketFields[20].Descriptor()
+	// supportticket.DefaultLastSequence holds the default value on creation for the last_sequence field.
+	supportticket.DefaultLastSequence = supportticketDescLastSequence.Default.(int64)
+	// supportticketDescLastPublicSequence is the schema descriptor for last_public_sequence field.
+	supportticketDescLastPublicSequence := supportticketFields[21].Descriptor()
+	// supportticket.DefaultLastPublicSequence holds the default value on creation for the last_public_sequence field.
+	supportticket.DefaultLastPublicSequence = supportticketDescLastPublicSequence.Default.(int64)
+	// supportticketDescAttachmentBytes is the schema descriptor for attachment_bytes field.
+	supportticketDescAttachmentBytes := supportticketFields[22].Descriptor()
+	// supportticket.DefaultAttachmentBytes holds the default value on creation for the attachment_bytes field.
+	supportticket.DefaultAttachmentBytes = supportticketDescAttachmentBytes.Default.(int64)
+	supportticketattachmentFields := schema.SupportTicketAttachment{}.Fields()
+	_ = supportticketattachmentFields
+	// supportticketattachmentDescFilename is the schema descriptor for filename field.
+	supportticketattachmentDescFilename := supportticketattachmentFields[1].Descriptor()
+	// supportticketattachment.FilenameValidator is a validator for the "filename" field. It is called by the builders before save.
+	supportticketattachment.FilenameValidator = supportticketattachmentDescFilename.Validators[0].(func(string) error)
+	// supportticketattachmentDescMimeType is the schema descriptor for mime_type field.
+	supportticketattachmentDescMimeType := supportticketattachmentFields[2].Descriptor()
+	// supportticketattachment.MimeTypeValidator is a validator for the "mime_type" field. It is called by the builders before save.
+	supportticketattachment.MimeTypeValidator = supportticketattachmentDescMimeType.Validators[0].(func(string) error)
+	// supportticketattachmentDescDigest is the schema descriptor for digest field.
+	supportticketattachmentDescDigest := supportticketattachmentFields[4].Descriptor()
+	// supportticketattachment.DigestValidator is a validator for the "digest" field. It is called by the builders before save.
+	supportticketattachment.DigestValidator = supportticketattachmentDescDigest.Validators[0].(func(string) error)
+	supportticketcategoryFields := schema.SupportTicketCategory{}.Fields()
+	_ = supportticketcategoryFields
+	// supportticketcategoryDescName is the schema descriptor for name field.
+	supportticketcategoryDescName := supportticketcategoryFields[0].Descriptor()
+	// supportticketcategory.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	supportticketcategory.NameValidator = supportticketcategoryDescName.Validators[0].(func(string) error)
+	// supportticketcategoryDescDescription is the schema descriptor for description field.
+	supportticketcategoryDescDescription := supportticketcategoryFields[1].Descriptor()
+	// supportticketcategory.DefaultDescription holds the default value on creation for the description field.
+	supportticketcategory.DefaultDescription = supportticketcategoryDescDescription.Default.(string)
+	// supportticketcategoryDescEnabled is the schema descriptor for enabled field.
+	supportticketcategoryDescEnabled := supportticketcategoryFields[2].Descriptor()
+	// supportticketcategory.DefaultEnabled holds the default value on creation for the enabled field.
+	supportticketcategory.DefaultEnabled = supportticketcategoryDescEnabled.Default.(bool)
+	// supportticketcategoryDescSortOrder is the schema descriptor for sort_order field.
+	supportticketcategoryDescSortOrder := supportticketcategoryFields[3].Descriptor()
+	// supportticketcategory.DefaultSortOrder holds the default value on creation for the sort_order field.
+	supportticketcategory.DefaultSortOrder = supportticketcategoryDescSortOrder.Default.(int)
+	// supportticketcategoryDescDefaultPriority is the schema descriptor for default_priority field.
+	supportticketcategoryDescDefaultPriority := supportticketcategoryFields[4].Descriptor()
+	// supportticketcategory.DefaultDefaultPriority holds the default value on creation for the default_priority field.
+	supportticketcategory.DefaultDefaultPriority = supportticketcategoryDescDefaultPriority.Default.(string)
+	// supportticketcategory.DefaultPriorityValidator is a validator for the "default_priority" field. It is called by the builders before save.
+	supportticketcategory.DefaultPriorityValidator = supportticketcategoryDescDefaultPriority.Validators[0].(func(string) error)
+	// supportticketcategoryDescSeedKey is the schema descriptor for seed_key field.
+	supportticketcategoryDescSeedKey := supportticketcategoryFields[6].Descriptor()
+	// supportticketcategory.SeedKeyValidator is a validator for the "seed_key" field. It is called by the builders before save.
+	supportticketcategory.SeedKeyValidator = supportticketcategoryDescSeedKey.Validators[0].(func(string) error)
+	supportticketeventFields := schema.SupportTicketEvent{}.Fields()
+	_ = supportticketeventFields
+	// supportticketeventDescActorScope is the schema descriptor for actor_scope field.
+	supportticketeventDescActorScope := supportticketeventFields[2].Descriptor()
+	// supportticketevent.ActorScopeValidator is a validator for the "actor_scope" field. It is called by the builders before save.
+	supportticketevent.ActorScopeValidator = supportticketeventDescActorScope.Validators[0].(func(string) error)
+	// supportticketeventDescActorName is the schema descriptor for actor_name field.
+	supportticketeventDescActorName := supportticketeventFields[3].Descriptor()
+	// supportticketevent.ActorNameValidator is a validator for the "actor_name" field. It is called by the builders before save.
+	supportticketevent.ActorNameValidator = supportticketeventDescActorName.Validators[0].(func(string) error)
+	// supportticketeventDescKeyID is the schema descriptor for key_id field.
+	supportticketeventDescKeyID := supportticketeventFields[4].Descriptor()
+	// supportticketevent.DefaultKeyID holds the default value on creation for the key_id field.
+	supportticketevent.DefaultKeyID = supportticketeventDescKeyID.Default.(string)
+	// supportticketevent.KeyIDValidator is a validator for the "key_id" field. It is called by the builders before save.
+	supportticketevent.KeyIDValidator = supportticketeventDescKeyID.Validators[0].(func(string) error)
+	// supportticketeventDescKeyName is the schema descriptor for key_name field.
+	supportticketeventDescKeyName := supportticketeventFields[5].Descriptor()
+	// supportticketevent.DefaultKeyName holds the default value on creation for the key_name field.
+	supportticketevent.DefaultKeyName = supportticketeventDescKeyName.Default.(string)
+	// supportticketevent.KeyNameValidator is a validator for the "key_name" field. It is called by the builders before save.
+	supportticketevent.KeyNameValidator = supportticketeventDescKeyName.Validators[0].(func(string) error)
+	// supportticketeventDescEventType is the schema descriptor for event_type field.
+	supportticketeventDescEventType := supportticketeventFields[6].Descriptor()
+	// supportticketevent.EventTypeValidator is a validator for the "event_type" field. It is called by the builders before save.
+	supportticketevent.EventTypeValidator = supportticketeventDescEventType.Validators[0].(func(string) error)
+	// supportticketeventDescCreatedAt is the schema descriptor for created_at field.
+	supportticketeventDescCreatedAt := supportticketeventFields[8].Descriptor()
+	// supportticketevent.DefaultCreatedAt holds the default value on creation for the created_at field.
+	supportticketevent.DefaultCreatedAt = supportticketeventDescCreatedAt.Default.(func() time.Time)
+	supportticketmessageFields := schema.SupportTicketMessage{}.Fields()
+	_ = supportticketmessageFields
+	// supportticketmessageDescAuthorRole is the schema descriptor for author_role field.
+	supportticketmessageDescAuthorRole := supportticketmessageFields[4].Descriptor()
+	// supportticketmessage.AuthorRoleValidator is a validator for the "author_role" field. It is called by the builders before save.
+	supportticketmessage.AuthorRoleValidator = supportticketmessageDescAuthorRole.Validators[0].(func(string) error)
+	// supportticketmessageDescAuthorName is the schema descriptor for author_name field.
+	supportticketmessageDescAuthorName := supportticketmessageFields[5].Descriptor()
+	// supportticketmessage.AuthorNameValidator is a validator for the "author_name" field. It is called by the builders before save.
+	supportticketmessage.AuthorNameValidator = supportticketmessageDescAuthorName.Validators[0].(func(string) error)
+	// supportticketmessageDescActorScope is the schema descriptor for actor_scope field.
+	supportticketmessageDescActorScope := supportticketmessageFields[6].Descriptor()
+	// supportticketmessage.ActorScopeValidator is a validator for the "actor_scope" field. It is called by the builders before save.
+	supportticketmessage.ActorScopeValidator = supportticketmessageDescActorScope.Validators[0].(func(string) error)
+	// supportticketmessageDescVisibility is the schema descriptor for visibility field.
+	supportticketmessageDescVisibility := supportticketmessageFields[7].Descriptor()
+	// supportticketmessage.VisibilityValidator is a validator for the "visibility" field. It is called by the builders before save.
+	supportticketmessage.VisibilityValidator = supportticketmessageDescVisibility.Validators[0].(func(string) error)
+	// supportticketmessageDescCreatedAt is the schema descriptor for created_at field.
+	supportticketmessageDescCreatedAt := supportticketmessageFields[9].Descriptor()
+	// supportticketmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
+	supportticketmessage.DefaultCreatedAt = supportticketmessageDescCreatedAt.Default.(func() time.Time)
+	supportticketnotificationjobFields := schema.SupportTicketNotificationJob{}.Fields()
+	_ = supportticketnotificationjobFields
+	// supportticketnotificationjobDescNotificationType is the schema descriptor for notification_type field.
+	supportticketnotificationjobDescNotificationType := supportticketnotificationjobFields[3].Descriptor()
+	// supportticketnotificationjob.NotificationTypeValidator is a validator for the "notification_type" field. It is called by the builders before save.
+	supportticketnotificationjob.NotificationTypeValidator = supportticketnotificationjobDescNotificationType.Validators[0].(func(string) error)
+	// supportticketnotificationjobDescRecipientPurpose is the schema descriptor for recipient_purpose field.
+	supportticketnotificationjobDescRecipientPurpose := supportticketnotificationjobFields[4].Descriptor()
+	// supportticketnotificationjob.RecipientPurposeValidator is a validator for the "recipient_purpose" field. It is called by the builders before save.
+	supportticketnotificationjob.RecipientPurposeValidator = supportticketnotificationjobDescRecipientPurpose.Validators[0].(func(string) error)
+	// supportticketnotificationjobDescStatus is the schema descriptor for status field.
+	supportticketnotificationjobDescStatus := supportticketnotificationjobFields[5].Descriptor()
+	// supportticketnotificationjob.DefaultStatus holds the default value on creation for the status field.
+	supportticketnotificationjob.DefaultStatus = supportticketnotificationjobDescStatus.Default.(string)
+	// supportticketnotificationjob.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	supportticketnotificationjob.StatusValidator = supportticketnotificationjobDescStatus.Validators[0].(func(string) error)
+	// supportticketnotificationjobDescAttempts is the schema descriptor for attempts field.
+	supportticketnotificationjobDescAttempts := supportticketnotificationjobFields[6].Descriptor()
+	// supportticketnotificationjob.DefaultAttempts holds the default value on creation for the attempts field.
+	supportticketnotificationjob.DefaultAttempts = supportticketnotificationjobDescAttempts.Default.(int)
+	// supportticketnotificationjobDescNextAttemptAt is the schema descriptor for next_attempt_at field.
+	supportticketnotificationjobDescNextAttemptAt := supportticketnotificationjobFields[7].Descriptor()
+	// supportticketnotificationjob.DefaultNextAttemptAt holds the default value on creation for the next_attempt_at field.
+	supportticketnotificationjob.DefaultNextAttemptAt = supportticketnotificationjobDescNextAttemptAt.Default.(func() time.Time)
+	// supportticketnotificationjobDescLeaseToken is the schema descriptor for lease_token field.
+	supportticketnotificationjobDescLeaseToken := supportticketnotificationjobFields[8].Descriptor()
+	// supportticketnotificationjob.DefaultLeaseToken holds the default value on creation for the lease_token field.
+	supportticketnotificationjob.DefaultLeaseToken = supportticketnotificationjobDescLeaseToken.Default.(string)
+	// supportticketnotificationjob.LeaseTokenValidator is a validator for the "lease_token" field. It is called by the builders before save.
+	supportticketnotificationjob.LeaseTokenValidator = supportticketnotificationjobDescLeaseToken.Validators[0].(func(string) error)
+	supportticketreadFields := schema.SupportTicketRead{}.Fields()
+	_ = supportticketreadFields
+	// supportticketreadDescActorScope is the schema descriptor for actor_scope field.
+	supportticketreadDescActorScope := supportticketreadFields[1].Descriptor()
+	// supportticketread.ActorScopeValidator is a validator for the "actor_scope" field. It is called by the builders before save.
+	supportticketread.ActorScopeValidator = supportticketreadDescActorScope.Validators[0].(func(string) error)
+	// supportticketreadDescUpdatedAt is the schema descriptor for updated_at field.
+	supportticketreadDescUpdatedAt := supportticketreadFields[3].Descriptor()
+	// supportticketread.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	supportticketread.DefaultUpdatedAt = supportticketreadDescUpdatedAt.Default.(func() time.Time)
+	supportticketreplytemplateFields := schema.SupportTicketReplyTemplate{}.Fields()
+	_ = supportticketreplytemplateFields
+	// supportticketreplytemplateDescName is the schema descriptor for name field.
+	supportticketreplytemplateDescName := supportticketreplytemplateFields[0].Descriptor()
+	// supportticketreplytemplate.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	supportticketreplytemplate.NameValidator = supportticketreplytemplateDescName.Validators[0].(func(string) error)
+	// supportticketreplytemplateDescEnabled is the schema descriptor for enabled field.
+	supportticketreplytemplateDescEnabled := supportticketreplytemplateFields[3].Descriptor()
+	// supportticketreplytemplate.DefaultEnabled holds the default value on creation for the enabled field.
+	supportticketreplytemplate.DefaultEnabled = supportticketreplytemplateDescEnabled.Default.(bool)
+	// supportticketreplytemplateDescSortOrder is the schema descriptor for sort_order field.
+	supportticketreplytemplateDescSortOrder := supportticketreplytemplateFields[4].Descriptor()
+	// supportticketreplytemplate.DefaultSortOrder holds the default value on creation for the sort_order field.
+	supportticketreplytemplate.DefaultSortOrder = supportticketreplytemplateDescSortOrder.Default.(int)
+	supportticketrequestFields := schema.SupportTicketRequest{}.Fields()
+	_ = supportticketrequestFields
+	// supportticketrequestDescActorScope is the schema descriptor for actor_scope field.
+	supportticketrequestDescActorScope := supportticketrequestFields[0].Descriptor()
+	// supportticketrequest.ActorScopeValidator is a validator for the "actor_scope" field. It is called by the builders before save.
+	supportticketrequest.ActorScopeValidator = supportticketrequestDescActorScope.Validators[0].(func(string) error)
+	// supportticketrequestDescOperation is the schema descriptor for operation field.
+	supportticketrequestDescOperation := supportticketrequestFields[1].Descriptor()
+	// supportticketrequest.OperationValidator is a validator for the "operation" field. It is called by the builders before save.
+	supportticketrequest.OperationValidator = supportticketrequestDescOperation.Validators[0].(func(string) error)
+	// supportticketrequestDescRequestID is the schema descriptor for request_id field.
+	supportticketrequestDescRequestID := supportticketrequestFields[2].Descriptor()
+	// supportticketrequest.RequestIDValidator is a validator for the "request_id" field. It is called by the builders before save.
+	supportticketrequest.RequestIDValidator = supportticketrequestDescRequestID.Validators[0].(func(string) error)
+	// supportticketrequestDescFingerprint is the schema descriptor for fingerprint field.
+	supportticketrequestDescFingerprint := supportticketrequestFields[3].Descriptor()
+	// supportticketrequest.FingerprintValidator is a validator for the "fingerprint" field. It is called by the builders before save.
+	supportticketrequest.FingerprintValidator = supportticketrequestDescFingerprint.Validators[0].(func(string) error)
+	// supportticketrequestDescCreatedAt is the schema descriptor for created_at field.
+	supportticketrequestDescCreatedAt := supportticketrequestFields[5].Descriptor()
+	// supportticketrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
+	supportticketrequest.DefaultCreatedAt = supportticketrequestDescCreatedAt.Default.(func() time.Time)
 	tlsfingerprintprofileMixin := schema.TLSFingerprintProfile{}.Mixin()
 	tlsfingerprintprofileMixinFields0 := tlsfingerprintprofileMixin[0].Fields()
 	_ = tlsfingerprintprofileMixinFields0

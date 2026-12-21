@@ -72,6 +72,7 @@ func newMinimalCleanup(rdb *redis.Client, channelSvc *service.ChannelService, tl
 
 	moderationSvc := service.NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil)
 	cleanup := provideCleanup(
+		nil, // ticketWorker
 		nil, // entClient
 		rdb, // redis
 		&service.OpsMetricsCollector{},

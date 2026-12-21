@@ -866,6 +866,8 @@ func ProvideAPIKeyService(
 
 // ProviderSet is the Wire provider set for all services
 var ProviderSet = wire.NewSet(
+	NewTicketService,
+	ProvideTicketWorker,
 	// Core services
 	ProvideAuthService,
 	NewPasskeyService,

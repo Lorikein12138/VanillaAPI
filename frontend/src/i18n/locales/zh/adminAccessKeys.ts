@@ -78,6 +78,193 @@ export default {
   "fullAccessPhraseHint": "请输入“{phrase}”以确认：",
   "unknownPermission": "未知权限（{id}）",
   "permissions": {
+    "tickets_dread": {"label":"读取全站工单（含内部备注）","category":"工单"},
+    "tickets_dcreate": {"label":"主动创建用户工单及查询关联资料","category":"工单"},
+    "tickets_dreply": {"label":"公开回复工单（另需读取权限）","category":"工单"},
+    "tickets_dnote": {"label":"添加内部备注（另需读取权限）","category":"工单"},
+    "tickets_dmanage": {"label":"分配及修改工单属性与状态（另需读取权限）","category":"工单"},
+    "tickets_dattachments_dread": {"label":"下载工单私有附件","category":"工单"},
+    "tickets_dattachments_dwrite": {"label":"上传工单附件（另需相应工单写权限）","category":"工单"},
+    "tickets_dsettings_dread": {"label":"读取工单设置、分类和模板","category":"工单"},
+    "tickets_dsettings_dwrite": {"label":"修改工单设置、分类和模板","category":"工单"},
+    "groups_dpresentation_dread": {
+      "label": "读取所选分组的展示分类、模型类型及原价来源",
+      "category": "分组"
+    },
+    "groups_dpresentation_dwrite": {
+      "label": "修改所选分组的展示分类、模型类型及原价来源",
+      "category": "分组"
+    },
+    "groups_ddisplay-icon_dwrite": {
+      "label": "修改共享展示分类的图标（影响同类所有分组）",
+      "category": "分组"
+    },
+    "groups_dpeak-pricing_dread": {
+      "label": "读取所选分组高峰计价配置",
+      "category": "分组"
+    },
+    "groups_dpeak-pricing_dwrite": {
+      "label": "修改所选分组高峰计价配置",
+      "category": "分组"
+    },
+    "groups_dmodel-pricing_dread": {
+      "label": "读取所选分组模型及长上下文定价",
+      "category": "分组"
+    },
+    "groups_dmodel-pricing_dwrite": {
+      "label": "修改所选分组模型及长上下文定价",
+      "category": "分组"
+    },
+    "groups_dmultimedia-pricing_dread": {
+      "label": "读取所选分组多媒体计价配置",
+      "category": "分组"
+    },
+    "groups_dmultimedia-pricing_dwrite": {
+      "label": "修改所选分组多媒体单价及计费倍率",
+      "category": "分组"
+    },
+    "monitor_druntime_dread": {
+      "label": "读取渠道监控功能及运行模式",
+      "category": "监控"
+    },
+    "monitor_druntime_dwrite": {
+      "label": "切换至被动渠道监控并设置启用状态",
+      "category": "监控"
+    },
+    "detection_dfeature_dread": {
+      "label": "读取渠道检测功能开关",
+      "category": "监控"
+    },
+    "detection_dfeature_dwrite": {
+      "label": "启用或停用渠道检测功能（启用另需检测计划及停调策略权限）",
+      "category": "监控"
+    },
+    "monitor_dpresentation_dread": { "label": "读取渠道监控用户展示设置", "category": "监控" },
+    "monitor_dpresentation_dwrite": { "label": "修改渠道监控用户展示设置", "category": "监控" },
+    "channels_dread": {
+      "label": "读取全站渠道及定价配置",
+      "category": "渠道"
+    },
+    "channels_dwrite": {
+      "label": "创建、修改及删除全站渠道（含计费和关联分组）",
+      "category": "渠道"
+    },
+    "channels_dpricing_dread": {
+      "label": "查询默认定价及可同步模型目录",
+      "category": "渠道"
+    },
+    "scores_dread": {
+      "label": "读取全站分组及账号评分和样本统计",
+      "category": "监控"
+    },
+    "monitor_dpassive_dread": {
+      "label": "读取全站被动渠道汇总指标",
+      "category": "监控"
+    },
+    "monitor_dpassive_derrors": {
+      "label": "读取全站被动渠道错误详情",
+      "category": "监控"
+    },
+    "monitor_dpassive_dusers": {
+      "label": "读取全站被动渠道用户统计",
+      "category": "监控"
+    },
+    "monitor_dpassive_dconfig_dread": {
+      "label": "读取被动渠道监控配置",
+      "category": "监控"
+    },
+    "monitor_dpassive_dconfig_dwrite": {
+      "label": "修改被动渠道监控配置",
+      "category": "监控"
+    },
+    "detection_dconfig_dread": {
+      "label": "读取全站渠道检测配置及候选分组模型（不含密钥）",
+      "category": "监控"
+    },
+    "detection_dconfig_dwrite": {
+      "label": "修改渠道检测配置（定时花费及停调策略另需授权）",
+      "category": "监控"
+    },
+    "detection_dschedule_dwrite": {
+      "label": "修改渠道检测计划、检测对象及视觉复核（可能持续产生费用）",
+      "category": "监控"
+    },
+    "detection_dpolicy_dwrite": {
+      "label": "修改渠道检测自动停调及最后账号保护策略",
+      "category": "监控"
+    },
+    "detection_dresults_dread": {
+      "label": "读取全站渠道检测结果",
+      "category": "监控"
+    },
+    "detection_dtrigger": {
+      "label": "手动触发全站渠道检测（产生费用，自动确认另需确认停调权限）",
+      "category": "监控"
+    },
+    "detection_dvision_dtest": {
+      "label": "测试视觉复核（产生费用）",
+      "category": "监控"
+    },
+    "detection_dconfirm": {
+      "label": "确认渠道检测结果并停调上游账号",
+      "category": "监控"
+    },
+    "seo_dread": {
+      "label": "读取全站 SEO 设置",
+      "category": "内容"
+    },
+    "seo_dwrite": {
+      "label": "修改全站 SEO 设置",
+      "category": "内容"
+    },
+    "site_dhome_dread": {
+      "label": "读取首页模板与布局设置",
+      "category": "内容"
+    },
+    "site_dhome_dwrite": {
+      "label": "修改首页模板与布局设置",
+      "category": "内容"
+    },
+    "site_dmodel-plaza_dread": {
+      "label": "读取模型广场展示设置",
+      "category": "内容"
+    },
+    "site_dmodel-plaza_dwrite": {
+      "label": "修改模型广场展示与公开访问设置",
+      "category": "内容"
+    },
+    "scheduling_dadaptive_dread": {
+      "label": "读取自适应调度开关",
+      "category": "系统"
+    },
+    "scheduling_dadaptive_dwrite": {
+      "label": "修改自适应调度开关",
+      "category": "系统"
+    },
+    "payment_drecharge_dquick_dread": {
+      "label": "读取快捷充值金额配置",
+      "category": "财务"
+    },
+    "payment_drecharge_dquick_dwrite": {
+      "label": "修改快捷充值金额配置",
+      "category": "财务"
+    },
+    "payment_drecharge_dactual_dread": {
+      "label": "读取按实际付款结算配置",
+      "category": "财务"
+    },
+    "payment_drecharge_dactual_dwrite": {
+      "label": "修改按实际付款结算配置（影响余额充值金额）",
+      "category": "财务"
+    },
+    "accounts_dsuspension_dread": {
+      "label": "读取所选账户临时停调状态（脱敏）",
+      "category": "账户"
+    },
+    "accounts_dsuspension_dclear": {
+      "label": "解除所选账户临时停调及模型限流",
+      "category": "账户"
+    },
     "accounts_didentity_dread": {
       "label": "读取账户邮箱、套餐及创建时间（不含令牌）",
       "category": "账户"

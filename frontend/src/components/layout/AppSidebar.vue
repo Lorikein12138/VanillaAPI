@@ -100,7 +100,7 @@
             >
               <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
               <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-              <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+              <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span><span v-if="item.path === '/tickets' && ticketUnread > 0 && !sidebarCollapsed" class="ml-auto rounded-full bg-primary-100 px-2 py-0.5 text-xs text-primary-800 dark:bg-primary-900/50 dark:text-primary-300">{{ ticketUnread > 99 ? '99+' : ticketUnread }}</span>
             </router-link>
           </template>
         </div>
@@ -125,7 +125,7 @@
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span><span v-if="item.path === '/tickets' && ticketUnread > 0 && !sidebarCollapsed" class="ml-auto rounded-full bg-primary-100 px-2 py-0.5 text-xs text-primary-800 dark:bg-primary-900/50 dark:text-primary-300">{{ ticketUnread > 99 ? '99+' : ticketUnread }}</span>
           </router-link>
         </div>
       </template>
@@ -145,7 +145,7 @@
           >
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
-            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
+            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span><span v-if="item.path === '/tickets' && ticketUnread > 0 && !sidebarCollapsed" class="ml-auto rounded-full bg-primary-100 px-2 py-0.5 text-xs text-primary-800 dark:bg-primary-900/50 dark:text-primary-300">{{ ticketUnread > 99 ? '99+' : ticketUnread }}</span>
           </router-link>
         </div>
       </template>
@@ -206,6 +206,7 @@ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
 import { containTab, getTabStops } from '@/utils/tabStops'
+import { useTicketApi } from '@/api/tickets'
 
 interface NavItem {
   path: string
@@ -267,6 +268,9 @@ function applyFeatureFlags(items: NavItem[]): NavItem[] {
 const { t } = useI18n()
 
 const route = useRoute()
+const ticketApi = useTicketApi(false)
+const ticketUnread = ref(0)
+let ticketRefresh: ReturnType<typeof setInterval> | undefined
 const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -789,6 +793,7 @@ function buildSelfNavItems(withDashboard: boolean, publicOnly = false): NavItem[
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, weight: 65, featureFlag: flagChannelMonitor },
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, weight: 80, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, weight: 95, hideInSimpleMode: true, featureFlag: flagPayment },
+    { path: '/tickets', label: t('tickets.myTickets'), icon: TicketIcon, weight: 74, featureFlag: makeSidebarFlag(FeatureFlags.supportTickets) },
     { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, weight: 75, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/redeem', label: t('nav.redeem'), icon: RedeemIcon, weight: 70, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: AffiliateIcon, weight: 50, hideInSimpleMode: true, featureFlag: flagAffiliate },
@@ -910,6 +915,7 @@ const adminNavItems = computed((): NavItem[] => {
         { path: '/admin/orders/plans', label: t('nav.paymentPlans'), icon: CreditCardIcon, weight: 70 },
       ],
     },
+    { path: '/admin/tickets', label: t('tickets.management'), icon: TicketIcon, weight: 78 },
     { path: '/admin/usage', label: t('nav.usage'), icon: ChartIcon, weight: 82 },
     { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, weight: 50, hideInSimpleMode: true }
   ]
@@ -1065,12 +1071,23 @@ watch([isAdmin, () => adminSettingsStore.generation], ([admin, owner]) => {
   if (admin) void adminSettingsStore.fetch()
 }, { immediate: true })
 
+async function refreshTicketUnread() {
+  if (appStore.cachedPublicSettings?.support_tickets_enabled !== true) { ticketUnread.value = 0; return }
+  try { ticketUnread.value = (await ticketApi.unreadCount()).count } catch { ticketUnread.value = 0 }
+}
+watch(() => appStore.cachedPublicSettings?.support_tickets_enabled, () => void refreshTicketUnread())
+watch(() => route.path, () => void refreshTicketUnread())
 onMounted(() => {
+  window.addEventListener('ticket-read-changed', refreshTicketUnread)
+  ticketRefresh = setInterval(async () => { if (document.visibilityState === 'visible') { await appStore.fetchPublicSettings(true); await refreshTicketUnread() } }, 60000)
+  void refreshTicketUnread()
   document.addEventListener('keydown', handleMobileKeydown)
   if (!detectionStore.ready || detectionStore.failed) void detectionStore.refresh()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('ticket-read-changed', refreshTicketUnread)
+  if (ticketRefresh) clearInterval(ticketRefresh)
   document.removeEventListener('keydown', handleMobileKeydown)
   if (menuReady.value && sidebarNavRef.value) {
     appStore.sidebarScrollTop = sidebarNavRef.value.scrollTop

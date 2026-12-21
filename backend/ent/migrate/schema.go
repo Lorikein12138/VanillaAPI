@@ -1584,6 +1584,354 @@ var (
 			},
 		},
 	}
+	// SupportTicketsColumns holds the columns for the "support_tickets" table.
+	SupportTicketsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "number", Type: field.TypeString, Unique: true, Size: 50},
+		{Name: "user_id", Type: field.TypeInt64},
+		{Name: "category_name", Type: field.TypeString, Size: 200},
+		{Name: "subject", Type: field.TypeString, Size: 200},
+		{Name: "status", Type: field.TypeString, Size: 20},
+		{Name: "priority", Type: field.TypeString, Size: 16},
+		{Name: "assignee_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "reference_snapshot", Type: field.TypeJSON, Default: map[string]schema.Expr{"postgres": "'[]'::jsonb", "sqlite3": "'[]'"}, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "created_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "updated_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "public_updated_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "last_public_reply_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "waiting_since", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "first_response_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "first_resolved_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "resolved_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "closed_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "version", Type: field.TypeInt64, Default: 1},
+		{Name: "public_version", Type: field.TypeInt64, Default: 1},
+		{Name: "last_sequence", Type: field.TypeInt64, Default: 0},
+		{Name: "last_public_sequence", Type: field.TypeInt64, Default: 0},
+		{Name: "attachment_bytes", Type: field.TypeInt64, Default: 0},
+		{Name: "category_id", Type: field.TypeInt64},
+	}
+	// SupportTicketsTable holds the schema information for the "support_tickets" table.
+	SupportTicketsTable = &schema.Table{
+		Name:       "support_tickets",
+		Columns:    SupportTicketsColumns,
+		PrimaryKey: []*schema.Column{SupportTicketsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_tickets_support_ticket_categories_tickets",
+				Columns:    []*schema.Column{SupportTicketsColumns[23]},
+				RefColumns: []*schema.Column{SupportTicketCategoriesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticket_user_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketsColumns[2], SupportTicketsColumns[9]},
+			},
+			{
+				Name:    "supportticket_status_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketsColumns[5], SupportTicketsColumns[10]},
+			},
+			{
+				Name:    "supportticket_assignee_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketsColumns[7], SupportTicketsColumns[5]},
+			},
+			{
+				Name:    "supportticket_category_id",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketsColumns[23]},
+			},
+			{
+				Name:    "supportticket_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketsColumns[10]},
+			},
+			{
+				Name:    "supportticket_status_resolved_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketsColumns[5], SupportTicketsColumns[16]},
+			},
+		},
+	}
+	// SupportTicketAttachmentsColumns holds the columns for the "support_ticket_attachments" table.
+	SupportTicketAttachmentsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "filename", Type: field.TypeString, Size: 255},
+		{Name: "mime_type", Type: field.TypeString, Size: 100},
+		{Name: "size", Type: field.TypeInt64},
+		{Name: "digest", Type: field.TypeString, Size: 64},
+		{Name: "content", Type: field.TypeBytes},
+		{Name: "message_id", Type: field.TypeInt64},
+	}
+	// SupportTicketAttachmentsTable holds the schema information for the "support_ticket_attachments" table.
+	SupportTicketAttachmentsTable = &schema.Table{
+		Name:       "support_ticket_attachments",
+		Columns:    SupportTicketAttachmentsColumns,
+		PrimaryKey: []*schema.Column{SupportTicketAttachmentsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_attachments_support_ticket_messages_attachments",
+				Columns:    []*schema.Column{SupportTicketAttachmentsColumns[6]},
+				RefColumns: []*schema.Column{SupportTicketMessagesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketattachment_message_id",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketAttachmentsColumns[6]},
+			},
+		},
+	}
+	// SupportTicketCategoriesColumns holds the columns for the "support_ticket_categories" table.
+	SupportTicketCategoriesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "name", Type: field.TypeString, Size: 200},
+		{Name: "description", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "sort_order", Type: field.TypeInt, Default: 0},
+		{Name: "default_priority", Type: field.TypeString, Size: 16, Default: "normal"},
+		{Name: "default_assignee_id", Type: field.TypeInt64, Nullable: true},
+		{Name: "seed_key", Type: field.TypeString, Unique: true, Nullable: true, Size: 50},
+	}
+	// SupportTicketCategoriesTable holds the schema information for the "support_ticket_categories" table.
+	SupportTicketCategoriesTable = &schema.Table{
+		Name:       "support_ticket_categories",
+		Columns:    SupportTicketCategoriesColumns,
+		PrimaryKey: []*schema.Column{SupportTicketCategoriesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketcategory_enabled_sort_order",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketCategoriesColumns[3], SupportTicketCategoriesColumns[4]},
+			},
+		},
+	}
+	// SupportTicketEventsColumns holds the columns for the "support_ticket_events" table.
+	SupportTicketEventsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "actor_id", Type: field.TypeInt64},
+		{Name: "actor_scope", Type: field.TypeString, Size: 200},
+		{Name: "actor_name", Type: field.TypeString, Size: 255},
+		{Name: "key_id", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "key_name", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "event_type", Type: field.TypeString, Size: 32},
+		{Name: "label", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "created_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "ticket_id", Type: field.TypeInt64},
+	}
+	// SupportTicketEventsTable holds the schema information for the "support_ticket_events" table.
+	SupportTicketEventsTable = &schema.Table{
+		Name:       "support_ticket_events",
+		Columns:    SupportTicketEventsColumns,
+		PrimaryKey: []*schema.Column{SupportTicketEventsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_events_support_tickets_events",
+				Columns:    []*schema.Column{SupportTicketEventsColumns[9]},
+				RefColumns: []*schema.Column{SupportTicketsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketevent_ticket_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketEventsColumns[9], SupportTicketEventsColumns[8]},
+			},
+			{
+				Name:    "supportticketevent_event_type_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketEventsColumns[6], SupportTicketEventsColumns[8]},
+			},
+		},
+	}
+	// SupportTicketMessagesColumns holds the columns for the "support_ticket_messages" table.
+	SupportTicketMessagesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "sequence", Type: field.TypeInt64},
+		{Name: "public_sequence", Type: field.TypeInt64, Nullable: true},
+		{Name: "author_id", Type: field.TypeInt64},
+		{Name: "author_role", Type: field.TypeString, Size: 16},
+		{Name: "author_name", Type: field.TypeString, Size: 255},
+		{Name: "actor_scope", Type: field.TypeString, Size: 200},
+		{Name: "visibility", Type: field.TypeString, Size: 16},
+		{Name: "body", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "created_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "ticket_id", Type: field.TypeInt64},
+	}
+	// SupportTicketMessagesTable holds the schema information for the "support_ticket_messages" table.
+	SupportTicketMessagesTable = &schema.Table{
+		Name:       "support_ticket_messages",
+		Columns:    SupportTicketMessagesColumns,
+		PrimaryKey: []*schema.Column{SupportTicketMessagesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_messages_support_tickets_messages",
+				Columns:    []*schema.Column{SupportTicketMessagesColumns[10]},
+				RefColumns: []*schema.Column{SupportTicketsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketmessage_ticket_id_sequence",
+				Unique:  true,
+				Columns: []*schema.Column{SupportTicketMessagesColumns[10], SupportTicketMessagesColumns[1]},
+			},
+			{
+				Name:    "supportticketmessage_ticket_id_public_sequence",
+				Unique:  true,
+				Columns: []*schema.Column{SupportTicketMessagesColumns[10], SupportTicketMessagesColumns[2]},
+			},
+			{
+				Name:    "supportticketmessage_ticket_id_visibility_sequence",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketMessagesColumns[10], SupportTicketMessagesColumns[7], SupportTicketMessagesColumns[1]},
+			},
+		},
+	}
+	// SupportTicketNotificationJobsColumns holds the columns for the "support_ticket_notification_jobs" table.
+	SupportTicketNotificationJobsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "recipient_id", Type: field.TypeInt64},
+		{Name: "notification_type", Type: field.TypeString, Size: 32},
+		{Name: "recipient_purpose", Type: field.TypeString, Size: 16},
+		{Name: "status", Type: field.TypeString, Size: 16, Default: "pending"},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "next_attempt_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "lease_token", Type: field.TypeString, Size: 100, Default: ""},
+		{Name: "lease_until", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "ticket_id", Type: field.TypeInt64},
+		{Name: "event_id", Type: field.TypeInt64},
+	}
+	// SupportTicketNotificationJobsTable holds the schema information for the "support_ticket_notification_jobs" table.
+	SupportTicketNotificationJobsTable = &schema.Table{
+		Name:       "support_ticket_notification_jobs",
+		Columns:    SupportTicketNotificationJobsColumns,
+		PrimaryKey: []*schema.Column{SupportTicketNotificationJobsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_notification_jobs_support_tickets_notification_jobs",
+				Columns:    []*schema.Column{SupportTicketNotificationJobsColumns[9]},
+				RefColumns: []*schema.Column{SupportTicketsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+			{
+				Symbol:     "support_ticket_notification_jobs_support_ticket_events_notification_jobs",
+				Columns:    []*schema.Column{SupportTicketNotificationJobsColumns[10]},
+				RefColumns: []*schema.Column{SupportTicketEventsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketnotificationjob_event_id_recipient_id_notification_type",
+				Unique:  true,
+				Columns: []*schema.Column{SupportTicketNotificationJobsColumns[10], SupportTicketNotificationJobsColumns[1], SupportTicketNotificationJobsColumns[2]},
+			},
+			{
+				Name:    "supportticketnotificationjob_status_next_attempt_at",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketNotificationJobsColumns[4], SupportTicketNotificationJobsColumns[6]},
+			},
+		},
+	}
+	// SupportTicketReadsColumns holds the columns for the "support_ticket_reads" table.
+	SupportTicketReadsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "actor_scope", Type: field.TypeString, Size: 200},
+		{Name: "sequence", Type: field.TypeInt64},
+		{Name: "updated_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "ticket_id", Type: field.TypeInt64},
+	}
+	// SupportTicketReadsTable holds the schema information for the "support_ticket_reads" table.
+	SupportTicketReadsTable = &schema.Table{
+		Name:       "support_ticket_reads",
+		Columns:    SupportTicketReadsColumns,
+		PrimaryKey: []*schema.Column{SupportTicketReadsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_reads_support_tickets_reads",
+				Columns:    []*schema.Column{SupportTicketReadsColumns[4]},
+				RefColumns: []*schema.Column{SupportTicketsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketread_ticket_id_actor_scope",
+				Unique:  true,
+				Columns: []*schema.Column{SupportTicketReadsColumns[4], SupportTicketReadsColumns[1]},
+			},
+		},
+	}
+	// SupportTicketReplyTemplatesColumns holds the columns for the "support_ticket_reply_templates" table.
+	SupportTicketReplyTemplatesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "name", Type: field.TypeString, Size: 200},
+		{Name: "body", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "enabled", Type: field.TypeBool, Default: true},
+		{Name: "sort_order", Type: field.TypeInt, Default: 0},
+		{Name: "category_id", Type: field.TypeInt64, Nullable: true},
+	}
+	// SupportTicketReplyTemplatesTable holds the schema information for the "support_ticket_reply_templates" table.
+	SupportTicketReplyTemplatesTable = &schema.Table{
+		Name:       "support_ticket_reply_templates",
+		Columns:    SupportTicketReplyTemplatesColumns,
+		PrimaryKey: []*schema.Column{SupportTicketReplyTemplatesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_reply_templates_support_ticket_categories_templates",
+				Columns:    []*schema.Column{SupportTicketReplyTemplatesColumns[5]},
+				RefColumns: []*schema.Column{SupportTicketCategoriesColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketreplytemplate_category_id_enabled_sort_order",
+				Unique:  false,
+				Columns: []*schema.Column{SupportTicketReplyTemplatesColumns[5], SupportTicketReplyTemplatesColumns[3], SupportTicketReplyTemplatesColumns[4]},
+			},
+		},
+	}
+	// SupportTicketRequestsColumns holds the columns for the "support_ticket_requests" table.
+	SupportTicketRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt64, Increment: true},
+		{Name: "actor_scope", Type: field.TypeString, Size: 200},
+		{Name: "operation", Type: field.TypeString, Size: 40},
+		{Name: "request_id", Type: field.TypeString, Size: 128},
+		{Name: "fingerprint", Type: field.TypeString, Size: 64},
+		{Name: "created_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "ticket_id", Type: field.TypeInt64},
+	}
+	// SupportTicketRequestsTable holds the schema information for the "support_ticket_requests" table.
+	SupportTicketRequestsTable = &schema.Table{
+		Name:       "support_ticket_requests",
+		Columns:    SupportTicketRequestsColumns,
+		PrimaryKey: []*schema.Column{SupportTicketRequestsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "support_ticket_requests_support_tickets_requests",
+				Columns:    []*schema.Column{SupportTicketRequestsColumns[6]},
+				RefColumns: []*schema.Column{SupportTicketsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "supportticketrequest_actor_scope_operation_request_id",
+				Unique:  true,
+				Columns: []*schema.Column{SupportTicketRequestsColumns[1], SupportTicketRequestsColumns[2], SupportTicketRequestsColumns[3]},
+			},
+		},
+	}
 	// TLSFingerprintProfilesColumns holds the columns for the "tls_fingerprint_profiles" table.
 	TLSFingerprintProfilesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt64, Increment: true},
@@ -2133,6 +2481,15 @@ var (
 		SecuritySecretsTable,
 		SettingsTable,
 		SubscriptionPlansTable,
+		SupportTicketsTable,
+		SupportTicketAttachmentsTable,
+		SupportTicketCategoriesTable,
+		SupportTicketEventsTable,
+		SupportTicketMessagesTable,
+		SupportTicketNotificationJobsTable,
+		SupportTicketReadsTable,
+		SupportTicketReplyTemplatesTable,
+		SupportTicketRequestsTable,
 		TLSFingerprintProfilesTable,
 		UsageCleanupTasksTable,
 		UsageLogsTable,
@@ -2258,6 +2615,73 @@ func init() {
 	}
 	SubscriptionPlansTable.Annotation = &entsql.Annotation{
 		Table: "subscription_plans",
+	}
+	SupportTicketsTable.ForeignKeys[0].RefTable = SupportTicketCategoriesTable
+	SupportTicketsTable.Annotation = &entsql.Annotation{
+		Table: "support_tickets",
+	}
+	SupportTicketsTable.Annotation.Checks = map[string]string{
+		"support_ticket_attachment_bytes_check":     "attachment_bytes>=0",
+		"support_ticket_last_public_sequence_check": "last_public_sequence>=0 AND last_public_sequence<=last_sequence",
+		"support_ticket_last_sequence_check":        "last_sequence>=0",
+		"support_ticket_priority_check":             "priority IN ('low','normal','high','urgent')",
+		"support_ticket_public_version_check":       "public_version>0",
+		"support_ticket_status_check":               "status IN ('pending','in_progress','waiting_user','resolved','closed')",
+		"support_ticket_version_check":              "version>0",
+	}
+	SupportTicketAttachmentsTable.ForeignKeys[0].RefTable = SupportTicketMessagesTable
+	SupportTicketAttachmentsTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_attachments",
+	}
+	SupportTicketAttachmentsTable.Annotation.Checks = map[string]string{
+		"support_ticket_attachment_content_size_check": "length(content)=size",
+		"support_ticket_attachment_size_check":         "size>0",
+	}
+	SupportTicketCategoriesTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_categories",
+	}
+	SupportTicketCategoriesTable.Annotation.Checks = map[string]string{
+		"support_ticket_category_priority_check": "default_priority IN ('low','normal','high','urgent')",
+	}
+	SupportTicketEventsTable.ForeignKeys[0].RefTable = SupportTicketsTable
+	SupportTicketEventsTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_events",
+	}
+	SupportTicketMessagesTable.ForeignKeys[0].RefTable = SupportTicketsTable
+	SupportTicketMessagesTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_messages",
+	}
+	SupportTicketMessagesTable.Annotation.Checks = map[string]string{
+		"support_ticket_message_public_sequence_check":   "public_sequence>0 AND public_sequence<=sequence",
+		"support_ticket_message_public_visibility_check": "((visibility='public')=(public_sequence IS NOT NULL))",
+		"support_ticket_message_role_check":              "author_role IN ('user','admin','system')",
+		"support_ticket_message_sequence_check":          "sequence>0",
+		"support_ticket_message_visibility_check":        "visibility IN ('public','internal')",
+	}
+	SupportTicketNotificationJobsTable.ForeignKeys[0].RefTable = SupportTicketsTable
+	SupportTicketNotificationJobsTable.ForeignKeys[1].RefTable = SupportTicketEventsTable
+	SupportTicketNotificationJobsTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_notification_jobs",
+	}
+	SupportTicketNotificationJobsTable.Annotation.Checks = map[string]string{
+		"support_ticket_notification_attempts_check": "attempts>=0",
+		"support_ticket_notification_purpose_check":  "recipient_purpose IN ('owner','assignee')",
+		"support_ticket_notification_status_check":   "status IN ('pending','leased','done','failed')",
+	}
+	SupportTicketReadsTable.ForeignKeys[0].RefTable = SupportTicketsTable
+	SupportTicketReadsTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_reads",
+	}
+	SupportTicketReadsTable.Annotation.Checks = map[string]string{
+		"support_ticket_read_sequence_check": "sequence>0",
+	}
+	SupportTicketReplyTemplatesTable.ForeignKeys[0].RefTable = SupportTicketCategoriesTable
+	SupportTicketReplyTemplatesTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_reply_templates",
+	}
+	SupportTicketRequestsTable.ForeignKeys[0].RefTable = SupportTicketsTable
+	SupportTicketRequestsTable.Annotation = &entsql.Annotation{
+		Table: "support_ticket_requests",
 	}
 	TLSFingerprintProfilesTable.Annotation = &entsql.Annotation{
 		Table: "tls_fingerprint_profiles",

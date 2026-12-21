@@ -32,7 +32,8 @@ const (
 	audioGenerationTasksMigration            = "262_audio_generation_tasks.sql"
 	channelOriginalCurrencyMigration         = "263_channel_pricing_original_currency.sql"
 	modelPlazaOriginalPriceSourceMigration   = "264_group_model_plaza_original_price_source.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 9
+	supportTicketMigration                   = "265_support_tickets.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 10
 )
 
 type baselineV0228MigrationRecord struct {
@@ -112,7 +113,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				prior := make(fstest.MapFS)
 				for _, name := range names {
 					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
-						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration {
+						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -169,6 +170,13 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			priceSourceSum := sha256.Sum256([]byte(strings.TrimSpace(string(priceSourceMigration))))
 			require.Equal(t, hex.EncodeToString(priceSourceSum[:]), after[modelPlazaOriginalPriceSourceMigration].Checksum)
 			require.False(t, after[modelPlazaOriginalPriceSourceMigration].AppliedAt.IsZero())
+			ticketMigration, err := dbmigrations.FS.ReadFile(supportTicketMigration)
+			require.NoError(t, err)
+			ticketSum := sha256.Sum256([]byte(strings.TrimSpace(string(ticketMigration))))
+			require.Equal(t, hex.EncodeToString(ticketSum[:]), after[supportTicketMigration].Checksum)
+			var ticketCategories int
+			require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM support_ticket_categories").Scan(&ticketCategories))
+			require.Equal(t, 6, ticketCategories)
 			var referenceColumns int
 			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
                 WHERE table_schema = 'public' AND (

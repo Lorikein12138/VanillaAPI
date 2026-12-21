@@ -2370,6 +2370,24 @@ func (s *RateLimitService) ClearTempUnschedulableManually(ctx context.Context, a
 	return nil
 }
 
+// ClearScopedTempUnschedulable is called inside the account's scoped write transaction.
+// Cache invalidation is deferred until the caller has successfully committed.
+func (s *RateLimitService) ClearScopedTempUnschedulable(ctx context.Context, accountID int64) error {
+	if err := s.accountRepo.ClearTempUnschedulableManually(ctx, accountID); err != nil {
+		return err
+	}
+	return s.accountRepo.ClearModelRateLimits(ctx, accountID)
+}
+
+func (s *RateLimitService) ScopedTempUnschedulableCommitted(ctx context.Context, accountID int64) {
+	if s.tempUnschedCache != nil {
+		if err := s.tempUnschedCache.DeleteTempUnsched(ctx, accountID); err != nil {
+			slog.Warn("temp_unsched_cache_delete_failed", "account_id", accountID, "error", err)
+		}
+	}
+	s.notifyAccountSchedulingBlockCleared(accountID)
+}
+
 func hasRecoverableRateLimitState(account *Account) bool {
 	if account == nil {
 		return false

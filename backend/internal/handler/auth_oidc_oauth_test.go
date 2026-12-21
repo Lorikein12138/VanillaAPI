@@ -330,6 +330,8 @@ func TestOIDCOAuthCallbackCreatesLoginPendingSessionForExistingIdentityUser(t *t
 	require.Equal(t, existingUser.ID, *session.TargetUserID)
 	require.Equal(t, cfg.IssuerURL, session.ProviderKey)
 	require.Equal(t, "OIDC Login Display", session.UpstreamIdentityClaims["suggested_display_name"])
+	require.Equal(t, "verified_oauth", session.UpstreamIdentityClaims["email_verification_source"])
+	require.Equal(t, "oidc-login@example.com", session.UpstreamIdentityClaims["verified_notification_email"])
 
 	completion, ok := session.LocalFlowState[oauthCompletionResponseKey].(map[string]any)
 	require.True(t, ok)
@@ -813,10 +815,12 @@ func TestCompleteOIDCOAuthRegistrationBindsIdentityWithoutAdoptionFlags(t *testi
 		SetResolvedEmail("8c9f12b2a2e14b1db9efc08b27e0ef5c@oidc-connect.invalid").
 		SetBrowserSessionKey("oidc-browser-no-adoption").
 		SetUpstreamIdentityClaims(map[string]any{
-			"username":               "oidc_user",
-			"issuer":                 "https://issuer.example.com",
-			"suggested_display_name": "OIDC Legacy",
-			"suggested_avatar_url":   "https://cdn.example/oidc-legacy.png",
+			"username":                    "oidc_user",
+			"issuer":                      "https://issuer.example.com",
+			"suggested_display_name":      "OIDC Legacy",
+			"suggested_avatar_url":        "https://cdn.example/oidc-legacy.png",
+			"email_verification_source":   "verified_oauth",
+			"verified_notification_email": "verified-oidc@example.com",
 		}).
 		SetExpiresAt(time.Now().UTC().Add(10 * time.Minute)).
 		Save(ctx)
@@ -853,6 +857,8 @@ func TestCompleteOIDCOAuthRegistrationBindsIdentityWithoutAdoptionFlags(t *testi
 		Only(ctx)
 	require.NoError(t, err)
 	require.Equal(t, userEntity.ID, identity.UserID)
+	require.Equal(t, "verified-oidc@example.com", identity.Metadata["verified_notification_email"])
+	require.NotNil(t, identity.VerifiedAt)
 
 	decision, err := client.IdentityAdoptionDecision.Query().
 		Where(identityadoptiondecision.PendingAuthSessionIDEQ(session.ID)).
@@ -952,6 +958,7 @@ func TestTryOIDCVerifiedEmailFastPathCreatesUserAndIdentity(t *testing.T) {
 			"suggested_display_name": "Fast Path",
 			"suggested_avatar_url":   "",
 		},
+		true,
 	)
 	require.True(t, completed)
 	require.Equal(t, http.StatusFound, recorder.Code)
@@ -976,6 +983,9 @@ func TestTryOIDCVerifiedEmailFastPathCreatesUserAndIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "fastpath@example.com", identityRecord.Metadata["email"])
 	require.Equal(t, true, identityRecord.Metadata["email_verified"])
+	require.Equal(t, "verified_oauth", identityRecord.Metadata["email_verification_source"])
+	require.Equal(t, "fastpath@example.com", identityRecord.Metadata["verified_notification_email"])
+	require.NotNil(t, identityRecord.VerifiedAt)
 
 	pendingCount, err := client.PendingAuthSession.Query().Count(ctx)
 	require.NoError(t, err)
@@ -1111,6 +1121,7 @@ func TestTryOIDCVerifiedEmailFastPathSkippedWhenInvitationCodeRequired(t *testin
 		"invite-only@example.com",
 		"invite_only_user",
 		map[string]any{},
+		false,
 	)
 	require.False(t, completed)
 	require.NotEqual(t, http.StatusFound, recorder.Code)
@@ -1145,6 +1156,7 @@ func TestTryOIDCVerifiedEmailFastPathSkippedWhenForceEmailEnabled(t *testing.T) 
 		"force-email@example.com",
 		"force_email_user",
 		map[string]any{},
+		false,
 	)
 	require.False(t, completed)
 
@@ -1307,4 +1319,11 @@ func newOIDCTestProvider(t *testing.T, fixture oidcProviderFixture) (config.OIDC
 		RequireEmailVerified: false,
 	}
 	return cfg, server.Close
+}
+
+func TestOIDCNotificationVerificationRequiresMatchingClaim(t *testing.T) {
+	yes := true
+	require.False(t, oidcVerifiedEmailClaim("wrong@example.com", &oidcUserInfoClaims{Email: "wrong@example.com"}, &oidcIDTokenClaims{Email: "verified@example.com", EmailVerified: &yes}))
+	require.True(t, oidcVerifiedEmailClaim("verified@example.com", &oidcUserInfoClaims{Email: "other@example.com"}, &oidcIDTokenClaims{Email: "verified@example.com", EmailVerified: &yes}))
+	require.True(t, oidcVerifiedEmailClaim("verified@example.com", &oidcUserInfoClaims{Email: "verified@example.com", EmailVerified: &yes}, nil))
 }

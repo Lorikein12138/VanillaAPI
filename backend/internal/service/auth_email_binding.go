@@ -350,7 +350,16 @@ func ensureBoundEmailAuthIdentityWithClient(
 	if identity.UserID != userID {
 		return ErrEmailExists
 	}
-	return nil
+	metadata := identity.Metadata
+	if metadata == nil {
+		metadata = make(map[string]any)
+	}
+	metadata["source"] = strings.TrimSpace(source)
+	_, err = client.AuthIdentity.UpdateOneID(identity.ID).
+		SetVerifiedAt(time.Now().UTC()).
+		SetMetadata(metadata).
+		Save(ctx)
+	return err
 }
 
 func normalizeBoundEmailAuthIdentitySubject(email string) string {

@@ -1,5 +1,6 @@
 import adminAccessKeys from './adminAccessKeys'
 import mcp from './mcp'
+import tickets from './tickets'
 import landing from './landing'
 import common from './common'
 import dashboard from './dashboard'
@@ -12,6 +13,7 @@ import misc from './misc'
 export default {
   adminAccessKeys,
   mcp,
+  tickets,
   ...landing,
   ...common,
   ...dashboard,

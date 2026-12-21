@@ -83,6 +83,7 @@ func providePluginHostInfo(buildInfo handler.BuildInfo) service.PluginHostInfo {
 }
 
 func provideCleanup(
+	ticketWorker *service.TicketWorker,
 	entClient *ent.Client,
 	rdb *redis.Client,
 	opsMetricsCollector *service.OpsMetricsCollector,
@@ -161,6 +162,12 @@ func provideCleanup(
 		// 应用层清理步骤可并行执行，基础设施资源（Redis/Ent）最后按顺序关闭。
 		// 缓存订阅的 Stop 会等待 pubsub 关闭，因此 ChannelService 与 TLSFingerprintProfileService 必须在并行步骤中完成，之后才关闭 infraSteps 中的 Redis。
 		parallelSteps := []cleanupStep{
+			{"TicketWorker", func() error {
+				if ticketWorker != nil {
+					return ticketWorker.Stop(ctx)
+				}
+				return nil
+			}},
 			{"ChannelDetection", func() error {
 				if channelDetection == nil {
 					return nil

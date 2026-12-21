@@ -396,6 +396,11 @@ func (h *AuthHandler) OIDCOAuthCallback(c *gin.Context) {
 	if compatEmail != "" && !strings.EqualFold(strings.TrimSpace(compatEmail), strings.TrimSpace(email)) {
 		upstreamClaims["compat_email"] = compatEmail
 	}
+	emailVerificationProof := oidcVerifiedEmailClaim(compatEmail, userInfoClaims, idClaims)
+	if emailVerificationProof {
+		upstreamClaims["email_verification_source"] = "verified_oauth"
+		upstreamClaims["verified_notification_email"] = strings.ToLower(strings.TrimSpace(compatEmail))
+	}
 	if intent == oauthIntentBindCurrentUser {
 		targetUserID, err := h.readOAuthBindUserIDFromCookie(c, oidcOAuthBindUserCookieName)
 		if err != nil {
@@ -472,6 +477,7 @@ func (h *AuthHandler) OIDCOAuthCallback(c *gin.Context) {
 			compatEmail,
 			username,
 			upstreamClaims,
+			emailVerificationProof,
 		); handled {
 			return
 		}
@@ -1224,6 +1230,14 @@ func oidcClearCookie(c *gin.Context, name string, secure bool) {
 
 // tryOIDCVerifiedEmailFastPath 在 OIDC 上游已返回已验证邮箱时尝试跳过 choice/pending 页。
 // 返回 true 表示已经写出重定向响应；返回 false 表示调用方应继续回退到常规 choice 流程。
+func oidcVerifiedEmailClaim(email string, userInfo *oidcUserInfoClaims, idClaims *oidcIDTokenClaims) bool {
+	matches := func(claimEmail string, verified *bool) bool {
+		return email != "" && verified != nil && *verified && strings.EqualFold(strings.TrimSpace(claimEmail), strings.TrimSpace(email))
+	}
+	return (userInfo != nil && matches(userInfo.Email, userInfo.EmailVerified)) ||
+		(idClaims != nil && matches(idClaims.Email, idClaims.EmailVerified))
+}
+
 func (h *AuthHandler) tryOIDCVerifiedEmailFastPath(
 	c *gin.Context,
 	frontendCallback string,
@@ -1232,6 +1246,7 @@ func (h *AuthHandler) tryOIDCVerifiedEmailFastPath(
 	compatEmail string,
 	username string,
 	upstreamClaims map[string]any,
+	emailVerificationProof bool,
 ) bool {
 	if h == nil || h.authService == nil || h.settingSvc == nil {
 		return false
@@ -1261,15 +1276,16 @@ func (h *AuthHandler) tryOIDCVerifiedEmailFastPath(
 	}
 	upstreamMetadata["email"] = verifiedEmail
 	input := service.EmailOAuthIdentityInput{
-		ProviderType:     strings.TrimSpace(identity.ProviderType),
-		ProviderKey:      strings.TrimSpace(identity.ProviderKey),
-		ProviderSubject:  strings.TrimSpace(identity.ProviderSubject),
-		Email:            verifiedEmail,
-		EmailVerified:    true,
-		Username:         strings.TrimSpace(username),
-		DisplayName:      pendingSessionStringValue(upstreamClaims, "suggested_display_name"),
-		AvatarURL:        pendingSessionStringValue(upstreamClaims, "suggested_avatar_url"),
-		UpstreamMetadata: upstreamMetadata,
+		ProviderType:           strings.TrimSpace(identity.ProviderType),
+		ProviderKey:            strings.TrimSpace(identity.ProviderKey),
+		ProviderSubject:        strings.TrimSpace(identity.ProviderSubject),
+		Email:                  verifiedEmail,
+		EmailVerified:          true,
+		EmailVerificationProof: emailVerificationProof,
+		Username:               strings.TrimSpace(username),
+		DisplayName:            pendingSessionStringValue(upstreamClaims, "suggested_display_name"),
+		AvatarURL:              pendingSessionStringValue(upstreamClaims, "suggested_avatar_url"),
+		UpstreamMetadata:       upstreamMetadata,
 	}
 	tokenPair, _, err := h.authService.LoginOrRegisterVerifiedEmailOAuthWithSignupCodes(
 		ctx,

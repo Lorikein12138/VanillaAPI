@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
@@ -20,7 +21,7 @@ const (
 func allowAdaptiveScores(c *gin.Context, settings *service.SettingService) bool {
 	c.Header("Cache-Control", "no-store")
 	ctx := c.Request.Context()
-	if adminaccess.RestrictedFromContext(ctx) != nil {
+	if principal := adminaccess.RestrictedFromContext(ctx); principal != nil && !slices.Contains(principal.Policy.GlobalPermissions, "scores.read") {
 		response.Forbidden(c, "Adaptive account scores require full administrator access")
 		return false
 	}

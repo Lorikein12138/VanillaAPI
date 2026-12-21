@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/stretchr/testify/require"
 )
 
@@ -728,7 +729,7 @@ func TestErrorsForViewerStripsDetailsAndCountsForNonAdmin(t *testing.T) {
 				ErrorType:          "upstream",
 				StatusCode:         504,
 				UpstreamStatusCode: 504,
-				Message:            "gateway timeout sk-secret",
+				Message:            "gateway timeout sk-secret; x-api-key: fixture-api-key; Bearer canary-one; Bearer canary-two; person@example.invalid",
 				Count:              12,
 			}},
 		}},
@@ -750,6 +751,17 @@ func TestErrorsForViewerStripsDetailsAndCountsForNonAdmin(t *testing.T) {
 	require.Equal(t, int64(42), adminList.Items[0].Count)
 	require.Len(t, adminList.Items[0].Details, 1)
 	require.Contains(t, adminList.Items[0].Details[0].Message, "gateway timeout")
+	scoped, err := svc.ErrorsForViewer(adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{GlobalPermissions: []string{"monitor.passive.errors"}}}), ChannelMonitorV2Filter{}, true)
+	require.NoError(t, err)
+	require.Empty(t, scoped.Items[0].Details[0].Message)
+	encoded, err := json.Marshal(scoped)
+	require.NoError(t, err)
+	for _, canary := range []string{"sk-secret", "fixture-api-key", "canary-one", "canary-two", "person@example.invalid"} {
+		require.NotContains(t, string(encoded), canary)
+	}
+	require.Equal(t, int64(12), scoped.Items[0].Details[0].Count)
+	require.Equal(t, 504, scoped.Items[0].Details[0].StatusCode)
+	require.Contains(t, fixture.Items[0].Details[0].Message, "sk-secret")
 }
 
 func TestSnapshotRedactsPublicConfigPolicyFields(t *testing.T) {
@@ -792,6 +804,14 @@ func TestSnapshotRedactsPublicConfigPolicyFields(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "group_scope_mode")
 	require.NotContains(t, string(encoded), "synthetic_empty_buckets_enabled")
+	scoped, err := svc.Snapshot(adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{GlobalPermissions: []string{"monitor.passive.read"}}}), ChannelMonitorV2Filter{}, true)
+	require.NoError(t, err)
+	require.Empty(t, scoped.Config.GroupIDs)
+	require.Empty(t, scoped.Config.Platforms[0].Models)
+	require.Equal(t, int64(100), scoped.Metrics.RequestCount)
+	withConfig, err := svc.Snapshot(adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{GlobalPermissions: []string{"monitor.passive.read", "monitor.passive.config.read"}}}), ChannelMonitorV2Filter{}, true)
+	require.NoError(t, err)
+	require.Equal(t, []int64{1, 2}, withConfig.Config.GroupIDs)
 }
 
 func TestRedactChannelMonitorV2MetricKeepsRates(t *testing.T) {

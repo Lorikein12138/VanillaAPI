@@ -42,6 +42,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/securitysecret"
 	"github.com/Wei-Shaw/sub2api/ent/setting"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
+	"github.com/Wei-Shaw/sub2api/ent/supportticket"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketattachment"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketcategory"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketevent"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketmessage"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketnotificationjob"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketread"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketreplytemplate"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketrequest"
 	"github.com/Wei-Shaw/sub2api/ent/tlsfingerprintprofile"
 	"github.com/Wei-Shaw/sub2api/ent/usagecleanuptask"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
@@ -141,6 +150,15 @@ func checkColumn(t, c string) error {
 			securitysecret.Table:                securitysecret.ValidColumn,
 			setting.Table:                       setting.ValidColumn,
 			subscriptionplan.Table:              subscriptionplan.ValidColumn,
+			supportticket.Table:                 supportticket.ValidColumn,
+			supportticketattachment.Table:       supportticketattachment.ValidColumn,
+			supportticketcategory.Table:         supportticketcategory.ValidColumn,
+			supportticketevent.Table:            supportticketevent.ValidColumn,
+			supportticketmessage.Table:          supportticketmessage.ValidColumn,
+			supportticketnotificationjob.Table:  supportticketnotificationjob.ValidColumn,
+			supportticketread.Table:             supportticketread.ValidColumn,
+			supportticketreplytemplate.Table:    supportticketreplytemplate.ValidColumn,
+			supportticketrequest.Table:          supportticketrequest.ValidColumn,
 			tlsfingerprintprofile.Table:         tlsfingerprintprofile.ValidColumn,
 			usagecleanuptask.Table:              usagecleanuptask.ValidColumn,
 			usagelog.Table:                      usagelog.ValidColumn,

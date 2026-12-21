@@ -219,6 +219,7 @@ export interface SEOSettings {
 }
 
 export interface PublicSettings {
+  support_tickets_enabled?: boolean
   seo?: SEOSettings
   model_plaza_description?: string
   registration_enabled: boolean

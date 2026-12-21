@@ -85,7 +85,7 @@ func TestSEOPublicRoutes(t *testing.T) {
 
 func TestSEONoindexAndNotFound(t *testing.T) {
 	_, router := seoRouter(t, &mockSettingsProvider{settings: seoFixture()})
-	for _, path := range []string{"/login", "/dashboard", "/admin/settings", "/custom/test", "/legal/1", "/legal/arbitrary%2Fdocument", "/model-plaza?embedded=1", "/unrecognized", "/admin/not-real", "/custom/a/b"} {
+	for _, path := range []string{"/login", "/dashboard", "/admin/settings", "/tickets", "/admin/tickets?id=1", "/custom/test", "/legal/1", "/legal/arbitrary%2Fdocument", "/model-plaza?embedded=1", "/unrecognized", "/admin/not-real", "/custom/a/b"} {
 		t.Run(path, func(t *testing.T) {
 			w := seoRequest(router, path)
 			if path == "/unrecognized" || path == "/admin/not-real" || path == "/custom/a/b" {

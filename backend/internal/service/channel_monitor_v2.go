@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 )
 
 const (
@@ -497,6 +499,14 @@ func (s *ChannelMonitorV2Service) Snapshot(ctx context.Context, filter ChannelMo
 	if err != nil {
 		return nil, err
 	}
+	if admin && snap != nil {
+		if principal := adminaccess.RestrictedFromContext(ctx); principal != nil && !slices.Contains(principal.Policy.GlobalPermissions, "monitor.passive.config.read") {
+			redacted := *snap
+			redacted.Config.Platforms = append([]ChannelMonitorV2PlatformConfig(nil), snap.Config.Platforms...)
+			redactChannelMonitorV2PublicConfig(&redacted.Config)
+			return &redacted, nil
+		}
+	}
 	if !admin && snap != nil {
 		redactChannelMonitorV2Snapshot(snap, s.hideThroughputForViewer(ctx, admin))
 	}
@@ -587,6 +597,17 @@ func (s *ChannelMonitorV2Service) ErrorsForViewer(ctx context.Context, filter Ch
 			list.Items[i].Count = 0
 			list.Items[i].Details = nil
 		}
+	}
+	if admin && list != nil && adminaccess.RestrictedFromContext(ctx) != nil {
+		redacted := *list
+		redacted.Items = append([]ChannelMonitorV2ErrorRow(nil), list.Items...)
+		for i := range redacted.Items {
+			redacted.Items[i].Details = append([]ChannelMonitorV2ErrorDetail(nil), list.Items[i].Details...)
+			for j := range redacted.Items[i].Details {
+				redacted.Items[i].Details[j].Message = ""
+			}
+		}
+		return &redacted, nil
 	}
 	return list, nil
 }
