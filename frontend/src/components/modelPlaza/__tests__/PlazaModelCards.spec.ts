@@ -105,6 +105,8 @@ describe('PlazaModelCards', () => {
     expect(paid.get(price('output_price')).text()).toBe('$7.50')
     expect(paid.get('thead').text()).toContain('¥ / 1M tokens')
     expect(paid.get('thead').text()).toContain('$ / 1M tokens')
+    expect(paid.text()).not.toContain('modelPlaza.detail.currencyHint')
+    expect(paid.get('[role="region"]').attributes('aria-description')).toContain('modelPlaza.detail.currencyHint')
   })
 
   it('compares channel configuration with paid prices without inferring missing prices', async () => {
@@ -136,7 +138,8 @@ describe('PlazaModelCards', () => {
     const model = { ...tokenModel(), original_price_source: 'catalog' as const, original_currency: 'USD' as const }
     const paid = (await openDetails(mountCards([model], 0.05))).get(section('paid'))
     expect(paid.get('thead').text()).toContain('modelPlaza.detail.catalogOriginalPrice')
-    expect(paid.text()).toContain('modelPlaza.detail.catalogPriceUnavailable')
+    expect(paid.text()).not.toContain('modelPlaza.detail.catalogPriceUnavailable')
+    expect(paid.get('[role="region"]').attributes('aria-description')).toContain('modelPlaza.detail.catalogPriceUnavailable')
     expect(paid.get('[data-original-field="input_price"]').text()).toBe('-')
     expect(paid.get(price('input_price')).text()).toBe('$0.15')
   })
@@ -1002,12 +1005,13 @@ describe('PlazaModelCards 长上下文阶梯', () => {
     expect(table.findAll(price('cache_write_12h_price')).map(cell => cell.text())).toEqual(['$4.00', '–'])
   })
 
-  it('按整单或超出部分计价时，详情给出对应说明', async () => {
+  it('按整单或超出部分计价时，不显示表格底部说明', async () => {
     const whole = await openDetails(mountCards([ladderModel()], 1))
-    expect(whole.get(section('context')).text()).toContain('modelPlaza.table.tierHint')
-    expect(whole.get(section('context')).text()).not.toContain('modelPlaza.table.tierHintMarginal')
+    expect(whole.get(section('context')).text()).not.toContain('modelPlaza.table.tierHint')
+    expect(whole.get(section('context')).get('header').attributes('title')).toBe('modelPlaza.table.tierHint')
     const marginal = await openDetails(mountCards([ladderModel({ long_context_basis: 'marginal' })], 1))
-    expect(marginal.get(section('context')).text()).toContain('modelPlaza.table.tierHintMarginal')
+    expect(marginal.get(section('context')).text()).not.toContain('modelPlaza.table.tierHintMarginal')
+    expect(marginal.get(section('context')).get('header').attributes('title')).toBe('modelPlaza.table.tierHintMarginal')
   })
 
   it('无标签的多档按区间生成统一形态(≤上限 / >下限),并按下限升序展示', async () => {
@@ -1052,7 +1056,7 @@ describe('PlazaModelCards 分时计价', () => {
     })
   }
 
-  it('groups every period and its context tiers in one table with one timezone hint', async () => {
+  it('groups every period and its context tiers in one table without a visible timezone hint', async () => {
     const model = timePricedModel()
     model.pricing!.intervals = [0, 1000].map(min => ({
       ...model.pricing!, min_tokens: min, max_tokens: min ? null : 1000, tier_label: '', input_price: min ? 6e-6 : 3e-6
@@ -1061,7 +1065,7 @@ describe('PlazaModelCards 分时计价', () => {
     const time = dialog.get(section('time'))
     expect(time.findAll('table')).toHaveLength(1)
     expect(time.text()).toContain('modelPlaza.detail.paidPrice')
-    expect(time.text().match(/Asia\/Shanghai/g)).toHaveLength(1)
+    expect(time.text()).not.toContain('Asia/Shanghai')
     expect(time.findAll(price('input_price')).map(cell => cell.text())).toEqual(['$1.20', '$2.40', '$2.88', '$5.76'])
   })
 
@@ -1074,7 +1078,7 @@ describe('PlazaModelCards 分时计价', () => {
     const dialog = await openDetails(wrapper)
     expect(dialog.get(section('paid')).get('[data-price-rate]').text()).toContain('0.8x')
     const night = dialog.get(section('time'))
-    expect(night.text()).toContain('Asia/Shanghai')
+    expect(night.text()).not.toContain('Asia/Shanghai')
     expect(night.get(price('input_price')).text()).toBe('$1.20')
     expect(night.get(price('output_price')).text()).toBe('$6.00')
     expect(night.get(price('cache_write_price')).text()).toBe('$1.50')
@@ -1086,31 +1090,32 @@ describe('PlazaModelCards 分时计价', () => {
     expect(evening.get('[data-period="18:00–22:00"] [data-price-rate]').text()).toContain('0.96x')
   })
 
-  it('仅工作日生效时显示周末回落说明', async () => {
+  it('仅工作日生效时隐藏表格底部说明', async () => {
     const model = timePricedModel()
     model.time_pricing!.weekdays_only = true
     const dialog = await openDetails(mountCards([model], 1))
     const night = dialog.get(section('time'))
-    expect(night.text()).toContain('modelPlaza.table.timePricingRowHintWeekdays')
-    expect(night.text()).toContain('Asia/Shanghai')
-    expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHint Asia/Shanghai')
+    expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHintWeekdays')
+    expect(night.text()).not.toContain('Asia/Shanghai')
+    expect(night.get('header').attributes('title')).toContain('modelPlaza.table.timePricingRowHintWeekdays')
   })
 
-  it('每日生效时显示通用分时规则', async () => {
+  it('每日生效时隐藏表格底部说明', async () => {
     const dialog = await openDetails(mountCards([timePricedModel()], 1))
     const night = dialog.get(section('time'))
-    expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHintWeekdays')
-    expect(night.text()).toContain('modelPlaza.table.timePricingRowHint Asia/Shanghai')
+    expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHint Asia/Shanghai')
+    expect(night.get('header').attributes('title')).toContain('modelPlaza.table.timePricingRowHint Asia/Shanghai')
   })
 
-  it('高峰披露单列，基础价格和时段倍率保持标准口径', async () => {
+  it('隐藏高峰说明，基础价格和时段倍率保持标准口径', async () => {
     const wrapper = mountCards([timePricedModel()], 0.8, null, {
       peakWindow: '14:00-18:00 ×1.5 (UTC+08:00)',
       peakRateMultiplier: 1.5
     })
     const dialog = await openDetails(wrapper)
     const night = dialog.get(section('time'))
-    expect(night.text()).toContain('modelPlaza.table.timePricingRowHintPeak')
+    expect(night.text()).not.toContain('modelPlaza.table.timePricingRowHintPeak')
+    expect(night.get('header').attributes('title')).toContain('modelPlaza.table.timePricingRowHintPeak')
     expect(night.get(price('input_price')).text()).toBe('$1.20')
     expect(night.get('[data-price-rate]').text()).toContain('0.4x')
   })

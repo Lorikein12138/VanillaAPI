@@ -52,7 +52,7 @@
         :key="section.id"
         :data-price-section="section.id"
       >
-        <header class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <header :title="section.hint || undefined" class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <h4 class="text-[15px] font-semibold tracking-tight text-gray-900 dark:text-gray-50">{{ section.title }}</h4>
           <span v-if="section.unit" class="text-xs text-gray-500 dark:text-dark-300">{{ section.unit }}</span>
           <span v-if="section.id === 'paid'" data-price-rate class="ml-auto rounded-md bg-primary-50 px-2 py-1 text-xs text-primary-800 dark:bg-primary-950/40 dark:text-primary-200">
@@ -66,6 +66,7 @@
           v-else
           role="region"
           :aria-label="section.title"
+          :aria-description="section.hint || undefined"
           tabindex="0"
           class="overflow-x-auto rounded-xl border border-gray-200 focus-visible:outline-primary-500 dark:border-dark-600"
         >
@@ -123,11 +124,9 @@
             </tbody>
           </table>
         </div>
-        <p v-if="section.hint" class="mt-2 text-xs leading-relaxed text-gray-500 dark:text-dark-300">{{ section.hint }}</p>
         <section v-if="section.id === 'paid' && reasoning.length" data-price-section="reasoning" class="mt-2 border-t border-gray-200 pt-2 dark:border-dark-700">
           <div>
-            <h5 class="text-xs font-semibold text-gray-900 dark:text-gray-50">{{ t('modelPlaza.detail.reasoning') }}</h5>
-            <p class="mt-1 text-xs leading-snug text-gray-600 dark:text-dark-300">{{ t('modelPlaza.detail.reasoningHint') }}</p>
+            <h5 :title="t('modelPlaza.detail.reasoningHint')" class="text-xs font-semibold text-gray-900 dark:text-gray-50">{{ t('modelPlaza.detail.reasoning') }}</h5>
           </div>
           <ul class="mt-1.5 flex flex-wrap gap-1.5">
             <li
