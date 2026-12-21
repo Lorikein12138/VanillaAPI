@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/google/uuid"
@@ -436,6 +437,14 @@ func (s *ChannelDetection) Save(ctx context.Context, input ChannelDetectionConfi
 	input.VisionAPIKey = ""
 	input.VisionReviewer = &viewer
 	visionChanged := *current.VisionReviewer != viewer || current.VisionKeyCiphertext != keyCiphertext
+	if principal := adminaccess.RestrictedFromContext(ctx); principal != nil {
+		if (scheduleChanged || publicPolicyChanged || groupsChanged || visionChanged || *current.VisionConcurrency != *input.VisionConcurrency) && !slices.Contains(principal.Policy.GlobalPermissions, "detection.schedule.write") {
+			return infraerrors.Forbidden("DETECTION_SCHEDULE_FORBIDDEN", "Detection schedule and reviewer changes require an additional permission")
+		}
+		if (policyChanged || ((scheduleChanged || groupsChanged || visionChanged) && input.Enabled && input.AllowsAccountSuspension() && *input.AutoConfirmMissingSVG)) && !slices.Contains(principal.Policy.GlobalPermissions, "detection.policy.write") {
+			return infraerrors.Forbidden("DETECTION_POLICY_FORBIDDEN", "Detection suspension policy changes require an additional permission")
+		}
+	}
 	if !scheduleChanged && !publicPolicyChanged && !policyChanged && !visionChanged && !groupsChanged && *current.VisionConcurrency == *input.VisionConcurrency {
 		return nil
 	}
@@ -804,6 +813,13 @@ func (s *ChannelDetection) tick(ctx context.Context) {
 	}
 }
 
+// Scoped manual runs without the explicit confirmation grant never carry an
+// automatic suspension revision, including after the worker loses HTTP context.
+func detectionAutoConfirmAllowed(ctx context.Context, source string) bool {
+	principal := adminaccess.RestrictedFromContext(ctx)
+	return source != "manual" || principal == nil || slices.Contains(principal.Policy.GlobalPermissions, "detection.confirm")
+}
+
 func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetectionSelection, expected ChannelDetectionSnapshotGuard, source string) (string, error) {
 	s.lifecycle.Lock()
 	worker, gateway := s.worker, s.gateway
@@ -899,7 +915,7 @@ func (s *ChannelDetection) admit(ctx context.Context, selection ChannelDetection
 		if source == channelDetectionPublicManualSource {
 			run.PublicStartedAt = &now
 		} else {
-			if config.AllowsAccountSuspension() && *config.AutoConfirmMissingSVG {
+			if config.AllowsAccountSuspension() && *config.AutoConfirmMissingSVG && detectionAutoConfirmAllowed(ctx, source) {
 				run.SuspensionRevision = config.SuspensionRevision
 				run.GroupPlatform = group.Platform
 			}

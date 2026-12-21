@@ -369,6 +369,114 @@ func (f SubscriptionPlanFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.V
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SubscriptionPlanMutation", m)
 }
 
+// The SupportTicketFunc type is an adapter to allow the use of ordinary
+// function as SupportTicket mutator.
+type SupportTicketFunc func(context.Context, *ent.SupportTicketMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketMutation", m)
+}
+
+// The SupportTicketAttachmentFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketAttachment mutator.
+type SupportTicketAttachmentFunc func(context.Context, *ent.SupportTicketAttachmentMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketAttachmentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketAttachmentMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketAttachmentMutation", m)
+}
+
+// The SupportTicketCategoryFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketCategory mutator.
+type SupportTicketCategoryFunc func(context.Context, *ent.SupportTicketCategoryMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketCategoryFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketCategoryMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketCategoryMutation", m)
+}
+
+// The SupportTicketEventFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketEvent mutator.
+type SupportTicketEventFunc func(context.Context, *ent.SupportTicketEventMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketEventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketEventMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketEventMutation", m)
+}
+
+// The SupportTicketMessageFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketMessage mutator.
+type SupportTicketMessageFunc func(context.Context, *ent.SupportTicketMessageMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketMessageFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketMessageMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketMessageMutation", m)
+}
+
+// The SupportTicketNotificationJobFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketNotificationJob mutator.
+type SupportTicketNotificationJobFunc func(context.Context, *ent.SupportTicketNotificationJobMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketNotificationJobFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketNotificationJobMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketNotificationJobMutation", m)
+}
+
+// The SupportTicketReadFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketRead mutator.
+type SupportTicketReadFunc func(context.Context, *ent.SupportTicketReadMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketReadFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketReadMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketReadMutation", m)
+}
+
+// The SupportTicketReplyTemplateFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketReplyTemplate mutator.
+type SupportTicketReplyTemplateFunc func(context.Context, *ent.SupportTicketReplyTemplateMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketReplyTemplateFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketReplyTemplateMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketReplyTemplateMutation", m)
+}
+
+// The SupportTicketRequestFunc type is an adapter to allow the use of ordinary
+// function as SupportTicketRequest mutator.
+type SupportTicketRequestFunc func(context.Context, *ent.SupportTicketRequestMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SupportTicketRequestFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SupportTicketRequestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SupportTicketRequestMutation", m)
+}
+
 // The TLSFingerprintProfileFunc type is an adapter to allow the use of ordinary
 // function as TLSFingerprintProfile mutator.
 type TLSFingerprintProfileFunc func(context.Context, *ent.TLSFingerprintProfileMutation) (ent.Value, error)

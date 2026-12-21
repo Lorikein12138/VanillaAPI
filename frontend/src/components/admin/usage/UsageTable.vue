@@ -284,7 +284,7 @@
           </div>
         </template>
 
-        <template #cell-created_at="{ value }">
+        <template #cell-created_at="{ value, row }"><router-link v-if="!showAccountBilling && appStore.cachedPublicSettings?.support_tickets_enabled" :to="{ path: '/tickets', query: { reference_type: 'usage', reference_id: String(row.id) } }" class="block text-xs text-primary-600 hover:underline dark:text-primary-400">{{ t('tickets.new') }}</router-link>
           <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatDateTime(value) }}</span>
         </template>
 

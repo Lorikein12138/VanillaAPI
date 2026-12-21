@@ -74,6 +74,24 @@ type Tx struct {
 	Setting *SettingClient
 	// SubscriptionPlan is the client for interacting with the SubscriptionPlan builders.
 	SubscriptionPlan *SubscriptionPlanClient
+	// SupportTicket is the client for interacting with the SupportTicket builders.
+	SupportTicket *SupportTicketClient
+	// SupportTicketAttachment is the client for interacting with the SupportTicketAttachment builders.
+	SupportTicketAttachment *SupportTicketAttachmentClient
+	// SupportTicketCategory is the client for interacting with the SupportTicketCategory builders.
+	SupportTicketCategory *SupportTicketCategoryClient
+	// SupportTicketEvent is the client for interacting with the SupportTicketEvent builders.
+	SupportTicketEvent *SupportTicketEventClient
+	// SupportTicketMessage is the client for interacting with the SupportTicketMessage builders.
+	SupportTicketMessage *SupportTicketMessageClient
+	// SupportTicketNotificationJob is the client for interacting with the SupportTicketNotificationJob builders.
+	SupportTicketNotificationJob *SupportTicketNotificationJobClient
+	// SupportTicketRead is the client for interacting with the SupportTicketRead builders.
+	SupportTicketRead *SupportTicketReadClient
+	// SupportTicketReplyTemplate is the client for interacting with the SupportTicketReplyTemplate builders.
+	SupportTicketReplyTemplate *SupportTicketReplyTemplateClient
+	// SupportTicketRequest is the client for interacting with the SupportTicketRequest builders.
+	SupportTicketRequest *SupportTicketRequestClient
 	// TLSFingerprintProfile is the client for interacting with the TLSFingerprintProfile builders.
 	TLSFingerprintProfile *TLSFingerprintProfileClient
 	// UsageCleanupTask is the client for interacting with the UsageCleanupTask builders.
@@ -253,6 +271,15 @@ func (tx *Tx) init() {
 	tx.SecuritySecret = NewSecuritySecretClient(tx.config)
 	tx.Setting = NewSettingClient(tx.config)
 	tx.SubscriptionPlan = NewSubscriptionPlanClient(tx.config)
+	tx.SupportTicket = NewSupportTicketClient(tx.config)
+	tx.SupportTicketAttachment = NewSupportTicketAttachmentClient(tx.config)
+	tx.SupportTicketCategory = NewSupportTicketCategoryClient(tx.config)
+	tx.SupportTicketEvent = NewSupportTicketEventClient(tx.config)
+	tx.SupportTicketMessage = NewSupportTicketMessageClient(tx.config)
+	tx.SupportTicketNotificationJob = NewSupportTicketNotificationJobClient(tx.config)
+	tx.SupportTicketRead = NewSupportTicketReadClient(tx.config)
+	tx.SupportTicketReplyTemplate = NewSupportTicketReplyTemplateClient(tx.config)
+	tx.SupportTicketRequest = NewSupportTicketRequestClient(tx.config)
 	tx.TLSFingerprintProfile = NewTLSFingerprintProfileClient(tx.config)
 	tx.UsageCleanupTask = NewUsageCleanupTaskClient(tx.config)
 	tx.UsageLog = NewUsageLogClient(tx.config)

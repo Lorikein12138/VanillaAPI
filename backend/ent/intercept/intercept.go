@@ -39,6 +39,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/securitysecret"
 	"github.com/Wei-Shaw/sub2api/ent/setting"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
+	"github.com/Wei-Shaw/sub2api/ent/supportticket"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketattachment"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketcategory"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketevent"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketmessage"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketnotificationjob"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketread"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketreplytemplate"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketrequest"
 	"github.com/Wei-Shaw/sub2api/ent/tlsfingerprintprofile"
 	"github.com/Wei-Shaw/sub2api/ent/usagecleanuptask"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
@@ -916,6 +925,249 @@ func (f TraverseSubscriptionPlan) Traverse(ctx context.Context, q ent.Query) err
 	return fmt.Errorf("unexpected query type %T. expect *ent.SubscriptionPlanQuery", q)
 }
 
+// The SupportTicketFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketFunc func(context.Context, *ent.SupportTicketQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketQuery", q)
+}
+
+// The TraverseSupportTicket type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicket func(context.Context, *ent.SupportTicketQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicket) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicket) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketQuery", q)
+}
+
+// The SupportTicketAttachmentFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketAttachmentFunc func(context.Context, *ent.SupportTicketAttachmentQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketAttachmentFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketAttachmentQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketAttachmentQuery", q)
+}
+
+// The TraverseSupportTicketAttachment type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketAttachment func(context.Context, *ent.SupportTicketAttachmentQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketAttachment) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketAttachment) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketAttachmentQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketAttachmentQuery", q)
+}
+
+// The SupportTicketCategoryFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketCategoryFunc func(context.Context, *ent.SupportTicketCategoryQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketCategoryFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketCategoryQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketCategoryQuery", q)
+}
+
+// The TraverseSupportTicketCategory type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketCategory func(context.Context, *ent.SupportTicketCategoryQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketCategory) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketCategory) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketCategoryQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketCategoryQuery", q)
+}
+
+// The SupportTicketEventFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketEventFunc func(context.Context, *ent.SupportTicketEventQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketEventFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketEventQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketEventQuery", q)
+}
+
+// The TraverseSupportTicketEvent type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketEvent func(context.Context, *ent.SupportTicketEventQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketEvent) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketEvent) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketEventQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketEventQuery", q)
+}
+
+// The SupportTicketMessageFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketMessageFunc func(context.Context, *ent.SupportTicketMessageQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketMessageFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketMessageQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketMessageQuery", q)
+}
+
+// The TraverseSupportTicketMessage type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketMessage func(context.Context, *ent.SupportTicketMessageQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketMessage) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketMessage) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketMessageQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketMessageQuery", q)
+}
+
+// The SupportTicketNotificationJobFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketNotificationJobFunc func(context.Context, *ent.SupportTicketNotificationJobQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketNotificationJobFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketNotificationJobQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketNotificationJobQuery", q)
+}
+
+// The TraverseSupportTicketNotificationJob type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketNotificationJob func(context.Context, *ent.SupportTicketNotificationJobQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketNotificationJob) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketNotificationJob) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketNotificationJobQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketNotificationJobQuery", q)
+}
+
+// The SupportTicketReadFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketReadFunc func(context.Context, *ent.SupportTicketReadQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketReadFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketReadQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketReadQuery", q)
+}
+
+// The TraverseSupportTicketRead type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketRead func(context.Context, *ent.SupportTicketReadQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketRead) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketRead) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketReadQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketReadQuery", q)
+}
+
+// The SupportTicketReplyTemplateFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketReplyTemplateFunc func(context.Context, *ent.SupportTicketReplyTemplateQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketReplyTemplateFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketReplyTemplateQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketReplyTemplateQuery", q)
+}
+
+// The TraverseSupportTicketReplyTemplate type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketReplyTemplate func(context.Context, *ent.SupportTicketReplyTemplateQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketReplyTemplate) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketReplyTemplate) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketReplyTemplateQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketReplyTemplateQuery", q)
+}
+
+// The SupportTicketRequestFunc type is an adapter to allow the use of ordinary function as a Querier.
+type SupportTicketRequestFunc func(context.Context, *ent.SupportTicketRequestQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f SupportTicketRequestFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.SupportTicketRequestQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketRequestQuery", q)
+}
+
+// The TraverseSupportTicketRequest type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseSupportTicketRequest func(context.Context, *ent.SupportTicketRequestQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseSupportTicketRequest) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseSupportTicketRequest) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.SupportTicketRequestQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.SupportTicketRequestQuery", q)
+}
+
 // The TLSFingerprintProfileFunc type is an adapter to allow the use of ordinary function as a Querier.
 type TLSFingerprintProfileFunc func(context.Context, *ent.TLSFingerprintProfileQuery) (ent.Value, error)
 
@@ -1222,6 +1474,24 @@ func NewQuery(q ent.Query) (Query, error) {
 		return &query[*ent.SettingQuery, predicate.Setting, setting.OrderOption]{typ: ent.TypeSetting, tq: q}, nil
 	case *ent.SubscriptionPlanQuery:
 		return &query[*ent.SubscriptionPlanQuery, predicate.SubscriptionPlan, subscriptionplan.OrderOption]{typ: ent.TypeSubscriptionPlan, tq: q}, nil
+	case *ent.SupportTicketQuery:
+		return &query[*ent.SupportTicketQuery, predicate.SupportTicket, supportticket.OrderOption]{typ: ent.TypeSupportTicket, tq: q}, nil
+	case *ent.SupportTicketAttachmentQuery:
+		return &query[*ent.SupportTicketAttachmentQuery, predicate.SupportTicketAttachment, supportticketattachment.OrderOption]{typ: ent.TypeSupportTicketAttachment, tq: q}, nil
+	case *ent.SupportTicketCategoryQuery:
+		return &query[*ent.SupportTicketCategoryQuery, predicate.SupportTicketCategory, supportticketcategory.OrderOption]{typ: ent.TypeSupportTicketCategory, tq: q}, nil
+	case *ent.SupportTicketEventQuery:
+		return &query[*ent.SupportTicketEventQuery, predicate.SupportTicketEvent, supportticketevent.OrderOption]{typ: ent.TypeSupportTicketEvent, tq: q}, nil
+	case *ent.SupportTicketMessageQuery:
+		return &query[*ent.SupportTicketMessageQuery, predicate.SupportTicketMessage, supportticketmessage.OrderOption]{typ: ent.TypeSupportTicketMessage, tq: q}, nil
+	case *ent.SupportTicketNotificationJobQuery:
+		return &query[*ent.SupportTicketNotificationJobQuery, predicate.SupportTicketNotificationJob, supportticketnotificationjob.OrderOption]{typ: ent.TypeSupportTicketNotificationJob, tq: q}, nil
+	case *ent.SupportTicketReadQuery:
+		return &query[*ent.SupportTicketReadQuery, predicate.SupportTicketRead, supportticketread.OrderOption]{typ: ent.TypeSupportTicketRead, tq: q}, nil
+	case *ent.SupportTicketReplyTemplateQuery:
+		return &query[*ent.SupportTicketReplyTemplateQuery, predicate.SupportTicketReplyTemplate, supportticketreplytemplate.OrderOption]{typ: ent.TypeSupportTicketReplyTemplate, tq: q}, nil
+	case *ent.SupportTicketRequestQuery:
+		return &query[*ent.SupportTicketRequestQuery, predicate.SupportTicketRequest, supportticketrequest.OrderOption]{typ: ent.TypeSupportTicketRequest, tq: q}, nil
 	case *ent.TLSFingerprintProfileQuery:
 		return &query[*ent.TLSFingerprintProfileQuery, predicate.TLSFingerprintProfile, tlsfingerprintprofile.OrderOption]{typ: ent.TypeTLSFingerprintProfile, tq: q}, nil
 	case *ent.UsageCleanupTaskQuery:

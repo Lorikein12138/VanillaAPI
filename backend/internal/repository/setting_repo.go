@@ -71,6 +71,9 @@ func (r *settingRepository) GetValue(ctx context.Context, key string) (string, e
 }
 
 func (r *settingRepository) Set(ctx context.Context, key, value string) error {
+	if key == service.SettingKeyChannelDetectionFeature {
+		return setDetectionFeatureState(ctx, r.client, value)
+	}
 	now := time.Now()
 	return r.client.Setting.
 		Create().
@@ -117,12 +120,48 @@ func (r *settingRepository) SetMultiple(ctx context.Context, settings map[string
 		return nil
 	}
 
+	if value, hasFeature := settings[service.SettingKeyChannelDetectionFeature]; hasFeature {
+		tx, err := r.client.Tx(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := setDetectionFeatureState(ctx, tx.Client(), value); err != nil {
+			return err
+		}
+		remaining := make(map[string]string, len(settings)-1)
+		for key, candidate := range settings {
+			if key != service.SettingKeyChannelDetectionFeature {
+				remaining[key] = candidate
+			}
+		}
+		if err := setSettingBatch(ctx, tx.Client(), remaining); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	return setSettingBatch(ctx, r.client, settings)
+}
+
+// Preserve the feature identity on repeated enables, even across application instances.
+// updated_at marks the feature epoch, so no-op writes must not advance that timestamp.
+func setDetectionFeatureState(ctx context.Context, client *ent.Client, value string) error {
+	_, err := client.ExecContext(ctx, `INSERT INTO settings (key,value,updated_at) VALUES ($1,$2,NOW())
+		ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,updated_at=EXCLUDED.updated_at
+		WHERE (settings.value = '') <> (EXCLUDED.value = '')`, service.SettingKeyChannelDetectionFeature, value)
+	return err
+}
+
+func setSettingBatch(ctx context.Context, client *ent.Client, settings map[string]string) error {
+	if len(settings) == 0 {
+		return nil
+	}
 	now := time.Now()
 	builders := make([]*ent.SettingCreate, 0, len(settings))
 	for key, value := range settings {
-		builders = append(builders, r.client.Setting.Create().SetKey(key).SetValue(value).SetUpdatedAt(now))
+		builders = append(builders, client.Setting.Create().SetKey(key).SetValue(value).SetUpdatedAt(now))
 	}
-	return r.client.Setting.
+	return client.Setting.
 		CreateBulk(builders...).
 		OnConflictColumns(setting.FieldKey).
 		UpdateNewValues().

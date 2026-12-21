@@ -272,6 +272,18 @@ func recordAdminKeyRequest(c *gin.Context, audit *service.AuditLogService, item 
 		uid := item.CreatedBy
 		entry.ActorUserID = &uid
 	}
+	if details, ok := c.Get(auditCtxKeyExtra); ok && strings.HasPrefix(c.FullPath(), "/api/v1/admin/tickets") {
+		if values, ok := details.(map[string]any); ok {
+			if entry.Extra == nil {
+				entry.Extra = map[string]any{}
+			}
+			for _, key := range []string{"ticket_id", "ticket_number", "ticket_status"} {
+				if value, ok := values[key]; ok && isAuditExtraScalar(value) {
+					entry.Extra[key] = value
+				}
+			}
+		}
+	}
 	if reason := c.GetString("admin_key_denial_reason"); reason != "" {
 		if entry.Extra == nil {
 			entry.Extra = map[string]any{}

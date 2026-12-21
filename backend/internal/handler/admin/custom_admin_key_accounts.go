@@ -145,6 +145,27 @@ func (h *AccountHandler) ScopedAdminKeyAccounts(c *gin.Context) {
 	}
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 
+	if path == base+"/:id/temp-unschedulable" && c.Request.Method == "GET" {
+		a, err := h.adminService.GetAccount(ctx, id)
+		if err != nil || a == nil || !principal.Policy.AllowsAccount("accounts.suspension.read", adminaccess.Account{ID: id, GroupIDs: a.GroupIDs, Type: a.Type, Platform: a.Platform}) {
+			response.Error(c, 404, "账户不存在")
+			return
+		}
+		state, err := h.rateLimitService.GetTempUnschedStatus(ctx, id)
+		if err != nil {
+			scopedAdminAccountError(c, err)
+			return
+		}
+		if state == nil || state.UntilUnix <= time.Now().Unix() {
+			response.Success(c, gin.H{"active": false})
+			return
+		}
+		response.Success(c, gin.H{"active": true, "state": gin.H{
+			"until_unix": state.UntilUnix, "triggered_at_unix": state.TriggeredAtUnix,
+			"status_code": state.StatusCode, "scope": state.Scope,
+		}})
+		return
+	}
 	if (path == base+"/:id" || path == base+"/:id/models") && c.Request.Method == "GET" {
 		a, err := h.adminService.GetAccount(ctx, id)
 		if err != nil || a == nil || !principal.Policy.AllowsAccount("accounts.read", adminaccess.Account{ID: id, GroupIDs: accountGroupIDs(a), Type: accountType(a), Platform: accountPlatform(a)}) {
@@ -185,6 +206,11 @@ func (h *AccountHandler) ScopedAdminKeyAccounts(c *gin.Context) {
 			response.Error(c, 400, "仅支持 schedulable 字段")
 			return
 		}
+	case path == base+"/:id/temp-unschedulable" && c.Request.Method == "DELETE":
+		action = "accounts.suspension.clear"
+		run = func(txctx context.Context, a *service.Account) (*service.Account, error) {
+			return a, h.rateLimitService.ClearScopedTempUnschedulable(txctx, a.ID)
+		}
 	case path == base+"/:id/clear-error" && c.Request.Method == "POST":
 		action = "accounts.recover"
 	case path == base+"/:id/refresh" && c.Request.Method == "POST":
@@ -220,6 +246,9 @@ func (h *AccountHandler) ScopedAdminKeyAccounts(c *gin.Context) {
 	if err != nil {
 		scopedAdminAccountError(c, err)
 		return
+	}
+	if action == "accounts.suspension.clear" {
+		h.rateLimitService.ScopedTempUnschedulableCommitted(context.WithoutCancel(ctx), id)
 	}
 	if id > 0 && fields["credentials"] != nil {
 		h.invalidateScopedAccountToken(ctx, a)

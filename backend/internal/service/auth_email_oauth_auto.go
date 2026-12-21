@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
@@ -14,15 +15,16 @@ import (
 )
 
 type EmailOAuthIdentityInput struct {
-	ProviderType     string
-	ProviderKey      string
-	ProviderSubject  string
-	Email            string
-	EmailVerified    bool
-	Username         string
-	DisplayName      string
-	AvatarURL        string
-	UpstreamMetadata map[string]any
+	ProviderType           string
+	ProviderKey            string
+	ProviderSubject        string
+	Email                  string
+	EmailVerified          bool
+	EmailVerificationProof bool // OIDC email and verification flag originate from the same validated claim.
+	Username               string
+	DisplayName            string
+	AvatarURL              string
+	UpstreamMetadata       map[string]any
 }
 
 func (s *AuthService) LoginOrRegisterVerifiedEmailOAuth(ctx context.Context, input EmailOAuthIdentityInput) (*TokenPair, *User, error) {
@@ -120,15 +122,16 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 		return nil, nil, ErrUserNotActive
 	}
 	if err := s.ensureEmailOAuthIdentity(ctx, user.ID, EmailOAuthIdentityInput{
-		ProviderType:     providerType,
-		ProviderKey:      providerKey,
-		ProviderSubject:  providerSubject,
-		Email:            email,
-		EmailVerified:    input.EmailVerified,
-		Username:         input.Username,
-		DisplayName:      input.DisplayName,
-		AvatarURL:        input.AvatarURL,
-		UpstreamMetadata: input.UpstreamMetadata,
+		ProviderType:           providerType,
+		ProviderKey:            providerKey,
+		ProviderSubject:        providerSubject,
+		Email:                  email,
+		EmailVerified:          input.EmailVerified,
+		EmailVerificationProof: input.EmailVerificationProof,
+		Username:               input.Username,
+		DisplayName:            input.DisplayName,
+		AvatarURL:              input.AvatarURL,
+		UpstreamMetadata:       input.UpstreamMetadata,
 	}); err != nil {
 		return nil, nil, err
 	}
@@ -243,13 +246,12 @@ func (s *AuthService) findEmailOAuthIdentityOwner(ctx context.Context, providerT
 }
 
 func (s *AuthService) ensureEmailOAuthIdentity(ctx context.Context, userID int64, input EmailOAuthIdentityInput) error {
-	metadata := map[string]any{
-		"email":          strings.TrimSpace(strings.ToLower(input.Email)),
-		"email_verified": input.EmailVerified,
-	}
+	metadata := make(map[string]any, len(input.UpstreamMetadata)+2)
 	for key, value := range input.UpstreamMetadata {
 		metadata[key] = value
 	}
+	metadata["email"] = strings.TrimSpace(strings.ToLower(input.Email))
+	metadata["email_verified"] = input.EmailVerified
 	if strings.TrimSpace(input.Username) != "" {
 		metadata["username"] = strings.TrimSpace(input.Username)
 	}
@@ -261,6 +263,15 @@ func (s *AuthService) ensureEmailOAuthIdentity(ctx context.Context, userID int64
 	}
 
 	providerType := normalizeOAuthSignupSource(input.ProviderType)
+	delete(metadata, "email_verification_source")
+	delete(metadata, "verified_notification_email")
+	var verifiedAt *time.Time
+	if input.EmailVerified && (providerType == "github" || providerType == "google" || (providerType == "oidc" && input.EmailVerificationProof)) {
+		now := time.Now().UTC()
+		verifiedAt = &now
+		metadata["email_verification_source"] = "verified_oauth"
+		metadata["verified_notification_email"] = strings.ToLower(strings.TrimSpace(input.Email))
+	}
 	providerKey := strings.TrimSpace(input.ProviderKey)
 	providerSubject := strings.TrimSpace(input.ProviderSubject)
 	identity, err := s.entClient.AuthIdentity.Query().
@@ -279,6 +290,7 @@ func (s *AuthService) ensureEmailOAuthIdentity(ctx context.Context, userID int64
 		}
 		_, err = s.entClient.AuthIdentity.UpdateOneID(identity.ID).
 			SetMetadata(metadata).
+			SetNillableVerifiedAt(verifiedAt).
 			Save(ctx)
 		return err
 	}
@@ -288,6 +300,7 @@ func (s *AuthService) ensureEmailOAuthIdentity(ctx context.Context, userID int64
 		SetProviderKey(providerKey).
 		SetProviderSubject(providerSubject).
 		SetMetadata(metadata).
+		SetNillableVerifiedAt(verifiedAt).
 		Save(ctx)
 	return err
 }

@@ -31,6 +31,7 @@ const (
 	NotificationEmailEventContentModerationViolation  = "content_moderation.violation_notice"
 	NotificationEmailEventContentModerationDisabled   = "content_moderation.account_disabled"
 	NotificationEmailEventCyberPolicyNotice           = "content_moderation.cyber_policy_notice"
+	NotificationEmailEventTicketActivity              = "ticket.activity"
 	NotificationEmailEventOpsAlert                    = "ops.alert"
 	NotificationEmailEventOpsScheduledReport          = "ops.scheduled_report"
 
@@ -373,6 +374,9 @@ func (s *NotificationEmailService) PreviewTemplate(ctx context.Context, input No
 }
 
 func (s *NotificationEmailService) Send(ctx context.Context, input NotificationEmailSendInput) error {
+	return s.send(ctx, input, nil)
+}
+func (s *NotificationEmailService) send(ctx context.Context, input NotificationEmailSendInput, beforeSend func(context.Context) (bool, error)) error {
 	info, normalizedEvent, err := s.eventInfo(input.Event)
 	if err != nil {
 		return notificationEmailTemplateErr(err)
@@ -419,6 +423,12 @@ func (s *NotificationEmailService) Send(ctx context.Context, input NotificationE
 
 	if s.emailService == nil {
 		return notificationEmailConfigErr(errors.New("email service is not configured"))
+	}
+	if beforeSend != nil {
+		allowed, err := beforeSend(ctx)
+		if err != nil || !allowed {
+			return err
+		}
 	}
 	if err := s.emailService.SendEmail(ctx, recipient, rendered.Subject, rendered.HTML); err != nil {
 		return notificationEmailDeliveryErr(err)
@@ -607,7 +617,15 @@ func (s *NotificationEmailService) buildUnsubscribeURL(ctx context.Context, emai
 	if baseURL == "" {
 		return path, nil
 	}
-	return baseURL + path, nil
+	base, err := url.Parse(baseURL)
+	if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") || base.User != nil {
+		return path, nil
+	}
+	base.Path = strings.TrimRight(base.Path, "/") + "/api/v1/settings/email-unsubscribe"
+	base.RawPath = ""
+	base.Fragment = ""
+	base.RawQuery = url.Values{"token": []string{token}}.Encode()
+	return base.String(), nil
 }
 
 func (s *NotificationEmailService) createUnsubscribeToken(ctx context.Context, email, event string) (string, error) {
@@ -901,7 +919,8 @@ func isSafeNotificationEmailURL(raw string) bool {
 func notificationEmailSampleVariables(locale string) map[string]string {
 	if normalizeNotificationLocale(locale) == notificationEmailLocaleChinese {
 		variables := map[string]string{
-			"site_name":           defaultSiteName,
+			"site_name":     defaultSiteName,
+			"ticket_number": "TK-20261221-0001", "ticket_event": "Reply", "ticket_url": "https://example.com/tickets?id=1",
 			"recipient_name":      "张三",
 			"recipient_email":     "user@example.com",
 			"verification_code":   "123456",
@@ -949,7 +968,8 @@ func notificationEmailSampleVariables(locale string) map[string]string {
 		return variables
 	}
 	variables := map[string]string{
-		"site_name":           defaultSiteName,
+		"site_name":     defaultSiteName,
+		"ticket_number": "TK-20261221-0001", "ticket_event": "Reply", "ticket_url": "https://example.com/tickets?id=1",
 		"recipient_name":      "Alex",
 		"recipient_email":     "user@example.com",
 		"verification_code":   "123456",
@@ -1035,6 +1055,7 @@ var notificationEmailEventOrder = []string{
 	NotificationEmailEventContentModerationViolation,
 	NotificationEmailEventContentModerationDisabled,
 	NotificationEmailEventCyberPolicyNotice,
+	NotificationEmailEventTicketActivity,
 	NotificationEmailEventOpsAlert,
 	NotificationEmailEventOpsScheduledReport,
 }
@@ -1131,6 +1152,14 @@ var notificationEmailEventDefinitions = map[string]NotificationEmailEventInfo{
 		Optional:    false,
 		Placeholders: append(append([]string{}, notificationEmailCommonPlaceholders...),
 			"triggered_at", "model", "group_name", "upstream_message"),
+	},
+	NotificationEmailEventTicketActivity: {
+		Event:        NotificationEmailEventTicketActivity,
+		Label:        "Ticket activity",
+		Description:  "Sent for enabled support ticket events to eligible verified recipients.",
+		Category:     "user",
+		Optional:     true,
+		Placeholders: append(append([]string{}, notificationEmailCommonPlaceholders...), "ticket_number", "ticket_event", "ticket_url", "unsubscribe_url"),
 	},
 	NotificationEmailEventOpsAlert: {
 		Event:       NotificationEmailEventOpsAlert,
@@ -1447,6 +1476,16 @@ var notificationEmailOfficialTemplates = map[string]map[string]notificationEmail
 					)+
 					`<p>如认为系误判，可调整请求措辞后重试，或申请获得授权的安全访问权限。</p>`,
 			),
+		},
+	},
+	NotificationEmailEventTicketActivity: {
+		notificationEmailDefaultLocale: {
+			Subject: "[{{site_name}}] Ticket {{ticket_number}}",
+			HTML:    notificationEmailCard(notificationEmailDefaultLocale, "Ticket activity", `<p>Ticket {{ticket_number}}: {{ticket_event}}.</p><p><a href="{{ticket_url}}">Sign in to view the ticket</a>.</p><p><a href="{{unsubscribe_url}}">Unsubscribe</a></p>`),
+		},
+		notificationEmailLocaleChinese: {
+			Subject: "[{{site_name}}] 工单 {{ticket_number}}",
+			HTML:    notificationEmailCard(notificationEmailLocaleChinese, "工单动态", `<p>工单 {{ticket_number}}：{{ticket_event}}。</p><p><a href="{{ticket_url}}">登录查看工单</a>。</p><p><a href="{{unsubscribe_url}}">退订工单邮件</a></p>`),
 		},
 	},
 	NotificationEmailEventOpsAlert: {

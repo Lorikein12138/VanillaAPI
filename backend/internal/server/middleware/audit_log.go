@@ -60,7 +60,7 @@ var auditExtraAllowedKeys = map[string]struct{}{
 	"http_status": {}, "latency_ms": {}, "token_applied": {}, "retryable": {},
 	"event_id": {}, "requested_count": {}, "deleted_events": {}, "deleted_jobs": {},
 	"matched_count": {}, "snapshot_max_id": {}, "filter_hash": {}, "confirm": {},
-	"cooldown_id": {},
+	"cooldown_id": {}, "ticket_id": {}, "ticket_number": {}, "ticket_status": {},
 }
 
 // SetAuditExtra adds allowlisted, scalar details to the current audit entry.
@@ -184,6 +184,9 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 			if v, ok := auditSensitiveReads[routeKey]; ok {
 				record = true
 				action = v
+			} else if strings.HasPrefix(c.FullPath(), "/api/v1/admin/tickets") {
+				record = true
+				action = "admin.tickets.read"
 			} else if c.GetString("auth_method") == service.AuditAuthMethodMCPOAuth {
 				// Machine credentials can read user data in bulk; every MCP tool
 				// call is attributable to its grant via audit extra fields.
@@ -199,7 +202,7 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 		// 只读取脱敏解析上限内的字节，超出部分与已读部分拼接回填，
 		// 避免大体积导入请求被完整复制进内存两次。
 		var bodyRedacted string
-		if _, omit := auditBodyOmittedRoutes[routeKey]; omit {
+		if _, omit := auditBodyOmittedRoutes[routeKey]; omit || strings.HasPrefix(c.FullPath(), "/api/v1/tickets") || strings.HasPrefix(c.FullPath(), "/api/v1/admin/tickets") {
 			bodyRedacted = "<credential-bearing body omitted>"
 		} else if c.Request.Body != nil && c.Request.Method != "GET" {
 			orig := c.Request.Body
@@ -294,8 +297,10 @@ func NewAuditLogMiddleware(auditService *service.AuditLogService) AuditLogMiddle
 			}
 			extra["params"] = params
 		}
-		if q := service.RedactAuditQuery(c.Request.URL.RawQuery); q != "" {
-			extra["query"] = q
+		if !strings.HasPrefix(c.FullPath(), "/api/v1/tickets") && !strings.HasPrefix(c.FullPath(), "/api/v1/admin/tickets") {
+			if q := service.RedactAuditQuery(c.Request.URL.RawQuery); q != "" {
+				extra["query"] = q
+			}
 		}
 		if len(extra) > 0 {
 			entry.Extra = extra

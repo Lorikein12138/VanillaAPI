@@ -43,6 +43,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/securitysecret"
 	"github.com/Wei-Shaw/sub2api/ent/setting"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
+	"github.com/Wei-Shaw/sub2api/ent/supportticket"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketattachment"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketcategory"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketevent"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketmessage"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketnotificationjob"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketread"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketreplytemplate"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketrequest"
 	"github.com/Wei-Shaw/sub2api/ent/tlsfingerprintprofile"
 	"github.com/Wei-Shaw/sub2api/ent/usagecleanuptask"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
@@ -94,6 +103,15 @@ const (
 	TypeSecuritySecret                = "SecuritySecret"
 	TypeSetting                       = "Setting"
 	TypeSubscriptionPlan              = "SubscriptionPlan"
+	TypeSupportTicket                 = "SupportTicket"
+	TypeSupportTicketAttachment       = "SupportTicketAttachment"
+	TypeSupportTicketCategory         = "SupportTicketCategory"
+	TypeSupportTicketEvent            = "SupportTicketEvent"
+	TypeSupportTicketMessage          = "SupportTicketMessage"
+	TypeSupportTicketNotificationJob  = "SupportTicketNotificationJob"
+	TypeSupportTicketRead             = "SupportTicketRead"
+	TypeSupportTicketReplyTemplate    = "SupportTicketReplyTemplate"
+	TypeSupportTicketRequest          = "SupportTicketRequest"
 	TypeTLSFingerprintProfile         = "TLSFingerprintProfile"
 	TypeUsageCleanupTask              = "UsageCleanupTask"
 	TypeUsageLog                      = "UsageLog"
@@ -43064,6 +43082,8879 @@ func (m *SubscriptionPlanMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *SubscriptionPlanMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown SubscriptionPlan edge %s", name)
+}
+
+// SupportTicketMutation represents an operation that mutates the SupportTicket nodes in the graph.
+type SupportTicketMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *int64
+	number                   *string
+	user_id                  *int64
+	adduser_id               *int64
+	category_name            *string
+	subject                  *string
+	status                   *string
+	priority                 *string
+	assignee_id              *int64
+	addassignee_id           *int64
+	reference_snapshot       *[]domain.TicketReference
+	appendreference_snapshot []domain.TicketReference
+	created_at               *time.Time
+	updated_at               *time.Time
+	public_updated_at        *time.Time
+	last_public_reply_at     *time.Time
+	waiting_since            *time.Time
+	first_response_at        *time.Time
+	first_resolved_at        *time.Time
+	resolved_at              *time.Time
+	closed_at                *time.Time
+	version                  *int64
+	addversion               *int64
+	public_version           *int64
+	addpublic_version        *int64
+	last_sequence            *int64
+	addlast_sequence         *int64
+	last_public_sequence     *int64
+	addlast_public_sequence  *int64
+	attachment_bytes         *int64
+	addattachment_bytes      *int64
+	clearedFields            map[string]struct{}
+	category                 *int64
+	clearedcategory          bool
+	messages                 map[int64]struct{}
+	removedmessages          map[int64]struct{}
+	clearedmessages          bool
+	events                   map[int64]struct{}
+	removedevents            map[int64]struct{}
+	clearedevents            bool
+	reads                    map[int64]struct{}
+	removedreads             map[int64]struct{}
+	clearedreads             bool
+	requests                 map[int64]struct{}
+	removedrequests          map[int64]struct{}
+	clearedrequests          bool
+	notification_jobs        map[int64]struct{}
+	removednotification_jobs map[int64]struct{}
+	clearednotification_jobs bool
+	done                     bool
+	oldValue                 func(context.Context) (*SupportTicket, error)
+	predicates               []predicate.SupportTicket
+}
+
+var _ ent.Mutation = (*SupportTicketMutation)(nil)
+
+// supportticketOption allows management of the mutation configuration using functional options.
+type supportticketOption func(*SupportTicketMutation)
+
+// newSupportTicketMutation creates new mutation for the SupportTicket entity.
+func newSupportTicketMutation(c config, op Op, opts ...supportticketOption) *SupportTicketMutation {
+	m := &SupportTicketMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicket,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketID sets the ID field of the mutation.
+func withSupportTicketID(id int64) supportticketOption {
+	return func(m *SupportTicketMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicket
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicket, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicket.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicket sets the old SupportTicket of the mutation.
+func withSupportTicket(node *SupportTicket) supportticketOption {
+	return func(m *SupportTicketMutation) {
+		m.oldValue = func(context.Context) (*SupportTicket, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicket.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetNumber sets the "number" field.
+func (m *SupportTicketMutation) SetNumber(s string) {
+	m.number = &s
+}
+
+// Number returns the value of the "number" field in the mutation.
+func (m *SupportTicketMutation) Number() (r string, exists bool) {
+	v := m.number
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNumber returns the old "number" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldNumber(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNumber is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNumber requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNumber: %w", err)
+	}
+	return oldValue.Number, nil
+}
+
+// ResetNumber resets all changes to the "number" field.
+func (m *SupportTicketMutation) ResetNumber() {
+	m.number = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *SupportTicketMutation) SetUserID(i int64) {
+	m.user_id = &i
+	m.adduser_id = nil
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *SupportTicketMutation) UserID() (r int64, exists bool) {
+	v := m.user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldUserID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// AddUserID adds i to the "user_id" field.
+func (m *SupportTicketMutation) AddUserID(i int64) {
+	if m.adduser_id != nil {
+		*m.adduser_id += i
+	} else {
+		m.adduser_id = &i
+	}
+}
+
+// AddedUserID returns the value that was added to the "user_id" field in this mutation.
+func (m *SupportTicketMutation) AddedUserID() (r int64, exists bool) {
+	v := m.adduser_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *SupportTicketMutation) ResetUserID() {
+	m.user_id = nil
+	m.adduser_id = nil
+}
+
+// SetCategoryID sets the "category_id" field.
+func (m *SupportTicketMutation) SetCategoryID(i int64) {
+	m.category = &i
+}
+
+// CategoryID returns the value of the "category_id" field in the mutation.
+func (m *SupportTicketMutation) CategoryID() (r int64, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategoryID returns the old "category_id" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldCategoryID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategoryID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategoryID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategoryID: %w", err)
+	}
+	return oldValue.CategoryID, nil
+}
+
+// ResetCategoryID resets all changes to the "category_id" field.
+func (m *SupportTicketMutation) ResetCategoryID() {
+	m.category = nil
+}
+
+// SetCategoryName sets the "category_name" field.
+func (m *SupportTicketMutation) SetCategoryName(s string) {
+	m.category_name = &s
+}
+
+// CategoryName returns the value of the "category_name" field in the mutation.
+func (m *SupportTicketMutation) CategoryName() (r string, exists bool) {
+	v := m.category_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategoryName returns the old "category_name" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldCategoryName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategoryName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategoryName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategoryName: %w", err)
+	}
+	return oldValue.CategoryName, nil
+}
+
+// ResetCategoryName resets all changes to the "category_name" field.
+func (m *SupportTicketMutation) ResetCategoryName() {
+	m.category_name = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *SupportTicketMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *SupportTicketMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *SupportTicketMutation) ResetSubject() {
+	m.subject = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SupportTicketMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SupportTicketMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SupportTicketMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetPriority sets the "priority" field.
+func (m *SupportTicketMutation) SetPriority(s string) {
+	m.priority = &s
+}
+
+// Priority returns the value of the "priority" field in the mutation.
+func (m *SupportTicketMutation) Priority() (r string, exists bool) {
+	v := m.priority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPriority returns the old "priority" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldPriority(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPriority is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPriority requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPriority: %w", err)
+	}
+	return oldValue.Priority, nil
+}
+
+// ResetPriority resets all changes to the "priority" field.
+func (m *SupportTicketMutation) ResetPriority() {
+	m.priority = nil
+}
+
+// SetAssigneeID sets the "assignee_id" field.
+func (m *SupportTicketMutation) SetAssigneeID(i int64) {
+	m.assignee_id = &i
+	m.addassignee_id = nil
+}
+
+// AssigneeID returns the value of the "assignee_id" field in the mutation.
+func (m *SupportTicketMutation) AssigneeID() (r int64, exists bool) {
+	v := m.assignee_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAssigneeID returns the old "assignee_id" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldAssigneeID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAssigneeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAssigneeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAssigneeID: %w", err)
+	}
+	return oldValue.AssigneeID, nil
+}
+
+// AddAssigneeID adds i to the "assignee_id" field.
+func (m *SupportTicketMutation) AddAssigneeID(i int64) {
+	if m.addassignee_id != nil {
+		*m.addassignee_id += i
+	} else {
+		m.addassignee_id = &i
+	}
+}
+
+// AddedAssigneeID returns the value that was added to the "assignee_id" field in this mutation.
+func (m *SupportTicketMutation) AddedAssigneeID() (r int64, exists bool) {
+	v := m.addassignee_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearAssigneeID clears the value of the "assignee_id" field.
+func (m *SupportTicketMutation) ClearAssigneeID() {
+	m.assignee_id = nil
+	m.addassignee_id = nil
+	m.clearedFields[supportticket.FieldAssigneeID] = struct{}{}
+}
+
+// AssigneeIDCleared returns if the "assignee_id" field was cleared in this mutation.
+func (m *SupportTicketMutation) AssigneeIDCleared() bool {
+	_, ok := m.clearedFields[supportticket.FieldAssigneeID]
+	return ok
+}
+
+// ResetAssigneeID resets all changes to the "assignee_id" field.
+func (m *SupportTicketMutation) ResetAssigneeID() {
+	m.assignee_id = nil
+	m.addassignee_id = nil
+	delete(m.clearedFields, supportticket.FieldAssigneeID)
+}
+
+// SetReferenceSnapshot sets the "reference_snapshot" field.
+func (m *SupportTicketMutation) SetReferenceSnapshot(dr []domain.TicketReference) {
+	m.reference_snapshot = &dr
+	m.appendreference_snapshot = nil
+}
+
+// ReferenceSnapshot returns the value of the "reference_snapshot" field in the mutation.
+func (m *SupportTicketMutation) ReferenceSnapshot() (r []domain.TicketReference, exists bool) {
+	v := m.reference_snapshot
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReferenceSnapshot returns the old "reference_snapshot" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldReferenceSnapshot(ctx context.Context) (v []domain.TicketReference, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReferenceSnapshot is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReferenceSnapshot requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReferenceSnapshot: %w", err)
+	}
+	return oldValue.ReferenceSnapshot, nil
+}
+
+// AppendReferenceSnapshot adds dr to the "reference_snapshot" field.
+func (m *SupportTicketMutation) AppendReferenceSnapshot(dr []domain.TicketReference) {
+	m.appendreference_snapshot = append(m.appendreference_snapshot, dr...)
+}
+
+// AppendedReferenceSnapshot returns the list of values that were appended to the "reference_snapshot" field in this mutation.
+func (m *SupportTicketMutation) AppendedReferenceSnapshot() ([]domain.TicketReference, bool) {
+	if len(m.appendreference_snapshot) == 0 {
+		return nil, false
+	}
+	return m.appendreference_snapshot, true
+}
+
+// ResetReferenceSnapshot resets all changes to the "reference_snapshot" field.
+func (m *SupportTicketMutation) ResetReferenceSnapshot() {
+	m.reference_snapshot = nil
+	m.appendreference_snapshot = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SupportTicketMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SupportTicketMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SupportTicketMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SupportTicketMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SupportTicketMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SupportTicketMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetPublicUpdatedAt sets the "public_updated_at" field.
+func (m *SupportTicketMutation) SetPublicUpdatedAt(t time.Time) {
+	m.public_updated_at = &t
+}
+
+// PublicUpdatedAt returns the value of the "public_updated_at" field in the mutation.
+func (m *SupportTicketMutation) PublicUpdatedAt() (r time.Time, exists bool) {
+	v := m.public_updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublicUpdatedAt returns the old "public_updated_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldPublicUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublicUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublicUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublicUpdatedAt: %w", err)
+	}
+	return oldValue.PublicUpdatedAt, nil
+}
+
+// ResetPublicUpdatedAt resets all changes to the "public_updated_at" field.
+func (m *SupportTicketMutation) ResetPublicUpdatedAt() {
+	m.public_updated_at = nil
+}
+
+// SetLastPublicReplyAt sets the "last_public_reply_at" field.
+func (m *SupportTicketMutation) SetLastPublicReplyAt(t time.Time) {
+	m.last_public_reply_at = &t
+}
+
+// LastPublicReplyAt returns the value of the "last_public_reply_at" field in the mutation.
+func (m *SupportTicketMutation) LastPublicReplyAt() (r time.Time, exists bool) {
+	v := m.last_public_reply_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastPublicReplyAt returns the old "last_public_reply_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldLastPublicReplyAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastPublicReplyAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastPublicReplyAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastPublicReplyAt: %w", err)
+	}
+	return oldValue.LastPublicReplyAt, nil
+}
+
+// ClearLastPublicReplyAt clears the value of the "last_public_reply_at" field.
+func (m *SupportTicketMutation) ClearLastPublicReplyAt() {
+	m.last_public_reply_at = nil
+	m.clearedFields[supportticket.FieldLastPublicReplyAt] = struct{}{}
+}
+
+// LastPublicReplyAtCleared returns if the "last_public_reply_at" field was cleared in this mutation.
+func (m *SupportTicketMutation) LastPublicReplyAtCleared() bool {
+	_, ok := m.clearedFields[supportticket.FieldLastPublicReplyAt]
+	return ok
+}
+
+// ResetLastPublicReplyAt resets all changes to the "last_public_reply_at" field.
+func (m *SupportTicketMutation) ResetLastPublicReplyAt() {
+	m.last_public_reply_at = nil
+	delete(m.clearedFields, supportticket.FieldLastPublicReplyAt)
+}
+
+// SetWaitingSince sets the "waiting_since" field.
+func (m *SupportTicketMutation) SetWaitingSince(t time.Time) {
+	m.waiting_since = &t
+}
+
+// WaitingSince returns the value of the "waiting_since" field in the mutation.
+func (m *SupportTicketMutation) WaitingSince() (r time.Time, exists bool) {
+	v := m.waiting_since
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWaitingSince returns the old "waiting_since" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldWaitingSince(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWaitingSince is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWaitingSince requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWaitingSince: %w", err)
+	}
+	return oldValue.WaitingSince, nil
+}
+
+// ResetWaitingSince resets all changes to the "waiting_since" field.
+func (m *SupportTicketMutation) ResetWaitingSince() {
+	m.waiting_since = nil
+}
+
+// SetFirstResponseAt sets the "first_response_at" field.
+func (m *SupportTicketMutation) SetFirstResponseAt(t time.Time) {
+	m.first_response_at = &t
+}
+
+// FirstResponseAt returns the value of the "first_response_at" field in the mutation.
+func (m *SupportTicketMutation) FirstResponseAt() (r time.Time, exists bool) {
+	v := m.first_response_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFirstResponseAt returns the old "first_response_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldFirstResponseAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFirstResponseAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFirstResponseAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFirstResponseAt: %w", err)
+	}
+	return oldValue.FirstResponseAt, nil
+}
+
+// ClearFirstResponseAt clears the value of the "first_response_at" field.
+func (m *SupportTicketMutation) ClearFirstResponseAt() {
+	m.first_response_at = nil
+	m.clearedFields[supportticket.FieldFirstResponseAt] = struct{}{}
+}
+
+// FirstResponseAtCleared returns if the "first_response_at" field was cleared in this mutation.
+func (m *SupportTicketMutation) FirstResponseAtCleared() bool {
+	_, ok := m.clearedFields[supportticket.FieldFirstResponseAt]
+	return ok
+}
+
+// ResetFirstResponseAt resets all changes to the "first_response_at" field.
+func (m *SupportTicketMutation) ResetFirstResponseAt() {
+	m.first_response_at = nil
+	delete(m.clearedFields, supportticket.FieldFirstResponseAt)
+}
+
+// SetFirstResolvedAt sets the "first_resolved_at" field.
+func (m *SupportTicketMutation) SetFirstResolvedAt(t time.Time) {
+	m.first_resolved_at = &t
+}
+
+// FirstResolvedAt returns the value of the "first_resolved_at" field in the mutation.
+func (m *SupportTicketMutation) FirstResolvedAt() (r time.Time, exists bool) {
+	v := m.first_resolved_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFirstResolvedAt returns the old "first_resolved_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldFirstResolvedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFirstResolvedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFirstResolvedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFirstResolvedAt: %w", err)
+	}
+	return oldValue.FirstResolvedAt, nil
+}
+
+// ClearFirstResolvedAt clears the value of the "first_resolved_at" field.
+func (m *SupportTicketMutation) ClearFirstResolvedAt() {
+	m.first_resolved_at = nil
+	m.clearedFields[supportticket.FieldFirstResolvedAt] = struct{}{}
+}
+
+// FirstResolvedAtCleared returns if the "first_resolved_at" field was cleared in this mutation.
+func (m *SupportTicketMutation) FirstResolvedAtCleared() bool {
+	_, ok := m.clearedFields[supportticket.FieldFirstResolvedAt]
+	return ok
+}
+
+// ResetFirstResolvedAt resets all changes to the "first_resolved_at" field.
+func (m *SupportTicketMutation) ResetFirstResolvedAt() {
+	m.first_resolved_at = nil
+	delete(m.clearedFields, supportticket.FieldFirstResolvedAt)
+}
+
+// SetResolvedAt sets the "resolved_at" field.
+func (m *SupportTicketMutation) SetResolvedAt(t time.Time) {
+	m.resolved_at = &t
+}
+
+// ResolvedAt returns the value of the "resolved_at" field in the mutation.
+func (m *SupportTicketMutation) ResolvedAt() (r time.Time, exists bool) {
+	v := m.resolved_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResolvedAt returns the old "resolved_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldResolvedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResolvedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResolvedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResolvedAt: %w", err)
+	}
+	return oldValue.ResolvedAt, nil
+}
+
+// ClearResolvedAt clears the value of the "resolved_at" field.
+func (m *SupportTicketMutation) ClearResolvedAt() {
+	m.resolved_at = nil
+	m.clearedFields[supportticket.FieldResolvedAt] = struct{}{}
+}
+
+// ResolvedAtCleared returns if the "resolved_at" field was cleared in this mutation.
+func (m *SupportTicketMutation) ResolvedAtCleared() bool {
+	_, ok := m.clearedFields[supportticket.FieldResolvedAt]
+	return ok
+}
+
+// ResetResolvedAt resets all changes to the "resolved_at" field.
+func (m *SupportTicketMutation) ResetResolvedAt() {
+	m.resolved_at = nil
+	delete(m.clearedFields, supportticket.FieldResolvedAt)
+}
+
+// SetClosedAt sets the "closed_at" field.
+func (m *SupportTicketMutation) SetClosedAt(t time.Time) {
+	m.closed_at = &t
+}
+
+// ClosedAt returns the value of the "closed_at" field in the mutation.
+func (m *SupportTicketMutation) ClosedAt() (r time.Time, exists bool) {
+	v := m.closed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClosedAt returns the old "closed_at" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldClosedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClosedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClosedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClosedAt: %w", err)
+	}
+	return oldValue.ClosedAt, nil
+}
+
+// ClearClosedAt clears the value of the "closed_at" field.
+func (m *SupportTicketMutation) ClearClosedAt() {
+	m.closed_at = nil
+	m.clearedFields[supportticket.FieldClosedAt] = struct{}{}
+}
+
+// ClosedAtCleared returns if the "closed_at" field was cleared in this mutation.
+func (m *SupportTicketMutation) ClosedAtCleared() bool {
+	_, ok := m.clearedFields[supportticket.FieldClosedAt]
+	return ok
+}
+
+// ResetClosedAt resets all changes to the "closed_at" field.
+func (m *SupportTicketMutation) ResetClosedAt() {
+	m.closed_at = nil
+	delete(m.clearedFields, supportticket.FieldClosedAt)
+}
+
+// SetVersion sets the "version" field.
+func (m *SupportTicketMutation) SetVersion(i int64) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *SupportTicketMutation) Version() (r int64, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *SupportTicketMutation) AddVersion(i int64) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *SupportTicketMutation) AddedVersion() (r int64, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *SupportTicketMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetPublicVersion sets the "public_version" field.
+func (m *SupportTicketMutation) SetPublicVersion(i int64) {
+	m.public_version = &i
+	m.addpublic_version = nil
+}
+
+// PublicVersion returns the value of the "public_version" field in the mutation.
+func (m *SupportTicketMutation) PublicVersion() (r int64, exists bool) {
+	v := m.public_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublicVersion returns the old "public_version" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldPublicVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublicVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublicVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublicVersion: %w", err)
+	}
+	return oldValue.PublicVersion, nil
+}
+
+// AddPublicVersion adds i to the "public_version" field.
+func (m *SupportTicketMutation) AddPublicVersion(i int64) {
+	if m.addpublic_version != nil {
+		*m.addpublic_version += i
+	} else {
+		m.addpublic_version = &i
+	}
+}
+
+// AddedPublicVersion returns the value that was added to the "public_version" field in this mutation.
+func (m *SupportTicketMutation) AddedPublicVersion() (r int64, exists bool) {
+	v := m.addpublic_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPublicVersion resets all changes to the "public_version" field.
+func (m *SupportTicketMutation) ResetPublicVersion() {
+	m.public_version = nil
+	m.addpublic_version = nil
+}
+
+// SetLastSequence sets the "last_sequence" field.
+func (m *SupportTicketMutation) SetLastSequence(i int64) {
+	m.last_sequence = &i
+	m.addlast_sequence = nil
+}
+
+// LastSequence returns the value of the "last_sequence" field in the mutation.
+func (m *SupportTicketMutation) LastSequence() (r int64, exists bool) {
+	v := m.last_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastSequence returns the old "last_sequence" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldLastSequence(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastSequence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastSequence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastSequence: %w", err)
+	}
+	return oldValue.LastSequence, nil
+}
+
+// AddLastSequence adds i to the "last_sequence" field.
+func (m *SupportTicketMutation) AddLastSequence(i int64) {
+	if m.addlast_sequence != nil {
+		*m.addlast_sequence += i
+	} else {
+		m.addlast_sequence = &i
+	}
+}
+
+// AddedLastSequence returns the value that was added to the "last_sequence" field in this mutation.
+func (m *SupportTicketMutation) AddedLastSequence() (r int64, exists bool) {
+	v := m.addlast_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetLastSequence resets all changes to the "last_sequence" field.
+func (m *SupportTicketMutation) ResetLastSequence() {
+	m.last_sequence = nil
+	m.addlast_sequence = nil
+}
+
+// SetLastPublicSequence sets the "last_public_sequence" field.
+func (m *SupportTicketMutation) SetLastPublicSequence(i int64) {
+	m.last_public_sequence = &i
+	m.addlast_public_sequence = nil
+}
+
+// LastPublicSequence returns the value of the "last_public_sequence" field in the mutation.
+func (m *SupportTicketMutation) LastPublicSequence() (r int64, exists bool) {
+	v := m.last_public_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastPublicSequence returns the old "last_public_sequence" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldLastPublicSequence(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastPublicSequence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastPublicSequence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastPublicSequence: %w", err)
+	}
+	return oldValue.LastPublicSequence, nil
+}
+
+// AddLastPublicSequence adds i to the "last_public_sequence" field.
+func (m *SupportTicketMutation) AddLastPublicSequence(i int64) {
+	if m.addlast_public_sequence != nil {
+		*m.addlast_public_sequence += i
+	} else {
+		m.addlast_public_sequence = &i
+	}
+}
+
+// AddedLastPublicSequence returns the value that was added to the "last_public_sequence" field in this mutation.
+func (m *SupportTicketMutation) AddedLastPublicSequence() (r int64, exists bool) {
+	v := m.addlast_public_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetLastPublicSequence resets all changes to the "last_public_sequence" field.
+func (m *SupportTicketMutation) ResetLastPublicSequence() {
+	m.last_public_sequence = nil
+	m.addlast_public_sequence = nil
+}
+
+// SetAttachmentBytes sets the "attachment_bytes" field.
+func (m *SupportTicketMutation) SetAttachmentBytes(i int64) {
+	m.attachment_bytes = &i
+	m.addattachment_bytes = nil
+}
+
+// AttachmentBytes returns the value of the "attachment_bytes" field in the mutation.
+func (m *SupportTicketMutation) AttachmentBytes() (r int64, exists bool) {
+	v := m.attachment_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttachmentBytes returns the old "attachment_bytes" field's value of the SupportTicket entity.
+// If the SupportTicket object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMutation) OldAttachmentBytes(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttachmentBytes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttachmentBytes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachmentBytes: %w", err)
+	}
+	return oldValue.AttachmentBytes, nil
+}
+
+// AddAttachmentBytes adds i to the "attachment_bytes" field.
+func (m *SupportTicketMutation) AddAttachmentBytes(i int64) {
+	if m.addattachment_bytes != nil {
+		*m.addattachment_bytes += i
+	} else {
+		m.addattachment_bytes = &i
+	}
+}
+
+// AddedAttachmentBytes returns the value that was added to the "attachment_bytes" field in this mutation.
+func (m *SupportTicketMutation) AddedAttachmentBytes() (r int64, exists bool) {
+	v := m.addattachment_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttachmentBytes resets all changes to the "attachment_bytes" field.
+func (m *SupportTicketMutation) ResetAttachmentBytes() {
+	m.attachment_bytes = nil
+	m.addattachment_bytes = nil
+}
+
+// ClearCategory clears the "category" edge to the SupportTicketCategory entity.
+func (m *SupportTicketMutation) ClearCategory() {
+	m.clearedcategory = true
+	m.clearedFields[supportticket.FieldCategoryID] = struct{}{}
+}
+
+// CategoryCleared reports if the "category" edge to the SupportTicketCategory entity was cleared.
+func (m *SupportTicketMutation) CategoryCleared() bool {
+	return m.clearedcategory
+}
+
+// CategoryIDs returns the "category" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// CategoryID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketMutation) CategoryIDs() (ids []int64) {
+	if id := m.category; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetCategory resets all changes to the "category" edge.
+func (m *SupportTicketMutation) ResetCategory() {
+	m.category = nil
+	m.clearedcategory = false
+}
+
+// AddMessageIDs adds the "messages" edge to the SupportTicketMessage entity by ids.
+func (m *SupportTicketMutation) AddMessageIDs(ids ...int64) {
+	if m.messages == nil {
+		m.messages = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.messages[ids[i]] = struct{}{}
+	}
+}
+
+// ClearMessages clears the "messages" edge to the SupportTicketMessage entity.
+func (m *SupportTicketMutation) ClearMessages() {
+	m.clearedmessages = true
+}
+
+// MessagesCleared reports if the "messages" edge to the SupportTicketMessage entity was cleared.
+func (m *SupportTicketMutation) MessagesCleared() bool {
+	return m.clearedmessages
+}
+
+// RemoveMessageIDs removes the "messages" edge to the SupportTicketMessage entity by IDs.
+func (m *SupportTicketMutation) RemoveMessageIDs(ids ...int64) {
+	if m.removedmessages == nil {
+		m.removedmessages = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.messages, ids[i])
+		m.removedmessages[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedMessages returns the removed IDs of the "messages" edge to the SupportTicketMessage entity.
+func (m *SupportTicketMutation) RemovedMessagesIDs() (ids []int64) {
+	for id := range m.removedmessages {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// MessagesIDs returns the "messages" edge IDs in the mutation.
+func (m *SupportTicketMutation) MessagesIDs() (ids []int64) {
+	for id := range m.messages {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetMessages resets all changes to the "messages" edge.
+func (m *SupportTicketMutation) ResetMessages() {
+	m.messages = nil
+	m.clearedmessages = false
+	m.removedmessages = nil
+}
+
+// AddEventIDs adds the "events" edge to the SupportTicketEvent entity by ids.
+func (m *SupportTicketMutation) AddEventIDs(ids ...int64) {
+	if m.events == nil {
+		m.events = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.events[ids[i]] = struct{}{}
+	}
+}
+
+// ClearEvents clears the "events" edge to the SupportTicketEvent entity.
+func (m *SupportTicketMutation) ClearEvents() {
+	m.clearedevents = true
+}
+
+// EventsCleared reports if the "events" edge to the SupportTicketEvent entity was cleared.
+func (m *SupportTicketMutation) EventsCleared() bool {
+	return m.clearedevents
+}
+
+// RemoveEventIDs removes the "events" edge to the SupportTicketEvent entity by IDs.
+func (m *SupportTicketMutation) RemoveEventIDs(ids ...int64) {
+	if m.removedevents == nil {
+		m.removedevents = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.events, ids[i])
+		m.removedevents[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedEvents returns the removed IDs of the "events" edge to the SupportTicketEvent entity.
+func (m *SupportTicketMutation) RemovedEventsIDs() (ids []int64) {
+	for id := range m.removedevents {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// EventsIDs returns the "events" edge IDs in the mutation.
+func (m *SupportTicketMutation) EventsIDs() (ids []int64) {
+	for id := range m.events {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetEvents resets all changes to the "events" edge.
+func (m *SupportTicketMutation) ResetEvents() {
+	m.events = nil
+	m.clearedevents = false
+	m.removedevents = nil
+}
+
+// AddReadIDs adds the "reads" edge to the SupportTicketRead entity by ids.
+func (m *SupportTicketMutation) AddReadIDs(ids ...int64) {
+	if m.reads == nil {
+		m.reads = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.reads[ids[i]] = struct{}{}
+	}
+}
+
+// ClearReads clears the "reads" edge to the SupportTicketRead entity.
+func (m *SupportTicketMutation) ClearReads() {
+	m.clearedreads = true
+}
+
+// ReadsCleared reports if the "reads" edge to the SupportTicketRead entity was cleared.
+func (m *SupportTicketMutation) ReadsCleared() bool {
+	return m.clearedreads
+}
+
+// RemoveReadIDs removes the "reads" edge to the SupportTicketRead entity by IDs.
+func (m *SupportTicketMutation) RemoveReadIDs(ids ...int64) {
+	if m.removedreads == nil {
+		m.removedreads = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.reads, ids[i])
+		m.removedreads[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedReads returns the removed IDs of the "reads" edge to the SupportTicketRead entity.
+func (m *SupportTicketMutation) RemovedReadsIDs() (ids []int64) {
+	for id := range m.removedreads {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ReadsIDs returns the "reads" edge IDs in the mutation.
+func (m *SupportTicketMutation) ReadsIDs() (ids []int64) {
+	for id := range m.reads {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetReads resets all changes to the "reads" edge.
+func (m *SupportTicketMutation) ResetReads() {
+	m.reads = nil
+	m.clearedreads = false
+	m.removedreads = nil
+}
+
+// AddRequestIDs adds the "requests" edge to the SupportTicketRequest entity by ids.
+func (m *SupportTicketMutation) AddRequestIDs(ids ...int64) {
+	if m.requests == nil {
+		m.requests = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.requests[ids[i]] = struct{}{}
+	}
+}
+
+// ClearRequests clears the "requests" edge to the SupportTicketRequest entity.
+func (m *SupportTicketMutation) ClearRequests() {
+	m.clearedrequests = true
+}
+
+// RequestsCleared reports if the "requests" edge to the SupportTicketRequest entity was cleared.
+func (m *SupportTicketMutation) RequestsCleared() bool {
+	return m.clearedrequests
+}
+
+// RemoveRequestIDs removes the "requests" edge to the SupportTicketRequest entity by IDs.
+func (m *SupportTicketMutation) RemoveRequestIDs(ids ...int64) {
+	if m.removedrequests == nil {
+		m.removedrequests = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.requests, ids[i])
+		m.removedrequests[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedRequests returns the removed IDs of the "requests" edge to the SupportTicketRequest entity.
+func (m *SupportTicketMutation) RemovedRequestsIDs() (ids []int64) {
+	for id := range m.removedrequests {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// RequestsIDs returns the "requests" edge IDs in the mutation.
+func (m *SupportTicketMutation) RequestsIDs() (ids []int64) {
+	for id := range m.requests {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetRequests resets all changes to the "requests" edge.
+func (m *SupportTicketMutation) ResetRequests() {
+	m.requests = nil
+	m.clearedrequests = false
+	m.removedrequests = nil
+}
+
+// AddNotificationJobIDs adds the "notification_jobs" edge to the SupportTicketNotificationJob entity by ids.
+func (m *SupportTicketMutation) AddNotificationJobIDs(ids ...int64) {
+	if m.notification_jobs == nil {
+		m.notification_jobs = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.notification_jobs[ids[i]] = struct{}{}
+	}
+}
+
+// ClearNotificationJobs clears the "notification_jobs" edge to the SupportTicketNotificationJob entity.
+func (m *SupportTicketMutation) ClearNotificationJobs() {
+	m.clearednotification_jobs = true
+}
+
+// NotificationJobsCleared reports if the "notification_jobs" edge to the SupportTicketNotificationJob entity was cleared.
+func (m *SupportTicketMutation) NotificationJobsCleared() bool {
+	return m.clearednotification_jobs
+}
+
+// RemoveNotificationJobIDs removes the "notification_jobs" edge to the SupportTicketNotificationJob entity by IDs.
+func (m *SupportTicketMutation) RemoveNotificationJobIDs(ids ...int64) {
+	if m.removednotification_jobs == nil {
+		m.removednotification_jobs = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.notification_jobs, ids[i])
+		m.removednotification_jobs[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedNotificationJobs returns the removed IDs of the "notification_jobs" edge to the SupportTicketNotificationJob entity.
+func (m *SupportTicketMutation) RemovedNotificationJobsIDs() (ids []int64) {
+	for id := range m.removednotification_jobs {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// NotificationJobsIDs returns the "notification_jobs" edge IDs in the mutation.
+func (m *SupportTicketMutation) NotificationJobsIDs() (ids []int64) {
+	for id := range m.notification_jobs {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetNotificationJobs resets all changes to the "notification_jobs" edge.
+func (m *SupportTicketMutation) ResetNotificationJobs() {
+	m.notification_jobs = nil
+	m.clearednotification_jobs = false
+	m.removednotification_jobs = nil
+}
+
+// Where appends a list predicates to the SupportTicketMutation builder.
+func (m *SupportTicketMutation) Where(ps ...predicate.SupportTicket) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicket, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicket).
+func (m *SupportTicketMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketMutation) Fields() []string {
+	fields := make([]string, 0, 23)
+	if m.number != nil {
+		fields = append(fields, supportticket.FieldNumber)
+	}
+	if m.user_id != nil {
+		fields = append(fields, supportticket.FieldUserID)
+	}
+	if m.category != nil {
+		fields = append(fields, supportticket.FieldCategoryID)
+	}
+	if m.category_name != nil {
+		fields = append(fields, supportticket.FieldCategoryName)
+	}
+	if m.subject != nil {
+		fields = append(fields, supportticket.FieldSubject)
+	}
+	if m.status != nil {
+		fields = append(fields, supportticket.FieldStatus)
+	}
+	if m.priority != nil {
+		fields = append(fields, supportticket.FieldPriority)
+	}
+	if m.assignee_id != nil {
+		fields = append(fields, supportticket.FieldAssigneeID)
+	}
+	if m.reference_snapshot != nil {
+		fields = append(fields, supportticket.FieldReferenceSnapshot)
+	}
+	if m.created_at != nil {
+		fields = append(fields, supportticket.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, supportticket.FieldUpdatedAt)
+	}
+	if m.public_updated_at != nil {
+		fields = append(fields, supportticket.FieldPublicUpdatedAt)
+	}
+	if m.last_public_reply_at != nil {
+		fields = append(fields, supportticket.FieldLastPublicReplyAt)
+	}
+	if m.waiting_since != nil {
+		fields = append(fields, supportticket.FieldWaitingSince)
+	}
+	if m.first_response_at != nil {
+		fields = append(fields, supportticket.FieldFirstResponseAt)
+	}
+	if m.first_resolved_at != nil {
+		fields = append(fields, supportticket.FieldFirstResolvedAt)
+	}
+	if m.resolved_at != nil {
+		fields = append(fields, supportticket.FieldResolvedAt)
+	}
+	if m.closed_at != nil {
+		fields = append(fields, supportticket.FieldClosedAt)
+	}
+	if m.version != nil {
+		fields = append(fields, supportticket.FieldVersion)
+	}
+	if m.public_version != nil {
+		fields = append(fields, supportticket.FieldPublicVersion)
+	}
+	if m.last_sequence != nil {
+		fields = append(fields, supportticket.FieldLastSequence)
+	}
+	if m.last_public_sequence != nil {
+		fields = append(fields, supportticket.FieldLastPublicSequence)
+	}
+	if m.attachment_bytes != nil {
+		fields = append(fields, supportticket.FieldAttachmentBytes)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticket.FieldNumber:
+		return m.Number()
+	case supportticket.FieldUserID:
+		return m.UserID()
+	case supportticket.FieldCategoryID:
+		return m.CategoryID()
+	case supportticket.FieldCategoryName:
+		return m.CategoryName()
+	case supportticket.FieldSubject:
+		return m.Subject()
+	case supportticket.FieldStatus:
+		return m.Status()
+	case supportticket.FieldPriority:
+		return m.Priority()
+	case supportticket.FieldAssigneeID:
+		return m.AssigneeID()
+	case supportticket.FieldReferenceSnapshot:
+		return m.ReferenceSnapshot()
+	case supportticket.FieldCreatedAt:
+		return m.CreatedAt()
+	case supportticket.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case supportticket.FieldPublicUpdatedAt:
+		return m.PublicUpdatedAt()
+	case supportticket.FieldLastPublicReplyAt:
+		return m.LastPublicReplyAt()
+	case supportticket.FieldWaitingSince:
+		return m.WaitingSince()
+	case supportticket.FieldFirstResponseAt:
+		return m.FirstResponseAt()
+	case supportticket.FieldFirstResolvedAt:
+		return m.FirstResolvedAt()
+	case supportticket.FieldResolvedAt:
+		return m.ResolvedAt()
+	case supportticket.FieldClosedAt:
+		return m.ClosedAt()
+	case supportticket.FieldVersion:
+		return m.Version()
+	case supportticket.FieldPublicVersion:
+		return m.PublicVersion()
+	case supportticket.FieldLastSequence:
+		return m.LastSequence()
+	case supportticket.FieldLastPublicSequence:
+		return m.LastPublicSequence()
+	case supportticket.FieldAttachmentBytes:
+		return m.AttachmentBytes()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticket.FieldNumber:
+		return m.OldNumber(ctx)
+	case supportticket.FieldUserID:
+		return m.OldUserID(ctx)
+	case supportticket.FieldCategoryID:
+		return m.OldCategoryID(ctx)
+	case supportticket.FieldCategoryName:
+		return m.OldCategoryName(ctx)
+	case supportticket.FieldSubject:
+		return m.OldSubject(ctx)
+	case supportticket.FieldStatus:
+		return m.OldStatus(ctx)
+	case supportticket.FieldPriority:
+		return m.OldPriority(ctx)
+	case supportticket.FieldAssigneeID:
+		return m.OldAssigneeID(ctx)
+	case supportticket.FieldReferenceSnapshot:
+		return m.OldReferenceSnapshot(ctx)
+	case supportticket.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case supportticket.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case supportticket.FieldPublicUpdatedAt:
+		return m.OldPublicUpdatedAt(ctx)
+	case supportticket.FieldLastPublicReplyAt:
+		return m.OldLastPublicReplyAt(ctx)
+	case supportticket.FieldWaitingSince:
+		return m.OldWaitingSince(ctx)
+	case supportticket.FieldFirstResponseAt:
+		return m.OldFirstResponseAt(ctx)
+	case supportticket.FieldFirstResolvedAt:
+		return m.OldFirstResolvedAt(ctx)
+	case supportticket.FieldResolvedAt:
+		return m.OldResolvedAt(ctx)
+	case supportticket.FieldClosedAt:
+		return m.OldClosedAt(ctx)
+	case supportticket.FieldVersion:
+		return m.OldVersion(ctx)
+	case supportticket.FieldPublicVersion:
+		return m.OldPublicVersion(ctx)
+	case supportticket.FieldLastSequence:
+		return m.OldLastSequence(ctx)
+	case supportticket.FieldLastPublicSequence:
+		return m.OldLastPublicSequence(ctx)
+	case supportticket.FieldAttachmentBytes:
+		return m.OldAttachmentBytes(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicket field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticket.FieldNumber:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNumber(v)
+		return nil
+	case supportticket.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case supportticket.FieldCategoryID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategoryID(v)
+		return nil
+	case supportticket.FieldCategoryName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategoryName(v)
+		return nil
+	case supportticket.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case supportticket.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case supportticket.FieldPriority:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPriority(v)
+		return nil
+	case supportticket.FieldAssigneeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAssigneeID(v)
+		return nil
+	case supportticket.FieldReferenceSnapshot:
+		v, ok := value.([]domain.TicketReference)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReferenceSnapshot(v)
+		return nil
+	case supportticket.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case supportticket.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case supportticket.FieldPublicUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublicUpdatedAt(v)
+		return nil
+	case supportticket.FieldLastPublicReplyAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastPublicReplyAt(v)
+		return nil
+	case supportticket.FieldWaitingSince:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWaitingSince(v)
+		return nil
+	case supportticket.FieldFirstResponseAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFirstResponseAt(v)
+		return nil
+	case supportticket.FieldFirstResolvedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFirstResolvedAt(v)
+		return nil
+	case supportticket.FieldResolvedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResolvedAt(v)
+		return nil
+	case supportticket.FieldClosedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClosedAt(v)
+		return nil
+	case supportticket.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case supportticket.FieldPublicVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublicVersion(v)
+		return nil
+	case supportticket.FieldLastSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastSequence(v)
+		return nil
+	case supportticket.FieldLastPublicSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastPublicSequence(v)
+		return nil
+	case supportticket.FieldAttachmentBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachmentBytes(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicket field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketMutation) AddedFields() []string {
+	var fields []string
+	if m.adduser_id != nil {
+		fields = append(fields, supportticket.FieldUserID)
+	}
+	if m.addassignee_id != nil {
+		fields = append(fields, supportticket.FieldAssigneeID)
+	}
+	if m.addversion != nil {
+		fields = append(fields, supportticket.FieldVersion)
+	}
+	if m.addpublic_version != nil {
+		fields = append(fields, supportticket.FieldPublicVersion)
+	}
+	if m.addlast_sequence != nil {
+		fields = append(fields, supportticket.FieldLastSequence)
+	}
+	if m.addlast_public_sequence != nil {
+		fields = append(fields, supportticket.FieldLastPublicSequence)
+	}
+	if m.addattachment_bytes != nil {
+		fields = append(fields, supportticket.FieldAttachmentBytes)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticket.FieldUserID:
+		return m.AddedUserID()
+	case supportticket.FieldAssigneeID:
+		return m.AddedAssigneeID()
+	case supportticket.FieldVersion:
+		return m.AddedVersion()
+	case supportticket.FieldPublicVersion:
+		return m.AddedPublicVersion()
+	case supportticket.FieldLastSequence:
+		return m.AddedLastSequence()
+	case supportticket.FieldLastPublicSequence:
+		return m.AddedLastPublicSequence()
+	case supportticket.FieldAttachmentBytes:
+		return m.AddedAttachmentBytes()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticket.FieldUserID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUserID(v)
+		return nil
+	case supportticket.FieldAssigneeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAssigneeID(v)
+		return nil
+	case supportticket.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	case supportticket.FieldPublicVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPublicVersion(v)
+		return nil
+	case supportticket.FieldLastSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddLastSequence(v)
+		return nil
+	case supportticket.FieldLastPublicSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddLastPublicSequence(v)
+		return nil
+	case supportticket.FieldAttachmentBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttachmentBytes(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicket numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(supportticket.FieldAssigneeID) {
+		fields = append(fields, supportticket.FieldAssigneeID)
+	}
+	if m.FieldCleared(supportticket.FieldLastPublicReplyAt) {
+		fields = append(fields, supportticket.FieldLastPublicReplyAt)
+	}
+	if m.FieldCleared(supportticket.FieldFirstResponseAt) {
+		fields = append(fields, supportticket.FieldFirstResponseAt)
+	}
+	if m.FieldCleared(supportticket.FieldFirstResolvedAt) {
+		fields = append(fields, supportticket.FieldFirstResolvedAt)
+	}
+	if m.FieldCleared(supportticket.FieldResolvedAt) {
+		fields = append(fields, supportticket.FieldResolvedAt)
+	}
+	if m.FieldCleared(supportticket.FieldClosedAt) {
+		fields = append(fields, supportticket.FieldClosedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketMutation) ClearField(name string) error {
+	switch name {
+	case supportticket.FieldAssigneeID:
+		m.ClearAssigneeID()
+		return nil
+	case supportticket.FieldLastPublicReplyAt:
+		m.ClearLastPublicReplyAt()
+		return nil
+	case supportticket.FieldFirstResponseAt:
+		m.ClearFirstResponseAt()
+		return nil
+	case supportticket.FieldFirstResolvedAt:
+		m.ClearFirstResolvedAt()
+		return nil
+	case supportticket.FieldResolvedAt:
+		m.ClearResolvedAt()
+		return nil
+	case supportticket.FieldClosedAt:
+		m.ClearClosedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicket nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketMutation) ResetField(name string) error {
+	switch name {
+	case supportticket.FieldNumber:
+		m.ResetNumber()
+		return nil
+	case supportticket.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case supportticket.FieldCategoryID:
+		m.ResetCategoryID()
+		return nil
+	case supportticket.FieldCategoryName:
+		m.ResetCategoryName()
+		return nil
+	case supportticket.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case supportticket.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case supportticket.FieldPriority:
+		m.ResetPriority()
+		return nil
+	case supportticket.FieldAssigneeID:
+		m.ResetAssigneeID()
+		return nil
+	case supportticket.FieldReferenceSnapshot:
+		m.ResetReferenceSnapshot()
+		return nil
+	case supportticket.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case supportticket.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case supportticket.FieldPublicUpdatedAt:
+		m.ResetPublicUpdatedAt()
+		return nil
+	case supportticket.FieldLastPublicReplyAt:
+		m.ResetLastPublicReplyAt()
+		return nil
+	case supportticket.FieldWaitingSince:
+		m.ResetWaitingSince()
+		return nil
+	case supportticket.FieldFirstResponseAt:
+		m.ResetFirstResponseAt()
+		return nil
+	case supportticket.FieldFirstResolvedAt:
+		m.ResetFirstResolvedAt()
+		return nil
+	case supportticket.FieldResolvedAt:
+		m.ResetResolvedAt()
+		return nil
+	case supportticket.FieldClosedAt:
+		m.ResetClosedAt()
+		return nil
+	case supportticket.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case supportticket.FieldPublicVersion:
+		m.ResetPublicVersion()
+		return nil
+	case supportticket.FieldLastSequence:
+		m.ResetLastSequence()
+		return nil
+	case supportticket.FieldLastPublicSequence:
+		m.ResetLastPublicSequence()
+		return nil
+	case supportticket.FieldAttachmentBytes:
+		m.ResetAttachmentBytes()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicket field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketMutation) AddedEdges() []string {
+	edges := make([]string, 0, 6)
+	if m.category != nil {
+		edges = append(edges, supportticket.EdgeCategory)
+	}
+	if m.messages != nil {
+		edges = append(edges, supportticket.EdgeMessages)
+	}
+	if m.events != nil {
+		edges = append(edges, supportticket.EdgeEvents)
+	}
+	if m.reads != nil {
+		edges = append(edges, supportticket.EdgeReads)
+	}
+	if m.requests != nil {
+		edges = append(edges, supportticket.EdgeRequests)
+	}
+	if m.notification_jobs != nil {
+		edges = append(edges, supportticket.EdgeNotificationJobs)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticket.EdgeCategory:
+		if id := m.category; id != nil {
+			return []ent.Value{*id}
+		}
+	case supportticket.EdgeMessages:
+		ids := make([]ent.Value, 0, len(m.messages))
+		for id := range m.messages {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeEvents:
+		ids := make([]ent.Value, 0, len(m.events))
+		for id := range m.events {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeReads:
+		ids := make([]ent.Value, 0, len(m.reads))
+		for id := range m.reads {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeRequests:
+		ids := make([]ent.Value, 0, len(m.requests))
+		for id := range m.requests {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeNotificationJobs:
+		ids := make([]ent.Value, 0, len(m.notification_jobs))
+		for id := range m.notification_jobs {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 6)
+	if m.removedmessages != nil {
+		edges = append(edges, supportticket.EdgeMessages)
+	}
+	if m.removedevents != nil {
+		edges = append(edges, supportticket.EdgeEvents)
+	}
+	if m.removedreads != nil {
+		edges = append(edges, supportticket.EdgeReads)
+	}
+	if m.removedrequests != nil {
+		edges = append(edges, supportticket.EdgeRequests)
+	}
+	if m.removednotification_jobs != nil {
+		edges = append(edges, supportticket.EdgeNotificationJobs)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case supportticket.EdgeMessages:
+		ids := make([]ent.Value, 0, len(m.removedmessages))
+		for id := range m.removedmessages {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeEvents:
+		ids := make([]ent.Value, 0, len(m.removedevents))
+		for id := range m.removedevents {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeReads:
+		ids := make([]ent.Value, 0, len(m.removedreads))
+		for id := range m.removedreads {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeRequests:
+		ids := make([]ent.Value, 0, len(m.removedrequests))
+		for id := range m.removedrequests {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticket.EdgeNotificationJobs:
+		ids := make([]ent.Value, 0, len(m.removednotification_jobs))
+		for id := range m.removednotification_jobs {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 6)
+	if m.clearedcategory {
+		edges = append(edges, supportticket.EdgeCategory)
+	}
+	if m.clearedmessages {
+		edges = append(edges, supportticket.EdgeMessages)
+	}
+	if m.clearedevents {
+		edges = append(edges, supportticket.EdgeEvents)
+	}
+	if m.clearedreads {
+		edges = append(edges, supportticket.EdgeReads)
+	}
+	if m.clearedrequests {
+		edges = append(edges, supportticket.EdgeRequests)
+	}
+	if m.clearednotification_jobs {
+		edges = append(edges, supportticket.EdgeNotificationJobs)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticket.EdgeCategory:
+		return m.clearedcategory
+	case supportticket.EdgeMessages:
+		return m.clearedmessages
+	case supportticket.EdgeEvents:
+		return m.clearedevents
+	case supportticket.EdgeReads:
+		return m.clearedreads
+	case supportticket.EdgeRequests:
+		return m.clearedrequests
+	case supportticket.EdgeNotificationJobs:
+		return m.clearednotification_jobs
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticket.EdgeCategory:
+		m.ClearCategory()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicket unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticket.EdgeCategory:
+		m.ResetCategory()
+		return nil
+	case supportticket.EdgeMessages:
+		m.ResetMessages()
+		return nil
+	case supportticket.EdgeEvents:
+		m.ResetEvents()
+		return nil
+	case supportticket.EdgeReads:
+		m.ResetReads()
+		return nil
+	case supportticket.EdgeRequests:
+		m.ResetRequests()
+		return nil
+	case supportticket.EdgeNotificationJobs:
+		m.ResetNotificationJobs()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicket edge %s", name)
+}
+
+// SupportTicketAttachmentMutation represents an operation that mutates the SupportTicketAttachment nodes in the graph.
+type SupportTicketAttachmentMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *int64
+	filename       *string
+	mime_type      *string
+	size           *int64
+	addsize        *int64
+	digest         *string
+	content        *[]byte
+	clearedFields  map[string]struct{}
+	message        *int64
+	clearedmessage bool
+	done           bool
+	oldValue       func(context.Context) (*SupportTicketAttachment, error)
+	predicates     []predicate.SupportTicketAttachment
+}
+
+var _ ent.Mutation = (*SupportTicketAttachmentMutation)(nil)
+
+// supportticketattachmentOption allows management of the mutation configuration using functional options.
+type supportticketattachmentOption func(*SupportTicketAttachmentMutation)
+
+// newSupportTicketAttachmentMutation creates new mutation for the SupportTicketAttachment entity.
+func newSupportTicketAttachmentMutation(c config, op Op, opts ...supportticketattachmentOption) *SupportTicketAttachmentMutation {
+	m := &SupportTicketAttachmentMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketAttachment,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketAttachmentID sets the ID field of the mutation.
+func withSupportTicketAttachmentID(id int64) supportticketattachmentOption {
+	return func(m *SupportTicketAttachmentMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketAttachment
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketAttachment, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketAttachment.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketAttachment sets the old SupportTicketAttachment of the mutation.
+func withSupportTicketAttachment(node *SupportTicketAttachment) supportticketattachmentOption {
+	return func(m *SupportTicketAttachmentMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketAttachment, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketAttachmentMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketAttachmentMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketAttachmentMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketAttachmentMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketAttachment.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetMessageID sets the "message_id" field.
+func (m *SupportTicketAttachmentMutation) SetMessageID(i int64) {
+	m.message = &i
+}
+
+// MessageID returns the value of the "message_id" field in the mutation.
+func (m *SupportTicketAttachmentMutation) MessageID() (r int64, exists bool) {
+	v := m.message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMessageID returns the old "message_id" field's value of the SupportTicketAttachment entity.
+// If the SupportTicketAttachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketAttachmentMutation) OldMessageID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMessageID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMessageID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMessageID: %w", err)
+	}
+	return oldValue.MessageID, nil
+}
+
+// ResetMessageID resets all changes to the "message_id" field.
+func (m *SupportTicketAttachmentMutation) ResetMessageID() {
+	m.message = nil
+}
+
+// SetFilename sets the "filename" field.
+func (m *SupportTicketAttachmentMutation) SetFilename(s string) {
+	m.filename = &s
+}
+
+// Filename returns the value of the "filename" field in the mutation.
+func (m *SupportTicketAttachmentMutation) Filename() (r string, exists bool) {
+	v := m.filename
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFilename returns the old "filename" field's value of the SupportTicketAttachment entity.
+// If the SupportTicketAttachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketAttachmentMutation) OldFilename(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFilename is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFilename requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFilename: %w", err)
+	}
+	return oldValue.Filename, nil
+}
+
+// ResetFilename resets all changes to the "filename" field.
+func (m *SupportTicketAttachmentMutation) ResetFilename() {
+	m.filename = nil
+}
+
+// SetMimeType sets the "mime_type" field.
+func (m *SupportTicketAttachmentMutation) SetMimeType(s string) {
+	m.mime_type = &s
+}
+
+// MimeType returns the value of the "mime_type" field in the mutation.
+func (m *SupportTicketAttachmentMutation) MimeType() (r string, exists bool) {
+	v := m.mime_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMimeType returns the old "mime_type" field's value of the SupportTicketAttachment entity.
+// If the SupportTicketAttachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketAttachmentMutation) OldMimeType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMimeType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMimeType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMimeType: %w", err)
+	}
+	return oldValue.MimeType, nil
+}
+
+// ResetMimeType resets all changes to the "mime_type" field.
+func (m *SupportTicketAttachmentMutation) ResetMimeType() {
+	m.mime_type = nil
+}
+
+// SetSize sets the "size" field.
+func (m *SupportTicketAttachmentMutation) SetSize(i int64) {
+	m.size = &i
+	m.addsize = nil
+}
+
+// Size returns the value of the "size" field in the mutation.
+func (m *SupportTicketAttachmentMutation) Size() (r int64, exists bool) {
+	v := m.size
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSize returns the old "size" field's value of the SupportTicketAttachment entity.
+// If the SupportTicketAttachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketAttachmentMutation) OldSize(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSize is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSize requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSize: %w", err)
+	}
+	return oldValue.Size, nil
+}
+
+// AddSize adds i to the "size" field.
+func (m *SupportTicketAttachmentMutation) AddSize(i int64) {
+	if m.addsize != nil {
+		*m.addsize += i
+	} else {
+		m.addsize = &i
+	}
+}
+
+// AddedSize returns the value that was added to the "size" field in this mutation.
+func (m *SupportTicketAttachmentMutation) AddedSize() (r int64, exists bool) {
+	v := m.addsize
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSize resets all changes to the "size" field.
+func (m *SupportTicketAttachmentMutation) ResetSize() {
+	m.size = nil
+	m.addsize = nil
+}
+
+// SetDigest sets the "digest" field.
+func (m *SupportTicketAttachmentMutation) SetDigest(s string) {
+	m.digest = &s
+}
+
+// Digest returns the value of the "digest" field in the mutation.
+func (m *SupportTicketAttachmentMutation) Digest() (r string, exists bool) {
+	v := m.digest
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDigest returns the old "digest" field's value of the SupportTicketAttachment entity.
+// If the SupportTicketAttachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketAttachmentMutation) OldDigest(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDigest is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDigest requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDigest: %w", err)
+	}
+	return oldValue.Digest, nil
+}
+
+// ResetDigest resets all changes to the "digest" field.
+func (m *SupportTicketAttachmentMutation) ResetDigest() {
+	m.digest = nil
+}
+
+// SetContent sets the "content" field.
+func (m *SupportTicketAttachmentMutation) SetContent(b []byte) {
+	m.content = &b
+}
+
+// Content returns the value of the "content" field in the mutation.
+func (m *SupportTicketAttachmentMutation) Content() (r []byte, exists bool) {
+	v := m.content
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContent returns the old "content" field's value of the SupportTicketAttachment entity.
+// If the SupportTicketAttachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketAttachmentMutation) OldContent(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContent: %w", err)
+	}
+	return oldValue.Content, nil
+}
+
+// ResetContent resets all changes to the "content" field.
+func (m *SupportTicketAttachmentMutation) ResetContent() {
+	m.content = nil
+}
+
+// ClearMessage clears the "message" edge to the SupportTicketMessage entity.
+func (m *SupportTicketAttachmentMutation) ClearMessage() {
+	m.clearedmessage = true
+	m.clearedFields[supportticketattachment.FieldMessageID] = struct{}{}
+}
+
+// MessageCleared reports if the "message" edge to the SupportTicketMessage entity was cleared.
+func (m *SupportTicketAttachmentMutation) MessageCleared() bool {
+	return m.clearedmessage
+}
+
+// MessageIDs returns the "message" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// MessageID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketAttachmentMutation) MessageIDs() (ids []int64) {
+	if id := m.message; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetMessage resets all changes to the "message" edge.
+func (m *SupportTicketAttachmentMutation) ResetMessage() {
+	m.message = nil
+	m.clearedmessage = false
+}
+
+// Where appends a list predicates to the SupportTicketAttachmentMutation builder.
+func (m *SupportTicketAttachmentMutation) Where(ps ...predicate.SupportTicketAttachment) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketAttachmentMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketAttachmentMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketAttachment, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketAttachmentMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketAttachmentMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketAttachment).
+func (m *SupportTicketAttachmentMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketAttachmentMutation) Fields() []string {
+	fields := make([]string, 0, 6)
+	if m.message != nil {
+		fields = append(fields, supportticketattachment.FieldMessageID)
+	}
+	if m.filename != nil {
+		fields = append(fields, supportticketattachment.FieldFilename)
+	}
+	if m.mime_type != nil {
+		fields = append(fields, supportticketattachment.FieldMimeType)
+	}
+	if m.size != nil {
+		fields = append(fields, supportticketattachment.FieldSize)
+	}
+	if m.digest != nil {
+		fields = append(fields, supportticketattachment.FieldDigest)
+	}
+	if m.content != nil {
+		fields = append(fields, supportticketattachment.FieldContent)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketAttachmentMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketattachment.FieldMessageID:
+		return m.MessageID()
+	case supportticketattachment.FieldFilename:
+		return m.Filename()
+	case supportticketattachment.FieldMimeType:
+		return m.MimeType()
+	case supportticketattachment.FieldSize:
+		return m.Size()
+	case supportticketattachment.FieldDigest:
+		return m.Digest()
+	case supportticketattachment.FieldContent:
+		return m.Content()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketAttachmentMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketattachment.FieldMessageID:
+		return m.OldMessageID(ctx)
+	case supportticketattachment.FieldFilename:
+		return m.OldFilename(ctx)
+	case supportticketattachment.FieldMimeType:
+		return m.OldMimeType(ctx)
+	case supportticketattachment.FieldSize:
+		return m.OldSize(ctx)
+	case supportticketattachment.FieldDigest:
+		return m.OldDigest(ctx)
+	case supportticketattachment.FieldContent:
+		return m.OldContent(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketAttachment field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketAttachmentMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketattachment.FieldMessageID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMessageID(v)
+		return nil
+	case supportticketattachment.FieldFilename:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFilename(v)
+		return nil
+	case supportticketattachment.FieldMimeType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMimeType(v)
+		return nil
+	case supportticketattachment.FieldSize:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSize(v)
+		return nil
+	case supportticketattachment.FieldDigest:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDigest(v)
+		return nil
+	case supportticketattachment.FieldContent:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContent(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketAttachment field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketAttachmentMutation) AddedFields() []string {
+	var fields []string
+	if m.addsize != nil {
+		fields = append(fields, supportticketattachment.FieldSize)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketAttachmentMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketattachment.FieldSize:
+		return m.AddedSize()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketAttachmentMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketattachment.FieldSize:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSize(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketAttachment numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketAttachmentMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketAttachmentMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketAttachmentMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown SupportTicketAttachment nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketAttachmentMutation) ResetField(name string) error {
+	switch name {
+	case supportticketattachment.FieldMessageID:
+		m.ResetMessageID()
+		return nil
+	case supportticketattachment.FieldFilename:
+		m.ResetFilename()
+		return nil
+	case supportticketattachment.FieldMimeType:
+		m.ResetMimeType()
+		return nil
+	case supportticketattachment.FieldSize:
+		m.ResetSize()
+		return nil
+	case supportticketattachment.FieldDigest:
+		m.ResetDigest()
+		return nil
+	case supportticketattachment.FieldContent:
+		m.ResetContent()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketAttachment field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketAttachmentMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.message != nil {
+		edges = append(edges, supportticketattachment.EdgeMessage)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketAttachmentMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketattachment.EdgeMessage:
+		if id := m.message; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketAttachmentMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketAttachmentMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketAttachmentMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedmessage {
+		edges = append(edges, supportticketattachment.EdgeMessage)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketAttachmentMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketattachment.EdgeMessage:
+		return m.clearedmessage
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketAttachmentMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketattachment.EdgeMessage:
+		m.ClearMessage()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketAttachment unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketAttachmentMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketattachment.EdgeMessage:
+		m.ResetMessage()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketAttachment edge %s", name)
+}
+
+// SupportTicketCategoryMutation represents an operation that mutates the SupportTicketCategory nodes in the graph.
+type SupportTicketCategoryMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *int64
+	name                   *string
+	description            *string
+	enabled                *bool
+	sort_order             *int
+	addsort_order          *int
+	default_priority       *string
+	default_assignee_id    *int64
+	adddefault_assignee_id *int64
+	seed_key               *string
+	clearedFields          map[string]struct{}
+	tickets                map[int64]struct{}
+	removedtickets         map[int64]struct{}
+	clearedtickets         bool
+	templates              map[int64]struct{}
+	removedtemplates       map[int64]struct{}
+	clearedtemplates       bool
+	done                   bool
+	oldValue               func(context.Context) (*SupportTicketCategory, error)
+	predicates             []predicate.SupportTicketCategory
+}
+
+var _ ent.Mutation = (*SupportTicketCategoryMutation)(nil)
+
+// supportticketcategoryOption allows management of the mutation configuration using functional options.
+type supportticketcategoryOption func(*SupportTicketCategoryMutation)
+
+// newSupportTicketCategoryMutation creates new mutation for the SupportTicketCategory entity.
+func newSupportTicketCategoryMutation(c config, op Op, opts ...supportticketcategoryOption) *SupportTicketCategoryMutation {
+	m := &SupportTicketCategoryMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketCategory,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketCategoryID sets the ID field of the mutation.
+func withSupportTicketCategoryID(id int64) supportticketcategoryOption {
+	return func(m *SupportTicketCategoryMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketCategory
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketCategory, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketCategory.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketCategory sets the old SupportTicketCategory of the mutation.
+func withSupportTicketCategory(node *SupportTicketCategory) supportticketcategoryOption {
+	return func(m *SupportTicketCategoryMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketCategory, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketCategoryMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketCategoryMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketCategoryMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketCategoryMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketCategory.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetName sets the "name" field.
+func (m *SupportTicketCategoryMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *SupportTicketCategoryMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *SupportTicketCategoryMutation) ResetName() {
+	m.name = nil
+}
+
+// SetDescription sets the "description" field.
+func (m *SupportTicketCategoryMutation) SetDescription(s string) {
+	m.description = &s
+}
+
+// Description returns the value of the "description" field in the mutation.
+func (m *SupportTicketCategoryMutation) Description() (r string, exists bool) {
+	v := m.description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDescription returns the old "description" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldDescription(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
+	}
+	return oldValue.Description, nil
+}
+
+// ResetDescription resets all changes to the "description" field.
+func (m *SupportTicketCategoryMutation) ResetDescription() {
+	m.description = nil
+}
+
+// SetEnabled sets the "enabled" field.
+func (m *SupportTicketCategoryMutation) SetEnabled(b bool) {
+	m.enabled = &b
+}
+
+// Enabled returns the value of the "enabled" field in the mutation.
+func (m *SupportTicketCategoryMutation) Enabled() (r bool, exists bool) {
+	v := m.enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnabled returns the old "enabled" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
+	}
+	return oldValue.Enabled, nil
+}
+
+// ResetEnabled resets all changes to the "enabled" field.
+func (m *SupportTicketCategoryMutation) ResetEnabled() {
+	m.enabled = nil
+}
+
+// SetSortOrder sets the "sort_order" field.
+func (m *SupportTicketCategoryMutation) SetSortOrder(i int) {
+	m.sort_order = &i
+	m.addsort_order = nil
+}
+
+// SortOrder returns the value of the "sort_order" field in the mutation.
+func (m *SupportTicketCategoryMutation) SortOrder() (r int, exists bool) {
+	v := m.sort_order
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSortOrder returns the old "sort_order" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldSortOrder(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSortOrder is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSortOrder requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSortOrder: %w", err)
+	}
+	return oldValue.SortOrder, nil
+}
+
+// AddSortOrder adds i to the "sort_order" field.
+func (m *SupportTicketCategoryMutation) AddSortOrder(i int) {
+	if m.addsort_order != nil {
+		*m.addsort_order += i
+	} else {
+		m.addsort_order = &i
+	}
+}
+
+// AddedSortOrder returns the value that was added to the "sort_order" field in this mutation.
+func (m *SupportTicketCategoryMutation) AddedSortOrder() (r int, exists bool) {
+	v := m.addsort_order
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSortOrder resets all changes to the "sort_order" field.
+func (m *SupportTicketCategoryMutation) ResetSortOrder() {
+	m.sort_order = nil
+	m.addsort_order = nil
+}
+
+// SetDefaultPriority sets the "default_priority" field.
+func (m *SupportTicketCategoryMutation) SetDefaultPriority(s string) {
+	m.default_priority = &s
+}
+
+// DefaultPriority returns the value of the "default_priority" field in the mutation.
+func (m *SupportTicketCategoryMutation) DefaultPriority() (r string, exists bool) {
+	v := m.default_priority
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDefaultPriority returns the old "default_priority" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldDefaultPriority(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDefaultPriority is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDefaultPriority requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDefaultPriority: %w", err)
+	}
+	return oldValue.DefaultPriority, nil
+}
+
+// ResetDefaultPriority resets all changes to the "default_priority" field.
+func (m *SupportTicketCategoryMutation) ResetDefaultPriority() {
+	m.default_priority = nil
+}
+
+// SetDefaultAssigneeID sets the "default_assignee_id" field.
+func (m *SupportTicketCategoryMutation) SetDefaultAssigneeID(i int64) {
+	m.default_assignee_id = &i
+	m.adddefault_assignee_id = nil
+}
+
+// DefaultAssigneeID returns the value of the "default_assignee_id" field in the mutation.
+func (m *SupportTicketCategoryMutation) DefaultAssigneeID() (r int64, exists bool) {
+	v := m.default_assignee_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDefaultAssigneeID returns the old "default_assignee_id" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldDefaultAssigneeID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDefaultAssigneeID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDefaultAssigneeID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDefaultAssigneeID: %w", err)
+	}
+	return oldValue.DefaultAssigneeID, nil
+}
+
+// AddDefaultAssigneeID adds i to the "default_assignee_id" field.
+func (m *SupportTicketCategoryMutation) AddDefaultAssigneeID(i int64) {
+	if m.adddefault_assignee_id != nil {
+		*m.adddefault_assignee_id += i
+	} else {
+		m.adddefault_assignee_id = &i
+	}
+}
+
+// AddedDefaultAssigneeID returns the value that was added to the "default_assignee_id" field in this mutation.
+func (m *SupportTicketCategoryMutation) AddedDefaultAssigneeID() (r int64, exists bool) {
+	v := m.adddefault_assignee_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearDefaultAssigneeID clears the value of the "default_assignee_id" field.
+func (m *SupportTicketCategoryMutation) ClearDefaultAssigneeID() {
+	m.default_assignee_id = nil
+	m.adddefault_assignee_id = nil
+	m.clearedFields[supportticketcategory.FieldDefaultAssigneeID] = struct{}{}
+}
+
+// DefaultAssigneeIDCleared returns if the "default_assignee_id" field was cleared in this mutation.
+func (m *SupportTicketCategoryMutation) DefaultAssigneeIDCleared() bool {
+	_, ok := m.clearedFields[supportticketcategory.FieldDefaultAssigneeID]
+	return ok
+}
+
+// ResetDefaultAssigneeID resets all changes to the "default_assignee_id" field.
+func (m *SupportTicketCategoryMutation) ResetDefaultAssigneeID() {
+	m.default_assignee_id = nil
+	m.adddefault_assignee_id = nil
+	delete(m.clearedFields, supportticketcategory.FieldDefaultAssigneeID)
+}
+
+// SetSeedKey sets the "seed_key" field.
+func (m *SupportTicketCategoryMutation) SetSeedKey(s string) {
+	m.seed_key = &s
+}
+
+// SeedKey returns the value of the "seed_key" field in the mutation.
+func (m *SupportTicketCategoryMutation) SeedKey() (r string, exists bool) {
+	v := m.seed_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSeedKey returns the old "seed_key" field's value of the SupportTicketCategory entity.
+// If the SupportTicketCategory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketCategoryMutation) OldSeedKey(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSeedKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSeedKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSeedKey: %w", err)
+	}
+	return oldValue.SeedKey, nil
+}
+
+// ClearSeedKey clears the value of the "seed_key" field.
+func (m *SupportTicketCategoryMutation) ClearSeedKey() {
+	m.seed_key = nil
+	m.clearedFields[supportticketcategory.FieldSeedKey] = struct{}{}
+}
+
+// SeedKeyCleared returns if the "seed_key" field was cleared in this mutation.
+func (m *SupportTicketCategoryMutation) SeedKeyCleared() bool {
+	_, ok := m.clearedFields[supportticketcategory.FieldSeedKey]
+	return ok
+}
+
+// ResetSeedKey resets all changes to the "seed_key" field.
+func (m *SupportTicketCategoryMutation) ResetSeedKey() {
+	m.seed_key = nil
+	delete(m.clearedFields, supportticketcategory.FieldSeedKey)
+}
+
+// AddTicketIDs adds the "tickets" edge to the SupportTicket entity by ids.
+func (m *SupportTicketCategoryMutation) AddTicketIDs(ids ...int64) {
+	if m.tickets == nil {
+		m.tickets = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.tickets[ids[i]] = struct{}{}
+	}
+}
+
+// ClearTickets clears the "tickets" edge to the SupportTicket entity.
+func (m *SupportTicketCategoryMutation) ClearTickets() {
+	m.clearedtickets = true
+}
+
+// TicketsCleared reports if the "tickets" edge to the SupportTicket entity was cleared.
+func (m *SupportTicketCategoryMutation) TicketsCleared() bool {
+	return m.clearedtickets
+}
+
+// RemoveTicketIDs removes the "tickets" edge to the SupportTicket entity by IDs.
+func (m *SupportTicketCategoryMutation) RemoveTicketIDs(ids ...int64) {
+	if m.removedtickets == nil {
+		m.removedtickets = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.tickets, ids[i])
+		m.removedtickets[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedTickets returns the removed IDs of the "tickets" edge to the SupportTicket entity.
+func (m *SupportTicketCategoryMutation) RemovedTicketsIDs() (ids []int64) {
+	for id := range m.removedtickets {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// TicketsIDs returns the "tickets" edge IDs in the mutation.
+func (m *SupportTicketCategoryMutation) TicketsIDs() (ids []int64) {
+	for id := range m.tickets {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetTickets resets all changes to the "tickets" edge.
+func (m *SupportTicketCategoryMutation) ResetTickets() {
+	m.tickets = nil
+	m.clearedtickets = false
+	m.removedtickets = nil
+}
+
+// AddTemplateIDs adds the "templates" edge to the SupportTicketReplyTemplate entity by ids.
+func (m *SupportTicketCategoryMutation) AddTemplateIDs(ids ...int64) {
+	if m.templates == nil {
+		m.templates = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.templates[ids[i]] = struct{}{}
+	}
+}
+
+// ClearTemplates clears the "templates" edge to the SupportTicketReplyTemplate entity.
+func (m *SupportTicketCategoryMutation) ClearTemplates() {
+	m.clearedtemplates = true
+}
+
+// TemplatesCleared reports if the "templates" edge to the SupportTicketReplyTemplate entity was cleared.
+func (m *SupportTicketCategoryMutation) TemplatesCleared() bool {
+	return m.clearedtemplates
+}
+
+// RemoveTemplateIDs removes the "templates" edge to the SupportTicketReplyTemplate entity by IDs.
+func (m *SupportTicketCategoryMutation) RemoveTemplateIDs(ids ...int64) {
+	if m.removedtemplates == nil {
+		m.removedtemplates = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.templates, ids[i])
+		m.removedtemplates[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedTemplates returns the removed IDs of the "templates" edge to the SupportTicketReplyTemplate entity.
+func (m *SupportTicketCategoryMutation) RemovedTemplatesIDs() (ids []int64) {
+	for id := range m.removedtemplates {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// TemplatesIDs returns the "templates" edge IDs in the mutation.
+func (m *SupportTicketCategoryMutation) TemplatesIDs() (ids []int64) {
+	for id := range m.templates {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetTemplates resets all changes to the "templates" edge.
+func (m *SupportTicketCategoryMutation) ResetTemplates() {
+	m.templates = nil
+	m.clearedtemplates = false
+	m.removedtemplates = nil
+}
+
+// Where appends a list predicates to the SupportTicketCategoryMutation builder.
+func (m *SupportTicketCategoryMutation) Where(ps ...predicate.SupportTicketCategory) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketCategoryMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketCategoryMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketCategory, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketCategoryMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketCategoryMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketCategory).
+func (m *SupportTicketCategoryMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketCategoryMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.name != nil {
+		fields = append(fields, supportticketcategory.FieldName)
+	}
+	if m.description != nil {
+		fields = append(fields, supportticketcategory.FieldDescription)
+	}
+	if m.enabled != nil {
+		fields = append(fields, supportticketcategory.FieldEnabled)
+	}
+	if m.sort_order != nil {
+		fields = append(fields, supportticketcategory.FieldSortOrder)
+	}
+	if m.default_priority != nil {
+		fields = append(fields, supportticketcategory.FieldDefaultPriority)
+	}
+	if m.default_assignee_id != nil {
+		fields = append(fields, supportticketcategory.FieldDefaultAssigneeID)
+	}
+	if m.seed_key != nil {
+		fields = append(fields, supportticketcategory.FieldSeedKey)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketCategoryMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketcategory.FieldName:
+		return m.Name()
+	case supportticketcategory.FieldDescription:
+		return m.Description()
+	case supportticketcategory.FieldEnabled:
+		return m.Enabled()
+	case supportticketcategory.FieldSortOrder:
+		return m.SortOrder()
+	case supportticketcategory.FieldDefaultPriority:
+		return m.DefaultPriority()
+	case supportticketcategory.FieldDefaultAssigneeID:
+		return m.DefaultAssigneeID()
+	case supportticketcategory.FieldSeedKey:
+		return m.SeedKey()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketCategoryMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketcategory.FieldName:
+		return m.OldName(ctx)
+	case supportticketcategory.FieldDescription:
+		return m.OldDescription(ctx)
+	case supportticketcategory.FieldEnabled:
+		return m.OldEnabled(ctx)
+	case supportticketcategory.FieldSortOrder:
+		return m.OldSortOrder(ctx)
+	case supportticketcategory.FieldDefaultPriority:
+		return m.OldDefaultPriority(ctx)
+	case supportticketcategory.FieldDefaultAssigneeID:
+		return m.OldDefaultAssigneeID(ctx)
+	case supportticketcategory.FieldSeedKey:
+		return m.OldSeedKey(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketCategory field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketCategoryMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketcategory.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case supportticketcategory.FieldDescription:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDescription(v)
+		return nil
+	case supportticketcategory.FieldEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnabled(v)
+		return nil
+	case supportticketcategory.FieldSortOrder:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSortOrder(v)
+		return nil
+	case supportticketcategory.FieldDefaultPriority:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDefaultPriority(v)
+		return nil
+	case supportticketcategory.FieldDefaultAssigneeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDefaultAssigneeID(v)
+		return nil
+	case supportticketcategory.FieldSeedKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSeedKey(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketCategory field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketCategoryMutation) AddedFields() []string {
+	var fields []string
+	if m.addsort_order != nil {
+		fields = append(fields, supportticketcategory.FieldSortOrder)
+	}
+	if m.adddefault_assignee_id != nil {
+		fields = append(fields, supportticketcategory.FieldDefaultAssigneeID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketCategoryMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketcategory.FieldSortOrder:
+		return m.AddedSortOrder()
+	case supportticketcategory.FieldDefaultAssigneeID:
+		return m.AddedDefaultAssigneeID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketCategoryMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketcategory.FieldSortOrder:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSortOrder(v)
+		return nil
+	case supportticketcategory.FieldDefaultAssigneeID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDefaultAssigneeID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketCategory numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketCategoryMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(supportticketcategory.FieldDefaultAssigneeID) {
+		fields = append(fields, supportticketcategory.FieldDefaultAssigneeID)
+	}
+	if m.FieldCleared(supportticketcategory.FieldSeedKey) {
+		fields = append(fields, supportticketcategory.FieldSeedKey)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketCategoryMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketCategoryMutation) ClearField(name string) error {
+	switch name {
+	case supportticketcategory.FieldDefaultAssigneeID:
+		m.ClearDefaultAssigneeID()
+		return nil
+	case supportticketcategory.FieldSeedKey:
+		m.ClearSeedKey()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketCategory nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketCategoryMutation) ResetField(name string) error {
+	switch name {
+	case supportticketcategory.FieldName:
+		m.ResetName()
+		return nil
+	case supportticketcategory.FieldDescription:
+		m.ResetDescription()
+		return nil
+	case supportticketcategory.FieldEnabled:
+		m.ResetEnabled()
+		return nil
+	case supportticketcategory.FieldSortOrder:
+		m.ResetSortOrder()
+		return nil
+	case supportticketcategory.FieldDefaultPriority:
+		m.ResetDefaultPriority()
+		return nil
+	case supportticketcategory.FieldDefaultAssigneeID:
+		m.ResetDefaultAssigneeID()
+		return nil
+	case supportticketcategory.FieldSeedKey:
+		m.ResetSeedKey()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketCategory field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketCategoryMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.tickets != nil {
+		edges = append(edges, supportticketcategory.EdgeTickets)
+	}
+	if m.templates != nil {
+		edges = append(edges, supportticketcategory.EdgeTemplates)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketCategoryMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketcategory.EdgeTickets:
+		ids := make([]ent.Value, 0, len(m.tickets))
+		for id := range m.tickets {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticketcategory.EdgeTemplates:
+		ids := make([]ent.Value, 0, len(m.templates))
+		for id := range m.templates {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketCategoryMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.removedtickets != nil {
+		edges = append(edges, supportticketcategory.EdgeTickets)
+	}
+	if m.removedtemplates != nil {
+		edges = append(edges, supportticketcategory.EdgeTemplates)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketCategoryMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketcategory.EdgeTickets:
+		ids := make([]ent.Value, 0, len(m.removedtickets))
+		for id := range m.removedtickets {
+			ids = append(ids, id)
+		}
+		return ids
+	case supportticketcategory.EdgeTemplates:
+		ids := make([]ent.Value, 0, len(m.removedtemplates))
+		for id := range m.removedtemplates {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketCategoryMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedtickets {
+		edges = append(edges, supportticketcategory.EdgeTickets)
+	}
+	if m.clearedtemplates {
+		edges = append(edges, supportticketcategory.EdgeTemplates)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketCategoryMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketcategory.EdgeTickets:
+		return m.clearedtickets
+	case supportticketcategory.EdgeTemplates:
+		return m.clearedtemplates
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketCategoryMutation) ClearEdge(name string) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown SupportTicketCategory unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketCategoryMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketcategory.EdgeTickets:
+		m.ResetTickets()
+		return nil
+	case supportticketcategory.EdgeTemplates:
+		m.ResetTemplates()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketCategory edge %s", name)
+}
+
+// SupportTicketEventMutation represents an operation that mutates the SupportTicketEvent nodes in the graph.
+type SupportTicketEventMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *int64
+	actor_id                 *int64
+	addactor_id              *int64
+	actor_scope              *string
+	actor_name               *string
+	key_id                   *string
+	key_name                 *string
+	event_type               *string
+	label                    *string
+	created_at               *time.Time
+	clearedFields            map[string]struct{}
+	ticket                   *int64
+	clearedticket            bool
+	notification_jobs        map[int64]struct{}
+	removednotification_jobs map[int64]struct{}
+	clearednotification_jobs bool
+	done                     bool
+	oldValue                 func(context.Context) (*SupportTicketEvent, error)
+	predicates               []predicate.SupportTicketEvent
+}
+
+var _ ent.Mutation = (*SupportTicketEventMutation)(nil)
+
+// supportticketeventOption allows management of the mutation configuration using functional options.
+type supportticketeventOption func(*SupportTicketEventMutation)
+
+// newSupportTicketEventMutation creates new mutation for the SupportTicketEvent entity.
+func newSupportTicketEventMutation(c config, op Op, opts ...supportticketeventOption) *SupportTicketEventMutation {
+	m := &SupportTicketEventMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketEvent,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketEventID sets the ID field of the mutation.
+func withSupportTicketEventID(id int64) supportticketeventOption {
+	return func(m *SupportTicketEventMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketEvent
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketEvent, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketEvent.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketEvent sets the old SupportTicketEvent of the mutation.
+func withSupportTicketEvent(node *SupportTicketEvent) supportticketeventOption {
+	return func(m *SupportTicketEventMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketEvent, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketEventMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketEventMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketEventMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketEventMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketEvent.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTicketID sets the "ticket_id" field.
+func (m *SupportTicketEventMutation) SetTicketID(i int64) {
+	m.ticket = &i
+}
+
+// TicketID returns the value of the "ticket_id" field in the mutation.
+func (m *SupportTicketEventMutation) TicketID() (r int64, exists bool) {
+	v := m.ticket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketID returns the old "ticket_id" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldTicketID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketID: %w", err)
+	}
+	return oldValue.TicketID, nil
+}
+
+// ResetTicketID resets all changes to the "ticket_id" field.
+func (m *SupportTicketEventMutation) ResetTicketID() {
+	m.ticket = nil
+}
+
+// SetActorID sets the "actor_id" field.
+func (m *SupportTicketEventMutation) SetActorID(i int64) {
+	m.actor_id = &i
+	m.addactor_id = nil
+}
+
+// ActorID returns the value of the "actor_id" field in the mutation.
+func (m *SupportTicketEventMutation) ActorID() (r int64, exists bool) {
+	v := m.actor_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorID returns the old "actor_id" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldActorID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorID: %w", err)
+	}
+	return oldValue.ActorID, nil
+}
+
+// AddActorID adds i to the "actor_id" field.
+func (m *SupportTicketEventMutation) AddActorID(i int64) {
+	if m.addactor_id != nil {
+		*m.addactor_id += i
+	} else {
+		m.addactor_id = &i
+	}
+}
+
+// AddedActorID returns the value that was added to the "actor_id" field in this mutation.
+func (m *SupportTicketEventMutation) AddedActorID() (r int64, exists bool) {
+	v := m.addactor_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetActorID resets all changes to the "actor_id" field.
+func (m *SupportTicketEventMutation) ResetActorID() {
+	m.actor_id = nil
+	m.addactor_id = nil
+}
+
+// SetActorScope sets the "actor_scope" field.
+func (m *SupportTicketEventMutation) SetActorScope(s string) {
+	m.actor_scope = &s
+}
+
+// ActorScope returns the value of the "actor_scope" field in the mutation.
+func (m *SupportTicketEventMutation) ActorScope() (r string, exists bool) {
+	v := m.actor_scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorScope returns the old "actor_scope" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldActorScope(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorScope: %w", err)
+	}
+	return oldValue.ActorScope, nil
+}
+
+// ResetActorScope resets all changes to the "actor_scope" field.
+func (m *SupportTicketEventMutation) ResetActorScope() {
+	m.actor_scope = nil
+}
+
+// SetActorName sets the "actor_name" field.
+func (m *SupportTicketEventMutation) SetActorName(s string) {
+	m.actor_name = &s
+}
+
+// ActorName returns the value of the "actor_name" field in the mutation.
+func (m *SupportTicketEventMutation) ActorName() (r string, exists bool) {
+	v := m.actor_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorName returns the old "actor_name" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldActorName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorName: %w", err)
+	}
+	return oldValue.ActorName, nil
+}
+
+// ResetActorName resets all changes to the "actor_name" field.
+func (m *SupportTicketEventMutation) ResetActorName() {
+	m.actor_name = nil
+}
+
+// SetKeyID sets the "key_id" field.
+func (m *SupportTicketEventMutation) SetKeyID(s string) {
+	m.key_id = &s
+}
+
+// KeyID returns the value of the "key_id" field in the mutation.
+func (m *SupportTicketEventMutation) KeyID() (r string, exists bool) {
+	v := m.key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyID returns the old "key_id" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldKeyID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyID: %w", err)
+	}
+	return oldValue.KeyID, nil
+}
+
+// ResetKeyID resets all changes to the "key_id" field.
+func (m *SupportTicketEventMutation) ResetKeyID() {
+	m.key_id = nil
+}
+
+// SetKeyName sets the "key_name" field.
+func (m *SupportTicketEventMutation) SetKeyName(s string) {
+	m.key_name = &s
+}
+
+// KeyName returns the value of the "key_name" field in the mutation.
+func (m *SupportTicketEventMutation) KeyName() (r string, exists bool) {
+	v := m.key_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyName returns the old "key_name" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldKeyName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyName: %w", err)
+	}
+	return oldValue.KeyName, nil
+}
+
+// ResetKeyName resets all changes to the "key_name" field.
+func (m *SupportTicketEventMutation) ResetKeyName() {
+	m.key_name = nil
+}
+
+// SetEventType sets the "event_type" field.
+func (m *SupportTicketEventMutation) SetEventType(s string) {
+	m.event_type = &s
+}
+
+// EventType returns the value of the "event_type" field in the mutation.
+func (m *SupportTicketEventMutation) EventType() (r string, exists bool) {
+	v := m.event_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEventType returns the old "event_type" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldEventType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEventType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEventType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEventType: %w", err)
+	}
+	return oldValue.EventType, nil
+}
+
+// ResetEventType resets all changes to the "event_type" field.
+func (m *SupportTicketEventMutation) ResetEventType() {
+	m.event_type = nil
+}
+
+// SetLabel sets the "label" field.
+func (m *SupportTicketEventMutation) SetLabel(s string) {
+	m.label = &s
+}
+
+// Label returns the value of the "label" field in the mutation.
+func (m *SupportTicketEventMutation) Label() (r string, exists bool) {
+	v := m.label
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLabel returns the old "label" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldLabel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLabel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLabel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLabel: %w", err)
+	}
+	return oldValue.Label, nil
+}
+
+// ResetLabel resets all changes to the "label" field.
+func (m *SupportTicketEventMutation) ResetLabel() {
+	m.label = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SupportTicketEventMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SupportTicketEventMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SupportTicketEvent entity.
+// If the SupportTicketEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketEventMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SupportTicketEventMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// ClearTicket clears the "ticket" edge to the SupportTicket entity.
+func (m *SupportTicketEventMutation) ClearTicket() {
+	m.clearedticket = true
+	m.clearedFields[supportticketevent.FieldTicketID] = struct{}{}
+}
+
+// TicketCleared reports if the "ticket" edge to the SupportTicket entity was cleared.
+func (m *SupportTicketEventMutation) TicketCleared() bool {
+	return m.clearedticket
+}
+
+// TicketIDs returns the "ticket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TicketID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketEventMutation) TicketIDs() (ids []int64) {
+	if id := m.ticket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTicket resets all changes to the "ticket" edge.
+func (m *SupportTicketEventMutation) ResetTicket() {
+	m.ticket = nil
+	m.clearedticket = false
+}
+
+// AddNotificationJobIDs adds the "notification_jobs" edge to the SupportTicketNotificationJob entity by ids.
+func (m *SupportTicketEventMutation) AddNotificationJobIDs(ids ...int64) {
+	if m.notification_jobs == nil {
+		m.notification_jobs = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.notification_jobs[ids[i]] = struct{}{}
+	}
+}
+
+// ClearNotificationJobs clears the "notification_jobs" edge to the SupportTicketNotificationJob entity.
+func (m *SupportTicketEventMutation) ClearNotificationJobs() {
+	m.clearednotification_jobs = true
+}
+
+// NotificationJobsCleared reports if the "notification_jobs" edge to the SupportTicketNotificationJob entity was cleared.
+func (m *SupportTicketEventMutation) NotificationJobsCleared() bool {
+	return m.clearednotification_jobs
+}
+
+// RemoveNotificationJobIDs removes the "notification_jobs" edge to the SupportTicketNotificationJob entity by IDs.
+func (m *SupportTicketEventMutation) RemoveNotificationJobIDs(ids ...int64) {
+	if m.removednotification_jobs == nil {
+		m.removednotification_jobs = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.notification_jobs, ids[i])
+		m.removednotification_jobs[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedNotificationJobs returns the removed IDs of the "notification_jobs" edge to the SupportTicketNotificationJob entity.
+func (m *SupportTicketEventMutation) RemovedNotificationJobsIDs() (ids []int64) {
+	for id := range m.removednotification_jobs {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// NotificationJobsIDs returns the "notification_jobs" edge IDs in the mutation.
+func (m *SupportTicketEventMutation) NotificationJobsIDs() (ids []int64) {
+	for id := range m.notification_jobs {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetNotificationJobs resets all changes to the "notification_jobs" edge.
+func (m *SupportTicketEventMutation) ResetNotificationJobs() {
+	m.notification_jobs = nil
+	m.clearednotification_jobs = false
+	m.removednotification_jobs = nil
+}
+
+// Where appends a list predicates to the SupportTicketEventMutation builder.
+func (m *SupportTicketEventMutation) Where(ps ...predicate.SupportTicketEvent) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketEventMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketEventMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketEvent, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketEventMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketEventMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketEvent).
+func (m *SupportTicketEventMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketEventMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.ticket != nil {
+		fields = append(fields, supportticketevent.FieldTicketID)
+	}
+	if m.actor_id != nil {
+		fields = append(fields, supportticketevent.FieldActorID)
+	}
+	if m.actor_scope != nil {
+		fields = append(fields, supportticketevent.FieldActorScope)
+	}
+	if m.actor_name != nil {
+		fields = append(fields, supportticketevent.FieldActorName)
+	}
+	if m.key_id != nil {
+		fields = append(fields, supportticketevent.FieldKeyID)
+	}
+	if m.key_name != nil {
+		fields = append(fields, supportticketevent.FieldKeyName)
+	}
+	if m.event_type != nil {
+		fields = append(fields, supportticketevent.FieldEventType)
+	}
+	if m.label != nil {
+		fields = append(fields, supportticketevent.FieldLabel)
+	}
+	if m.created_at != nil {
+		fields = append(fields, supportticketevent.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketEventMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketevent.FieldTicketID:
+		return m.TicketID()
+	case supportticketevent.FieldActorID:
+		return m.ActorID()
+	case supportticketevent.FieldActorScope:
+		return m.ActorScope()
+	case supportticketevent.FieldActorName:
+		return m.ActorName()
+	case supportticketevent.FieldKeyID:
+		return m.KeyID()
+	case supportticketevent.FieldKeyName:
+		return m.KeyName()
+	case supportticketevent.FieldEventType:
+		return m.EventType()
+	case supportticketevent.FieldLabel:
+		return m.Label()
+	case supportticketevent.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketEventMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketevent.FieldTicketID:
+		return m.OldTicketID(ctx)
+	case supportticketevent.FieldActorID:
+		return m.OldActorID(ctx)
+	case supportticketevent.FieldActorScope:
+		return m.OldActorScope(ctx)
+	case supportticketevent.FieldActorName:
+		return m.OldActorName(ctx)
+	case supportticketevent.FieldKeyID:
+		return m.OldKeyID(ctx)
+	case supportticketevent.FieldKeyName:
+		return m.OldKeyName(ctx)
+	case supportticketevent.FieldEventType:
+		return m.OldEventType(ctx)
+	case supportticketevent.FieldLabel:
+		return m.OldLabel(ctx)
+	case supportticketevent.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketEvent field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketEventMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketevent.FieldTicketID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketID(v)
+		return nil
+	case supportticketevent.FieldActorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorID(v)
+		return nil
+	case supportticketevent.FieldActorScope:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorScope(v)
+		return nil
+	case supportticketevent.FieldActorName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorName(v)
+		return nil
+	case supportticketevent.FieldKeyID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyID(v)
+		return nil
+	case supportticketevent.FieldKeyName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyName(v)
+		return nil
+	case supportticketevent.FieldEventType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEventType(v)
+		return nil
+	case supportticketevent.FieldLabel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLabel(v)
+		return nil
+	case supportticketevent.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketEvent field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketEventMutation) AddedFields() []string {
+	var fields []string
+	if m.addactor_id != nil {
+		fields = append(fields, supportticketevent.FieldActorID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketEventMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketevent.FieldActorID:
+		return m.AddedActorID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketEventMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketevent.FieldActorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddActorID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketEvent numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketEventMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketEventMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketEventMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown SupportTicketEvent nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketEventMutation) ResetField(name string) error {
+	switch name {
+	case supportticketevent.FieldTicketID:
+		m.ResetTicketID()
+		return nil
+	case supportticketevent.FieldActorID:
+		m.ResetActorID()
+		return nil
+	case supportticketevent.FieldActorScope:
+		m.ResetActorScope()
+		return nil
+	case supportticketevent.FieldActorName:
+		m.ResetActorName()
+		return nil
+	case supportticketevent.FieldKeyID:
+		m.ResetKeyID()
+		return nil
+	case supportticketevent.FieldKeyName:
+		m.ResetKeyName()
+		return nil
+	case supportticketevent.FieldEventType:
+		m.ResetEventType()
+		return nil
+	case supportticketevent.FieldLabel:
+		m.ResetLabel()
+		return nil
+	case supportticketevent.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketEvent field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketEventMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.ticket != nil {
+		edges = append(edges, supportticketevent.EdgeTicket)
+	}
+	if m.notification_jobs != nil {
+		edges = append(edges, supportticketevent.EdgeNotificationJobs)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketEventMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketevent.EdgeTicket:
+		if id := m.ticket; id != nil {
+			return []ent.Value{*id}
+		}
+	case supportticketevent.EdgeNotificationJobs:
+		ids := make([]ent.Value, 0, len(m.notification_jobs))
+		for id := range m.notification_jobs {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketEventMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.removednotification_jobs != nil {
+		edges = append(edges, supportticketevent.EdgeNotificationJobs)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketEventMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketevent.EdgeNotificationJobs:
+		ids := make([]ent.Value, 0, len(m.removednotification_jobs))
+		for id := range m.removednotification_jobs {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketEventMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedticket {
+		edges = append(edges, supportticketevent.EdgeTicket)
+	}
+	if m.clearednotification_jobs {
+		edges = append(edges, supportticketevent.EdgeNotificationJobs)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketEventMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketevent.EdgeTicket:
+		return m.clearedticket
+	case supportticketevent.EdgeNotificationJobs:
+		return m.clearednotification_jobs
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketEventMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketevent.EdgeTicket:
+		m.ClearTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketEvent unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketEventMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketevent.EdgeTicket:
+		m.ResetTicket()
+		return nil
+	case supportticketevent.EdgeNotificationJobs:
+		m.ResetNotificationJobs()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketEvent edge %s", name)
+}
+
+// SupportTicketMessageMutation represents an operation that mutates the SupportTicketMessage nodes in the graph.
+type SupportTicketMessageMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *int64
+	sequence           *int64
+	addsequence        *int64
+	public_sequence    *int64
+	addpublic_sequence *int64
+	author_id          *int64
+	addauthor_id       *int64
+	author_role        *string
+	author_name        *string
+	actor_scope        *string
+	visibility         *string
+	body               *string
+	created_at         *time.Time
+	clearedFields      map[string]struct{}
+	ticket             *int64
+	clearedticket      bool
+	attachments        map[int64]struct{}
+	removedattachments map[int64]struct{}
+	clearedattachments bool
+	done               bool
+	oldValue           func(context.Context) (*SupportTicketMessage, error)
+	predicates         []predicate.SupportTicketMessage
+}
+
+var _ ent.Mutation = (*SupportTicketMessageMutation)(nil)
+
+// supportticketmessageOption allows management of the mutation configuration using functional options.
+type supportticketmessageOption func(*SupportTicketMessageMutation)
+
+// newSupportTicketMessageMutation creates new mutation for the SupportTicketMessage entity.
+func newSupportTicketMessageMutation(c config, op Op, opts ...supportticketmessageOption) *SupportTicketMessageMutation {
+	m := &SupportTicketMessageMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketMessage,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketMessageID sets the ID field of the mutation.
+func withSupportTicketMessageID(id int64) supportticketmessageOption {
+	return func(m *SupportTicketMessageMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketMessage
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketMessage, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketMessage.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketMessage sets the old SupportTicketMessage of the mutation.
+func withSupportTicketMessage(node *SupportTicketMessage) supportticketmessageOption {
+	return func(m *SupportTicketMessageMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketMessage, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketMessageMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketMessageMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketMessageMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketMessageMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketMessage.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTicketID sets the "ticket_id" field.
+func (m *SupportTicketMessageMutation) SetTicketID(i int64) {
+	m.ticket = &i
+}
+
+// TicketID returns the value of the "ticket_id" field in the mutation.
+func (m *SupportTicketMessageMutation) TicketID() (r int64, exists bool) {
+	v := m.ticket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketID returns the old "ticket_id" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldTicketID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketID: %w", err)
+	}
+	return oldValue.TicketID, nil
+}
+
+// ResetTicketID resets all changes to the "ticket_id" field.
+func (m *SupportTicketMessageMutation) ResetTicketID() {
+	m.ticket = nil
+}
+
+// SetSequence sets the "sequence" field.
+func (m *SupportTicketMessageMutation) SetSequence(i int64) {
+	m.sequence = &i
+	m.addsequence = nil
+}
+
+// Sequence returns the value of the "sequence" field in the mutation.
+func (m *SupportTicketMessageMutation) Sequence() (r int64, exists bool) {
+	v := m.sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSequence returns the old "sequence" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldSequence(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSequence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSequence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSequence: %w", err)
+	}
+	return oldValue.Sequence, nil
+}
+
+// AddSequence adds i to the "sequence" field.
+func (m *SupportTicketMessageMutation) AddSequence(i int64) {
+	if m.addsequence != nil {
+		*m.addsequence += i
+	} else {
+		m.addsequence = &i
+	}
+}
+
+// AddedSequence returns the value that was added to the "sequence" field in this mutation.
+func (m *SupportTicketMessageMutation) AddedSequence() (r int64, exists bool) {
+	v := m.addsequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSequence resets all changes to the "sequence" field.
+func (m *SupportTicketMessageMutation) ResetSequence() {
+	m.sequence = nil
+	m.addsequence = nil
+}
+
+// SetPublicSequence sets the "public_sequence" field.
+func (m *SupportTicketMessageMutation) SetPublicSequence(i int64) {
+	m.public_sequence = &i
+	m.addpublic_sequence = nil
+}
+
+// PublicSequence returns the value of the "public_sequence" field in the mutation.
+func (m *SupportTicketMessageMutation) PublicSequence() (r int64, exists bool) {
+	v := m.public_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPublicSequence returns the old "public_sequence" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldPublicSequence(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPublicSequence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPublicSequence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPublicSequence: %w", err)
+	}
+	return oldValue.PublicSequence, nil
+}
+
+// AddPublicSequence adds i to the "public_sequence" field.
+func (m *SupportTicketMessageMutation) AddPublicSequence(i int64) {
+	if m.addpublic_sequence != nil {
+		*m.addpublic_sequence += i
+	} else {
+		m.addpublic_sequence = &i
+	}
+}
+
+// AddedPublicSequence returns the value that was added to the "public_sequence" field in this mutation.
+func (m *SupportTicketMessageMutation) AddedPublicSequence() (r int64, exists bool) {
+	v := m.addpublic_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearPublicSequence clears the value of the "public_sequence" field.
+func (m *SupportTicketMessageMutation) ClearPublicSequence() {
+	m.public_sequence = nil
+	m.addpublic_sequence = nil
+	m.clearedFields[supportticketmessage.FieldPublicSequence] = struct{}{}
+}
+
+// PublicSequenceCleared returns if the "public_sequence" field was cleared in this mutation.
+func (m *SupportTicketMessageMutation) PublicSequenceCleared() bool {
+	_, ok := m.clearedFields[supportticketmessage.FieldPublicSequence]
+	return ok
+}
+
+// ResetPublicSequence resets all changes to the "public_sequence" field.
+func (m *SupportTicketMessageMutation) ResetPublicSequence() {
+	m.public_sequence = nil
+	m.addpublic_sequence = nil
+	delete(m.clearedFields, supportticketmessage.FieldPublicSequence)
+}
+
+// SetAuthorID sets the "author_id" field.
+func (m *SupportTicketMessageMutation) SetAuthorID(i int64) {
+	m.author_id = &i
+	m.addauthor_id = nil
+}
+
+// AuthorID returns the value of the "author_id" field in the mutation.
+func (m *SupportTicketMessageMutation) AuthorID() (r int64, exists bool) {
+	v := m.author_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorID returns the old "author_id" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldAuthorID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorID: %w", err)
+	}
+	return oldValue.AuthorID, nil
+}
+
+// AddAuthorID adds i to the "author_id" field.
+func (m *SupportTicketMessageMutation) AddAuthorID(i int64) {
+	if m.addauthor_id != nil {
+		*m.addauthor_id += i
+	} else {
+		m.addauthor_id = &i
+	}
+}
+
+// AddedAuthorID returns the value that was added to the "author_id" field in this mutation.
+func (m *SupportTicketMessageMutation) AddedAuthorID() (r int64, exists bool) {
+	v := m.addauthor_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAuthorID resets all changes to the "author_id" field.
+func (m *SupportTicketMessageMutation) ResetAuthorID() {
+	m.author_id = nil
+	m.addauthor_id = nil
+}
+
+// SetAuthorRole sets the "author_role" field.
+func (m *SupportTicketMessageMutation) SetAuthorRole(s string) {
+	m.author_role = &s
+}
+
+// AuthorRole returns the value of the "author_role" field in the mutation.
+func (m *SupportTicketMessageMutation) AuthorRole() (r string, exists bool) {
+	v := m.author_role
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorRole returns the old "author_role" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldAuthorRole(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorRole is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorRole requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorRole: %w", err)
+	}
+	return oldValue.AuthorRole, nil
+}
+
+// ResetAuthorRole resets all changes to the "author_role" field.
+func (m *SupportTicketMessageMutation) ResetAuthorRole() {
+	m.author_role = nil
+}
+
+// SetAuthorName sets the "author_name" field.
+func (m *SupportTicketMessageMutation) SetAuthorName(s string) {
+	m.author_name = &s
+}
+
+// AuthorName returns the value of the "author_name" field in the mutation.
+func (m *SupportTicketMessageMutation) AuthorName() (r string, exists bool) {
+	v := m.author_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorName returns the old "author_name" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldAuthorName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorName: %w", err)
+	}
+	return oldValue.AuthorName, nil
+}
+
+// ResetAuthorName resets all changes to the "author_name" field.
+func (m *SupportTicketMessageMutation) ResetAuthorName() {
+	m.author_name = nil
+}
+
+// SetActorScope sets the "actor_scope" field.
+func (m *SupportTicketMessageMutation) SetActorScope(s string) {
+	m.actor_scope = &s
+}
+
+// ActorScope returns the value of the "actor_scope" field in the mutation.
+func (m *SupportTicketMessageMutation) ActorScope() (r string, exists bool) {
+	v := m.actor_scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorScope returns the old "actor_scope" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldActorScope(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorScope: %w", err)
+	}
+	return oldValue.ActorScope, nil
+}
+
+// ResetActorScope resets all changes to the "actor_scope" field.
+func (m *SupportTicketMessageMutation) ResetActorScope() {
+	m.actor_scope = nil
+}
+
+// SetVisibility sets the "visibility" field.
+func (m *SupportTicketMessageMutation) SetVisibility(s string) {
+	m.visibility = &s
+}
+
+// Visibility returns the value of the "visibility" field in the mutation.
+func (m *SupportTicketMessageMutation) Visibility() (r string, exists bool) {
+	v := m.visibility
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVisibility returns the old "visibility" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldVisibility(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVisibility is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVisibility requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVisibility: %w", err)
+	}
+	return oldValue.Visibility, nil
+}
+
+// ResetVisibility resets all changes to the "visibility" field.
+func (m *SupportTicketMessageMutation) ResetVisibility() {
+	m.visibility = nil
+}
+
+// SetBody sets the "body" field.
+func (m *SupportTicketMessageMutation) SetBody(s string) {
+	m.body = &s
+}
+
+// Body returns the value of the "body" field in the mutation.
+func (m *SupportTicketMessageMutation) Body() (r string, exists bool) {
+	v := m.body
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBody returns the old "body" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldBody(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBody is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBody requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBody: %w", err)
+	}
+	return oldValue.Body, nil
+}
+
+// ResetBody resets all changes to the "body" field.
+func (m *SupportTicketMessageMutation) ResetBody() {
+	m.body = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SupportTicketMessageMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SupportTicketMessageMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SupportTicketMessageMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// ClearTicket clears the "ticket" edge to the SupportTicket entity.
+func (m *SupportTicketMessageMutation) ClearTicket() {
+	m.clearedticket = true
+	m.clearedFields[supportticketmessage.FieldTicketID] = struct{}{}
+}
+
+// TicketCleared reports if the "ticket" edge to the SupportTicket entity was cleared.
+func (m *SupportTicketMessageMutation) TicketCleared() bool {
+	return m.clearedticket
+}
+
+// TicketIDs returns the "ticket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TicketID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketMessageMutation) TicketIDs() (ids []int64) {
+	if id := m.ticket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTicket resets all changes to the "ticket" edge.
+func (m *SupportTicketMessageMutation) ResetTicket() {
+	m.ticket = nil
+	m.clearedticket = false
+}
+
+// AddAttachmentIDs adds the "attachments" edge to the SupportTicketAttachment entity by ids.
+func (m *SupportTicketMessageMutation) AddAttachmentIDs(ids ...int64) {
+	if m.attachments == nil {
+		m.attachments = make(map[int64]struct{})
+	}
+	for i := range ids {
+		m.attachments[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAttachments clears the "attachments" edge to the SupportTicketAttachment entity.
+func (m *SupportTicketMessageMutation) ClearAttachments() {
+	m.clearedattachments = true
+}
+
+// AttachmentsCleared reports if the "attachments" edge to the SupportTicketAttachment entity was cleared.
+func (m *SupportTicketMessageMutation) AttachmentsCleared() bool {
+	return m.clearedattachments
+}
+
+// RemoveAttachmentIDs removes the "attachments" edge to the SupportTicketAttachment entity by IDs.
+func (m *SupportTicketMessageMutation) RemoveAttachmentIDs(ids ...int64) {
+	if m.removedattachments == nil {
+		m.removedattachments = make(map[int64]struct{})
+	}
+	for i := range ids {
+		delete(m.attachments, ids[i])
+		m.removedattachments[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAttachments returns the removed IDs of the "attachments" edge to the SupportTicketAttachment entity.
+func (m *SupportTicketMessageMutation) RemovedAttachmentsIDs() (ids []int64) {
+	for id := range m.removedattachments {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AttachmentsIDs returns the "attachments" edge IDs in the mutation.
+func (m *SupportTicketMessageMutation) AttachmentsIDs() (ids []int64) {
+	for id := range m.attachments {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAttachments resets all changes to the "attachments" edge.
+func (m *SupportTicketMessageMutation) ResetAttachments() {
+	m.attachments = nil
+	m.clearedattachments = false
+	m.removedattachments = nil
+}
+
+// Where appends a list predicates to the SupportTicketMessageMutation builder.
+func (m *SupportTicketMessageMutation) Where(ps ...predicate.SupportTicketMessage) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketMessageMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketMessageMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketMessage, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketMessageMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketMessageMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketMessage).
+func (m *SupportTicketMessageMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketMessageMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.ticket != nil {
+		fields = append(fields, supportticketmessage.FieldTicketID)
+	}
+	if m.sequence != nil {
+		fields = append(fields, supportticketmessage.FieldSequence)
+	}
+	if m.public_sequence != nil {
+		fields = append(fields, supportticketmessage.FieldPublicSequence)
+	}
+	if m.author_id != nil {
+		fields = append(fields, supportticketmessage.FieldAuthorID)
+	}
+	if m.author_role != nil {
+		fields = append(fields, supportticketmessage.FieldAuthorRole)
+	}
+	if m.author_name != nil {
+		fields = append(fields, supportticketmessage.FieldAuthorName)
+	}
+	if m.actor_scope != nil {
+		fields = append(fields, supportticketmessage.FieldActorScope)
+	}
+	if m.visibility != nil {
+		fields = append(fields, supportticketmessage.FieldVisibility)
+	}
+	if m.body != nil {
+		fields = append(fields, supportticketmessage.FieldBody)
+	}
+	if m.created_at != nil {
+		fields = append(fields, supportticketmessage.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketMessageMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketmessage.FieldTicketID:
+		return m.TicketID()
+	case supportticketmessage.FieldSequence:
+		return m.Sequence()
+	case supportticketmessage.FieldPublicSequence:
+		return m.PublicSequence()
+	case supportticketmessage.FieldAuthorID:
+		return m.AuthorID()
+	case supportticketmessage.FieldAuthorRole:
+		return m.AuthorRole()
+	case supportticketmessage.FieldAuthorName:
+		return m.AuthorName()
+	case supportticketmessage.FieldActorScope:
+		return m.ActorScope()
+	case supportticketmessage.FieldVisibility:
+		return m.Visibility()
+	case supportticketmessage.FieldBody:
+		return m.Body()
+	case supportticketmessage.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketMessageMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketmessage.FieldTicketID:
+		return m.OldTicketID(ctx)
+	case supportticketmessage.FieldSequence:
+		return m.OldSequence(ctx)
+	case supportticketmessage.FieldPublicSequence:
+		return m.OldPublicSequence(ctx)
+	case supportticketmessage.FieldAuthorID:
+		return m.OldAuthorID(ctx)
+	case supportticketmessage.FieldAuthorRole:
+		return m.OldAuthorRole(ctx)
+	case supportticketmessage.FieldAuthorName:
+		return m.OldAuthorName(ctx)
+	case supportticketmessage.FieldActorScope:
+		return m.OldActorScope(ctx)
+	case supportticketmessage.FieldVisibility:
+		return m.OldVisibility(ctx)
+	case supportticketmessage.FieldBody:
+		return m.OldBody(ctx)
+	case supportticketmessage.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketMessage field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketMessageMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketmessage.FieldTicketID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketID(v)
+		return nil
+	case supportticketmessage.FieldSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSequence(v)
+		return nil
+	case supportticketmessage.FieldPublicSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPublicSequence(v)
+		return nil
+	case supportticketmessage.FieldAuthorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorID(v)
+		return nil
+	case supportticketmessage.FieldAuthorRole:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorRole(v)
+		return nil
+	case supportticketmessage.FieldAuthorName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorName(v)
+		return nil
+	case supportticketmessage.FieldActorScope:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorScope(v)
+		return nil
+	case supportticketmessage.FieldVisibility:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVisibility(v)
+		return nil
+	case supportticketmessage.FieldBody:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBody(v)
+		return nil
+	case supportticketmessage.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketMessage field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketMessageMutation) AddedFields() []string {
+	var fields []string
+	if m.addsequence != nil {
+		fields = append(fields, supportticketmessage.FieldSequence)
+	}
+	if m.addpublic_sequence != nil {
+		fields = append(fields, supportticketmessage.FieldPublicSequence)
+	}
+	if m.addauthor_id != nil {
+		fields = append(fields, supportticketmessage.FieldAuthorID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketMessageMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketmessage.FieldSequence:
+		return m.AddedSequence()
+	case supportticketmessage.FieldPublicSequence:
+		return m.AddedPublicSequence()
+	case supportticketmessage.FieldAuthorID:
+		return m.AddedAuthorID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketMessageMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketmessage.FieldSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSequence(v)
+		return nil
+	case supportticketmessage.FieldPublicSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPublicSequence(v)
+		return nil
+	case supportticketmessage.FieldAuthorID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAuthorID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketMessage numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketMessageMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(supportticketmessage.FieldPublicSequence) {
+		fields = append(fields, supportticketmessage.FieldPublicSequence)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketMessageMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketMessageMutation) ClearField(name string) error {
+	switch name {
+	case supportticketmessage.FieldPublicSequence:
+		m.ClearPublicSequence()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketMessage nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketMessageMutation) ResetField(name string) error {
+	switch name {
+	case supportticketmessage.FieldTicketID:
+		m.ResetTicketID()
+		return nil
+	case supportticketmessage.FieldSequence:
+		m.ResetSequence()
+		return nil
+	case supportticketmessage.FieldPublicSequence:
+		m.ResetPublicSequence()
+		return nil
+	case supportticketmessage.FieldAuthorID:
+		m.ResetAuthorID()
+		return nil
+	case supportticketmessage.FieldAuthorRole:
+		m.ResetAuthorRole()
+		return nil
+	case supportticketmessage.FieldAuthorName:
+		m.ResetAuthorName()
+		return nil
+	case supportticketmessage.FieldActorScope:
+		m.ResetActorScope()
+		return nil
+	case supportticketmessage.FieldVisibility:
+		m.ResetVisibility()
+		return nil
+	case supportticketmessage.FieldBody:
+		m.ResetBody()
+		return nil
+	case supportticketmessage.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketMessage field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketMessageMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.ticket != nil {
+		edges = append(edges, supportticketmessage.EdgeTicket)
+	}
+	if m.attachments != nil {
+		edges = append(edges, supportticketmessage.EdgeAttachments)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketMessageMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketmessage.EdgeTicket:
+		if id := m.ticket; id != nil {
+			return []ent.Value{*id}
+		}
+	case supportticketmessage.EdgeAttachments:
+		ids := make([]ent.Value, 0, len(m.attachments))
+		for id := range m.attachments {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketMessageMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.removedattachments != nil {
+		edges = append(edges, supportticketmessage.EdgeAttachments)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketMessageMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketmessage.EdgeAttachments:
+		ids := make([]ent.Value, 0, len(m.removedattachments))
+		for id := range m.removedattachments {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketMessageMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedticket {
+		edges = append(edges, supportticketmessage.EdgeTicket)
+	}
+	if m.clearedattachments {
+		edges = append(edges, supportticketmessage.EdgeAttachments)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketMessageMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketmessage.EdgeTicket:
+		return m.clearedticket
+	case supportticketmessage.EdgeAttachments:
+		return m.clearedattachments
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketMessageMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketmessage.EdgeTicket:
+		m.ClearTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketMessage unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketMessageMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketmessage.EdgeTicket:
+		m.ResetTicket()
+		return nil
+	case supportticketmessage.EdgeAttachments:
+		m.ResetAttachments()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketMessage edge %s", name)
+}
+
+// SupportTicketNotificationJobMutation represents an operation that mutates the SupportTicketNotificationJob nodes in the graph.
+type SupportTicketNotificationJobMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *int64
+	recipient_id      *int64
+	addrecipient_id   *int64
+	notification_type *string
+	recipient_purpose *string
+	status            *string
+	attempts          *int
+	addattempts       *int
+	next_attempt_at   *time.Time
+	lease_token       *string
+	lease_until       *time.Time
+	clearedFields     map[string]struct{}
+	ticket            *int64
+	clearedticket     bool
+	event             *int64
+	clearedevent      bool
+	done              bool
+	oldValue          func(context.Context) (*SupportTicketNotificationJob, error)
+	predicates        []predicate.SupportTicketNotificationJob
+}
+
+var _ ent.Mutation = (*SupportTicketNotificationJobMutation)(nil)
+
+// supportticketnotificationjobOption allows management of the mutation configuration using functional options.
+type supportticketnotificationjobOption func(*SupportTicketNotificationJobMutation)
+
+// newSupportTicketNotificationJobMutation creates new mutation for the SupportTicketNotificationJob entity.
+func newSupportTicketNotificationJobMutation(c config, op Op, opts ...supportticketnotificationjobOption) *SupportTicketNotificationJobMutation {
+	m := &SupportTicketNotificationJobMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketNotificationJob,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketNotificationJobID sets the ID field of the mutation.
+func withSupportTicketNotificationJobID(id int64) supportticketnotificationjobOption {
+	return func(m *SupportTicketNotificationJobMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketNotificationJob
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketNotificationJob, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketNotificationJob.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketNotificationJob sets the old SupportTicketNotificationJob of the mutation.
+func withSupportTicketNotificationJob(node *SupportTicketNotificationJob) supportticketnotificationjobOption {
+	return func(m *SupportTicketNotificationJobMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketNotificationJob, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketNotificationJobMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketNotificationJobMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketNotificationJobMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketNotificationJobMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketNotificationJob.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTicketID sets the "ticket_id" field.
+func (m *SupportTicketNotificationJobMutation) SetTicketID(i int64) {
+	m.ticket = &i
+}
+
+// TicketID returns the value of the "ticket_id" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) TicketID() (r int64, exists bool) {
+	v := m.ticket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketID returns the old "ticket_id" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldTicketID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketID: %w", err)
+	}
+	return oldValue.TicketID, nil
+}
+
+// ResetTicketID resets all changes to the "ticket_id" field.
+func (m *SupportTicketNotificationJobMutation) ResetTicketID() {
+	m.ticket = nil
+}
+
+// SetEventID sets the "event_id" field.
+func (m *SupportTicketNotificationJobMutation) SetEventID(i int64) {
+	m.event = &i
+}
+
+// EventID returns the value of the "event_id" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) EventID() (r int64, exists bool) {
+	v := m.event
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEventID returns the old "event_id" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldEventID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEventID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEventID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEventID: %w", err)
+	}
+	return oldValue.EventID, nil
+}
+
+// ResetEventID resets all changes to the "event_id" field.
+func (m *SupportTicketNotificationJobMutation) ResetEventID() {
+	m.event = nil
+}
+
+// SetRecipientID sets the "recipient_id" field.
+func (m *SupportTicketNotificationJobMutation) SetRecipientID(i int64) {
+	m.recipient_id = &i
+	m.addrecipient_id = nil
+}
+
+// RecipientID returns the value of the "recipient_id" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) RecipientID() (r int64, exists bool) {
+	v := m.recipient_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecipientID returns the old "recipient_id" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldRecipientID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecipientID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecipientID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecipientID: %w", err)
+	}
+	return oldValue.RecipientID, nil
+}
+
+// AddRecipientID adds i to the "recipient_id" field.
+func (m *SupportTicketNotificationJobMutation) AddRecipientID(i int64) {
+	if m.addrecipient_id != nil {
+		*m.addrecipient_id += i
+	} else {
+		m.addrecipient_id = &i
+	}
+}
+
+// AddedRecipientID returns the value that was added to the "recipient_id" field in this mutation.
+func (m *SupportTicketNotificationJobMutation) AddedRecipientID() (r int64, exists bool) {
+	v := m.addrecipient_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRecipientID resets all changes to the "recipient_id" field.
+func (m *SupportTicketNotificationJobMutation) ResetRecipientID() {
+	m.recipient_id = nil
+	m.addrecipient_id = nil
+}
+
+// SetNotificationType sets the "notification_type" field.
+func (m *SupportTicketNotificationJobMutation) SetNotificationType(s string) {
+	m.notification_type = &s
+}
+
+// NotificationType returns the value of the "notification_type" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) NotificationType() (r string, exists bool) {
+	v := m.notification_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNotificationType returns the old "notification_type" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldNotificationType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNotificationType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNotificationType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNotificationType: %w", err)
+	}
+	return oldValue.NotificationType, nil
+}
+
+// ResetNotificationType resets all changes to the "notification_type" field.
+func (m *SupportTicketNotificationJobMutation) ResetNotificationType() {
+	m.notification_type = nil
+}
+
+// SetRecipientPurpose sets the "recipient_purpose" field.
+func (m *SupportTicketNotificationJobMutation) SetRecipientPurpose(s string) {
+	m.recipient_purpose = &s
+}
+
+// RecipientPurpose returns the value of the "recipient_purpose" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) RecipientPurpose() (r string, exists bool) {
+	v := m.recipient_purpose
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecipientPurpose returns the old "recipient_purpose" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldRecipientPurpose(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecipientPurpose is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecipientPurpose requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecipientPurpose: %w", err)
+	}
+	return oldValue.RecipientPurpose, nil
+}
+
+// ResetRecipientPurpose resets all changes to the "recipient_purpose" field.
+func (m *SupportTicketNotificationJobMutation) ResetRecipientPurpose() {
+	m.recipient_purpose = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SupportTicketNotificationJobMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SupportTicketNotificationJobMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *SupportTicketNotificationJobMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *SupportTicketNotificationJobMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *SupportTicketNotificationJobMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *SupportTicketNotificationJobMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetNextAttemptAt sets the "next_attempt_at" field.
+func (m *SupportTicketNotificationJobMutation) SetNextAttemptAt(t time.Time) {
+	m.next_attempt_at = &t
+}
+
+// NextAttemptAt returns the value of the "next_attempt_at" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) NextAttemptAt() (r time.Time, exists bool) {
+	v := m.next_attempt_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNextAttemptAt returns the old "next_attempt_at" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldNextAttemptAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNextAttemptAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNextAttemptAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNextAttemptAt: %w", err)
+	}
+	return oldValue.NextAttemptAt, nil
+}
+
+// ResetNextAttemptAt resets all changes to the "next_attempt_at" field.
+func (m *SupportTicketNotificationJobMutation) ResetNextAttemptAt() {
+	m.next_attempt_at = nil
+}
+
+// SetLeaseToken sets the "lease_token" field.
+func (m *SupportTicketNotificationJobMutation) SetLeaseToken(s string) {
+	m.lease_token = &s
+}
+
+// LeaseToken returns the value of the "lease_token" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) LeaseToken() (r string, exists bool) {
+	v := m.lease_token
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLeaseToken returns the old "lease_token" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldLeaseToken(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLeaseToken is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLeaseToken requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLeaseToken: %w", err)
+	}
+	return oldValue.LeaseToken, nil
+}
+
+// ResetLeaseToken resets all changes to the "lease_token" field.
+func (m *SupportTicketNotificationJobMutation) ResetLeaseToken() {
+	m.lease_token = nil
+}
+
+// SetLeaseUntil sets the "lease_until" field.
+func (m *SupportTicketNotificationJobMutation) SetLeaseUntil(t time.Time) {
+	m.lease_until = &t
+}
+
+// LeaseUntil returns the value of the "lease_until" field in the mutation.
+func (m *SupportTicketNotificationJobMutation) LeaseUntil() (r time.Time, exists bool) {
+	v := m.lease_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLeaseUntil returns the old "lease_until" field's value of the SupportTicketNotificationJob entity.
+// If the SupportTicketNotificationJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketNotificationJobMutation) OldLeaseUntil(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLeaseUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLeaseUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLeaseUntil: %w", err)
+	}
+	return oldValue.LeaseUntil, nil
+}
+
+// ClearLeaseUntil clears the value of the "lease_until" field.
+func (m *SupportTicketNotificationJobMutation) ClearLeaseUntil() {
+	m.lease_until = nil
+	m.clearedFields[supportticketnotificationjob.FieldLeaseUntil] = struct{}{}
+}
+
+// LeaseUntilCleared returns if the "lease_until" field was cleared in this mutation.
+func (m *SupportTicketNotificationJobMutation) LeaseUntilCleared() bool {
+	_, ok := m.clearedFields[supportticketnotificationjob.FieldLeaseUntil]
+	return ok
+}
+
+// ResetLeaseUntil resets all changes to the "lease_until" field.
+func (m *SupportTicketNotificationJobMutation) ResetLeaseUntil() {
+	m.lease_until = nil
+	delete(m.clearedFields, supportticketnotificationjob.FieldLeaseUntil)
+}
+
+// ClearTicket clears the "ticket" edge to the SupportTicket entity.
+func (m *SupportTicketNotificationJobMutation) ClearTicket() {
+	m.clearedticket = true
+	m.clearedFields[supportticketnotificationjob.FieldTicketID] = struct{}{}
+}
+
+// TicketCleared reports if the "ticket" edge to the SupportTicket entity was cleared.
+func (m *SupportTicketNotificationJobMutation) TicketCleared() bool {
+	return m.clearedticket
+}
+
+// TicketIDs returns the "ticket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TicketID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketNotificationJobMutation) TicketIDs() (ids []int64) {
+	if id := m.ticket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTicket resets all changes to the "ticket" edge.
+func (m *SupportTicketNotificationJobMutation) ResetTicket() {
+	m.ticket = nil
+	m.clearedticket = false
+}
+
+// ClearEvent clears the "event" edge to the SupportTicketEvent entity.
+func (m *SupportTicketNotificationJobMutation) ClearEvent() {
+	m.clearedevent = true
+	m.clearedFields[supportticketnotificationjob.FieldEventID] = struct{}{}
+}
+
+// EventCleared reports if the "event" edge to the SupportTicketEvent entity was cleared.
+func (m *SupportTicketNotificationJobMutation) EventCleared() bool {
+	return m.clearedevent
+}
+
+// EventIDs returns the "event" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// EventID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketNotificationJobMutation) EventIDs() (ids []int64) {
+	if id := m.event; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetEvent resets all changes to the "event" edge.
+func (m *SupportTicketNotificationJobMutation) ResetEvent() {
+	m.event = nil
+	m.clearedevent = false
+}
+
+// Where appends a list predicates to the SupportTicketNotificationJobMutation builder.
+func (m *SupportTicketNotificationJobMutation) Where(ps ...predicate.SupportTicketNotificationJob) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketNotificationJobMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketNotificationJobMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketNotificationJob, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketNotificationJobMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketNotificationJobMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketNotificationJob).
+func (m *SupportTicketNotificationJobMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketNotificationJobMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.ticket != nil {
+		fields = append(fields, supportticketnotificationjob.FieldTicketID)
+	}
+	if m.event != nil {
+		fields = append(fields, supportticketnotificationjob.FieldEventID)
+	}
+	if m.recipient_id != nil {
+		fields = append(fields, supportticketnotificationjob.FieldRecipientID)
+	}
+	if m.notification_type != nil {
+		fields = append(fields, supportticketnotificationjob.FieldNotificationType)
+	}
+	if m.recipient_purpose != nil {
+		fields = append(fields, supportticketnotificationjob.FieldRecipientPurpose)
+	}
+	if m.status != nil {
+		fields = append(fields, supportticketnotificationjob.FieldStatus)
+	}
+	if m.attempts != nil {
+		fields = append(fields, supportticketnotificationjob.FieldAttempts)
+	}
+	if m.next_attempt_at != nil {
+		fields = append(fields, supportticketnotificationjob.FieldNextAttemptAt)
+	}
+	if m.lease_token != nil {
+		fields = append(fields, supportticketnotificationjob.FieldLeaseToken)
+	}
+	if m.lease_until != nil {
+		fields = append(fields, supportticketnotificationjob.FieldLeaseUntil)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketNotificationJobMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketnotificationjob.FieldTicketID:
+		return m.TicketID()
+	case supportticketnotificationjob.FieldEventID:
+		return m.EventID()
+	case supportticketnotificationjob.FieldRecipientID:
+		return m.RecipientID()
+	case supportticketnotificationjob.FieldNotificationType:
+		return m.NotificationType()
+	case supportticketnotificationjob.FieldRecipientPurpose:
+		return m.RecipientPurpose()
+	case supportticketnotificationjob.FieldStatus:
+		return m.Status()
+	case supportticketnotificationjob.FieldAttempts:
+		return m.Attempts()
+	case supportticketnotificationjob.FieldNextAttemptAt:
+		return m.NextAttemptAt()
+	case supportticketnotificationjob.FieldLeaseToken:
+		return m.LeaseToken()
+	case supportticketnotificationjob.FieldLeaseUntil:
+		return m.LeaseUntil()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketNotificationJobMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketnotificationjob.FieldTicketID:
+		return m.OldTicketID(ctx)
+	case supportticketnotificationjob.FieldEventID:
+		return m.OldEventID(ctx)
+	case supportticketnotificationjob.FieldRecipientID:
+		return m.OldRecipientID(ctx)
+	case supportticketnotificationjob.FieldNotificationType:
+		return m.OldNotificationType(ctx)
+	case supportticketnotificationjob.FieldRecipientPurpose:
+		return m.OldRecipientPurpose(ctx)
+	case supportticketnotificationjob.FieldStatus:
+		return m.OldStatus(ctx)
+	case supportticketnotificationjob.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case supportticketnotificationjob.FieldNextAttemptAt:
+		return m.OldNextAttemptAt(ctx)
+	case supportticketnotificationjob.FieldLeaseToken:
+		return m.OldLeaseToken(ctx)
+	case supportticketnotificationjob.FieldLeaseUntil:
+		return m.OldLeaseUntil(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketNotificationJob field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketNotificationJobMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketnotificationjob.FieldTicketID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketID(v)
+		return nil
+	case supportticketnotificationjob.FieldEventID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEventID(v)
+		return nil
+	case supportticketnotificationjob.FieldRecipientID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecipientID(v)
+		return nil
+	case supportticketnotificationjob.FieldNotificationType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNotificationType(v)
+		return nil
+	case supportticketnotificationjob.FieldRecipientPurpose:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecipientPurpose(v)
+		return nil
+	case supportticketnotificationjob.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case supportticketnotificationjob.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case supportticketnotificationjob.FieldNextAttemptAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNextAttemptAt(v)
+		return nil
+	case supportticketnotificationjob.FieldLeaseToken:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLeaseToken(v)
+		return nil
+	case supportticketnotificationjob.FieldLeaseUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLeaseUntil(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketNotificationJob field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketNotificationJobMutation) AddedFields() []string {
+	var fields []string
+	if m.addrecipient_id != nil {
+		fields = append(fields, supportticketnotificationjob.FieldRecipientID)
+	}
+	if m.addattempts != nil {
+		fields = append(fields, supportticketnotificationjob.FieldAttempts)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketNotificationJobMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketnotificationjob.FieldRecipientID:
+		return m.AddedRecipientID()
+	case supportticketnotificationjob.FieldAttempts:
+		return m.AddedAttempts()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketNotificationJobMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketnotificationjob.FieldRecipientID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRecipientID(v)
+		return nil
+	case supportticketnotificationjob.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketNotificationJob numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketNotificationJobMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(supportticketnotificationjob.FieldLeaseUntil) {
+		fields = append(fields, supportticketnotificationjob.FieldLeaseUntil)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketNotificationJobMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketNotificationJobMutation) ClearField(name string) error {
+	switch name {
+	case supportticketnotificationjob.FieldLeaseUntil:
+		m.ClearLeaseUntil()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketNotificationJob nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketNotificationJobMutation) ResetField(name string) error {
+	switch name {
+	case supportticketnotificationjob.FieldTicketID:
+		m.ResetTicketID()
+		return nil
+	case supportticketnotificationjob.FieldEventID:
+		m.ResetEventID()
+		return nil
+	case supportticketnotificationjob.FieldRecipientID:
+		m.ResetRecipientID()
+		return nil
+	case supportticketnotificationjob.FieldNotificationType:
+		m.ResetNotificationType()
+		return nil
+	case supportticketnotificationjob.FieldRecipientPurpose:
+		m.ResetRecipientPurpose()
+		return nil
+	case supportticketnotificationjob.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case supportticketnotificationjob.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case supportticketnotificationjob.FieldNextAttemptAt:
+		m.ResetNextAttemptAt()
+		return nil
+	case supportticketnotificationjob.FieldLeaseToken:
+		m.ResetLeaseToken()
+		return nil
+	case supportticketnotificationjob.FieldLeaseUntil:
+		m.ResetLeaseUntil()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketNotificationJob field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketNotificationJobMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.ticket != nil {
+		edges = append(edges, supportticketnotificationjob.EdgeTicket)
+	}
+	if m.event != nil {
+		edges = append(edges, supportticketnotificationjob.EdgeEvent)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketNotificationJobMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketnotificationjob.EdgeTicket:
+		if id := m.ticket; id != nil {
+			return []ent.Value{*id}
+		}
+	case supportticketnotificationjob.EdgeEvent:
+		if id := m.event; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketNotificationJobMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketNotificationJobMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketNotificationJobMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedticket {
+		edges = append(edges, supportticketnotificationjob.EdgeTicket)
+	}
+	if m.clearedevent {
+		edges = append(edges, supportticketnotificationjob.EdgeEvent)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketNotificationJobMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketnotificationjob.EdgeTicket:
+		return m.clearedticket
+	case supportticketnotificationjob.EdgeEvent:
+		return m.clearedevent
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketNotificationJobMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketnotificationjob.EdgeTicket:
+		m.ClearTicket()
+		return nil
+	case supportticketnotificationjob.EdgeEvent:
+		m.ClearEvent()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketNotificationJob unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketNotificationJobMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketnotificationjob.EdgeTicket:
+		m.ResetTicket()
+		return nil
+	case supportticketnotificationjob.EdgeEvent:
+		m.ResetEvent()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketNotificationJob edge %s", name)
+}
+
+// SupportTicketReadMutation represents an operation that mutates the SupportTicketRead nodes in the graph.
+type SupportTicketReadMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int64
+	actor_scope   *string
+	sequence      *int64
+	addsequence   *int64
+	updated_at    *time.Time
+	clearedFields map[string]struct{}
+	ticket        *int64
+	clearedticket bool
+	done          bool
+	oldValue      func(context.Context) (*SupportTicketRead, error)
+	predicates    []predicate.SupportTicketRead
+}
+
+var _ ent.Mutation = (*SupportTicketReadMutation)(nil)
+
+// supportticketreadOption allows management of the mutation configuration using functional options.
+type supportticketreadOption func(*SupportTicketReadMutation)
+
+// newSupportTicketReadMutation creates new mutation for the SupportTicketRead entity.
+func newSupportTicketReadMutation(c config, op Op, opts ...supportticketreadOption) *SupportTicketReadMutation {
+	m := &SupportTicketReadMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketRead,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketReadID sets the ID field of the mutation.
+func withSupportTicketReadID(id int64) supportticketreadOption {
+	return func(m *SupportTicketReadMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketRead
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketRead, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketRead.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketRead sets the old SupportTicketRead of the mutation.
+func withSupportTicketRead(node *SupportTicketRead) supportticketreadOption {
+	return func(m *SupportTicketReadMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketRead, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketReadMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketReadMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketReadMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketReadMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketRead.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTicketID sets the "ticket_id" field.
+func (m *SupportTicketReadMutation) SetTicketID(i int64) {
+	m.ticket = &i
+}
+
+// TicketID returns the value of the "ticket_id" field in the mutation.
+func (m *SupportTicketReadMutation) TicketID() (r int64, exists bool) {
+	v := m.ticket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketID returns the old "ticket_id" field's value of the SupportTicketRead entity.
+// If the SupportTicketRead object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReadMutation) OldTicketID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketID: %w", err)
+	}
+	return oldValue.TicketID, nil
+}
+
+// ResetTicketID resets all changes to the "ticket_id" field.
+func (m *SupportTicketReadMutation) ResetTicketID() {
+	m.ticket = nil
+}
+
+// SetActorScope sets the "actor_scope" field.
+func (m *SupportTicketReadMutation) SetActorScope(s string) {
+	m.actor_scope = &s
+}
+
+// ActorScope returns the value of the "actor_scope" field in the mutation.
+func (m *SupportTicketReadMutation) ActorScope() (r string, exists bool) {
+	v := m.actor_scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorScope returns the old "actor_scope" field's value of the SupportTicketRead entity.
+// If the SupportTicketRead object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReadMutation) OldActorScope(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorScope: %w", err)
+	}
+	return oldValue.ActorScope, nil
+}
+
+// ResetActorScope resets all changes to the "actor_scope" field.
+func (m *SupportTicketReadMutation) ResetActorScope() {
+	m.actor_scope = nil
+}
+
+// SetSequence sets the "sequence" field.
+func (m *SupportTicketReadMutation) SetSequence(i int64) {
+	m.sequence = &i
+	m.addsequence = nil
+}
+
+// Sequence returns the value of the "sequence" field in the mutation.
+func (m *SupportTicketReadMutation) Sequence() (r int64, exists bool) {
+	v := m.sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSequence returns the old "sequence" field's value of the SupportTicketRead entity.
+// If the SupportTicketRead object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReadMutation) OldSequence(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSequence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSequence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSequence: %w", err)
+	}
+	return oldValue.Sequence, nil
+}
+
+// AddSequence adds i to the "sequence" field.
+func (m *SupportTicketReadMutation) AddSequence(i int64) {
+	if m.addsequence != nil {
+		*m.addsequence += i
+	} else {
+		m.addsequence = &i
+	}
+}
+
+// AddedSequence returns the value that was added to the "sequence" field in this mutation.
+func (m *SupportTicketReadMutation) AddedSequence() (r int64, exists bool) {
+	v := m.addsequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSequence resets all changes to the "sequence" field.
+func (m *SupportTicketReadMutation) ResetSequence() {
+	m.sequence = nil
+	m.addsequence = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SupportTicketReadMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SupportTicketReadMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SupportTicketRead entity.
+// If the SupportTicketRead object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReadMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SupportTicketReadMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// ClearTicket clears the "ticket" edge to the SupportTicket entity.
+func (m *SupportTicketReadMutation) ClearTicket() {
+	m.clearedticket = true
+	m.clearedFields[supportticketread.FieldTicketID] = struct{}{}
+}
+
+// TicketCleared reports if the "ticket" edge to the SupportTicket entity was cleared.
+func (m *SupportTicketReadMutation) TicketCleared() bool {
+	return m.clearedticket
+}
+
+// TicketIDs returns the "ticket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TicketID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketReadMutation) TicketIDs() (ids []int64) {
+	if id := m.ticket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTicket resets all changes to the "ticket" edge.
+func (m *SupportTicketReadMutation) ResetTicket() {
+	m.ticket = nil
+	m.clearedticket = false
+}
+
+// Where appends a list predicates to the SupportTicketReadMutation builder.
+func (m *SupportTicketReadMutation) Where(ps ...predicate.SupportTicketRead) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketReadMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketReadMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketRead, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketReadMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketReadMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketRead).
+func (m *SupportTicketReadMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketReadMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.ticket != nil {
+		fields = append(fields, supportticketread.FieldTicketID)
+	}
+	if m.actor_scope != nil {
+		fields = append(fields, supportticketread.FieldActorScope)
+	}
+	if m.sequence != nil {
+		fields = append(fields, supportticketread.FieldSequence)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, supportticketread.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketReadMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketread.FieldTicketID:
+		return m.TicketID()
+	case supportticketread.FieldActorScope:
+		return m.ActorScope()
+	case supportticketread.FieldSequence:
+		return m.Sequence()
+	case supportticketread.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketReadMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketread.FieldTicketID:
+		return m.OldTicketID(ctx)
+	case supportticketread.FieldActorScope:
+		return m.OldActorScope(ctx)
+	case supportticketread.FieldSequence:
+		return m.OldSequence(ctx)
+	case supportticketread.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketRead field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketReadMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketread.FieldTicketID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketID(v)
+		return nil
+	case supportticketread.FieldActorScope:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorScope(v)
+		return nil
+	case supportticketread.FieldSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSequence(v)
+		return nil
+	case supportticketread.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRead field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketReadMutation) AddedFields() []string {
+	var fields []string
+	if m.addsequence != nil {
+		fields = append(fields, supportticketread.FieldSequence)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketReadMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketread.FieldSequence:
+		return m.AddedSequence()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketReadMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketread.FieldSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSequence(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRead numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketReadMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketReadMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketReadMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown SupportTicketRead nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketReadMutation) ResetField(name string) error {
+	switch name {
+	case supportticketread.FieldTicketID:
+		m.ResetTicketID()
+		return nil
+	case supportticketread.FieldActorScope:
+		m.ResetActorScope()
+		return nil
+	case supportticketread.FieldSequence:
+		m.ResetSequence()
+		return nil
+	case supportticketread.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRead field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketReadMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.ticket != nil {
+		edges = append(edges, supportticketread.EdgeTicket)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketReadMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketread.EdgeTicket:
+		if id := m.ticket; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketReadMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketReadMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketReadMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedticket {
+		edges = append(edges, supportticketread.EdgeTicket)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketReadMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketread.EdgeTicket:
+		return m.clearedticket
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketReadMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketread.EdgeTicket:
+		m.ClearTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRead unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketReadMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketread.EdgeTicket:
+		m.ResetTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRead edge %s", name)
+}
+
+// SupportTicketReplyTemplateMutation represents an operation that mutates the SupportTicketReplyTemplate nodes in the graph.
+type SupportTicketReplyTemplateMutation struct {
+	config
+	op              Op
+	typ             string
+	id              *int64
+	name            *string
+	body            *string
+	enabled         *bool
+	sort_order      *int
+	addsort_order   *int
+	clearedFields   map[string]struct{}
+	category        *int64
+	clearedcategory bool
+	done            bool
+	oldValue        func(context.Context) (*SupportTicketReplyTemplate, error)
+	predicates      []predicate.SupportTicketReplyTemplate
+}
+
+var _ ent.Mutation = (*SupportTicketReplyTemplateMutation)(nil)
+
+// supportticketreplytemplateOption allows management of the mutation configuration using functional options.
+type supportticketreplytemplateOption func(*SupportTicketReplyTemplateMutation)
+
+// newSupportTicketReplyTemplateMutation creates new mutation for the SupportTicketReplyTemplate entity.
+func newSupportTicketReplyTemplateMutation(c config, op Op, opts ...supportticketreplytemplateOption) *SupportTicketReplyTemplateMutation {
+	m := &SupportTicketReplyTemplateMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketReplyTemplate,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketReplyTemplateID sets the ID field of the mutation.
+func withSupportTicketReplyTemplateID(id int64) supportticketreplytemplateOption {
+	return func(m *SupportTicketReplyTemplateMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketReplyTemplate
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketReplyTemplate, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketReplyTemplate.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketReplyTemplate sets the old SupportTicketReplyTemplate of the mutation.
+func withSupportTicketReplyTemplate(node *SupportTicketReplyTemplate) supportticketreplytemplateOption {
+	return func(m *SupportTicketReplyTemplateMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketReplyTemplate, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketReplyTemplateMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketReplyTemplateMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketReplyTemplateMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketReplyTemplateMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketReplyTemplate.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetName sets the "name" field.
+func (m *SupportTicketReplyTemplateMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *SupportTicketReplyTemplateMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the SupportTicketReplyTemplate entity.
+// If the SupportTicketReplyTemplate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReplyTemplateMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *SupportTicketReplyTemplateMutation) ResetName() {
+	m.name = nil
+}
+
+// SetBody sets the "body" field.
+func (m *SupportTicketReplyTemplateMutation) SetBody(s string) {
+	m.body = &s
+}
+
+// Body returns the value of the "body" field in the mutation.
+func (m *SupportTicketReplyTemplateMutation) Body() (r string, exists bool) {
+	v := m.body
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBody returns the old "body" field's value of the SupportTicketReplyTemplate entity.
+// If the SupportTicketReplyTemplate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReplyTemplateMutation) OldBody(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBody is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBody requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBody: %w", err)
+	}
+	return oldValue.Body, nil
+}
+
+// ResetBody resets all changes to the "body" field.
+func (m *SupportTicketReplyTemplateMutation) ResetBody() {
+	m.body = nil
+}
+
+// SetCategoryID sets the "category_id" field.
+func (m *SupportTicketReplyTemplateMutation) SetCategoryID(i int64) {
+	m.category = &i
+}
+
+// CategoryID returns the value of the "category_id" field in the mutation.
+func (m *SupportTicketReplyTemplateMutation) CategoryID() (r int64, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategoryID returns the old "category_id" field's value of the SupportTicketReplyTemplate entity.
+// If the SupportTicketReplyTemplate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReplyTemplateMutation) OldCategoryID(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategoryID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategoryID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategoryID: %w", err)
+	}
+	return oldValue.CategoryID, nil
+}
+
+// ClearCategoryID clears the value of the "category_id" field.
+func (m *SupportTicketReplyTemplateMutation) ClearCategoryID() {
+	m.category = nil
+	m.clearedFields[supportticketreplytemplate.FieldCategoryID] = struct{}{}
+}
+
+// CategoryIDCleared returns if the "category_id" field was cleared in this mutation.
+func (m *SupportTicketReplyTemplateMutation) CategoryIDCleared() bool {
+	_, ok := m.clearedFields[supportticketreplytemplate.FieldCategoryID]
+	return ok
+}
+
+// ResetCategoryID resets all changes to the "category_id" field.
+func (m *SupportTicketReplyTemplateMutation) ResetCategoryID() {
+	m.category = nil
+	delete(m.clearedFields, supportticketreplytemplate.FieldCategoryID)
+}
+
+// SetEnabled sets the "enabled" field.
+func (m *SupportTicketReplyTemplateMutation) SetEnabled(b bool) {
+	m.enabled = &b
+}
+
+// Enabled returns the value of the "enabled" field in the mutation.
+func (m *SupportTicketReplyTemplateMutation) Enabled() (r bool, exists bool) {
+	v := m.enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnabled returns the old "enabled" field's value of the SupportTicketReplyTemplate entity.
+// If the SupportTicketReplyTemplate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReplyTemplateMutation) OldEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnabled: %w", err)
+	}
+	return oldValue.Enabled, nil
+}
+
+// ResetEnabled resets all changes to the "enabled" field.
+func (m *SupportTicketReplyTemplateMutation) ResetEnabled() {
+	m.enabled = nil
+}
+
+// SetSortOrder sets the "sort_order" field.
+func (m *SupportTicketReplyTemplateMutation) SetSortOrder(i int) {
+	m.sort_order = &i
+	m.addsort_order = nil
+}
+
+// SortOrder returns the value of the "sort_order" field in the mutation.
+func (m *SupportTicketReplyTemplateMutation) SortOrder() (r int, exists bool) {
+	v := m.sort_order
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSortOrder returns the old "sort_order" field's value of the SupportTicketReplyTemplate entity.
+// If the SupportTicketReplyTemplate object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketReplyTemplateMutation) OldSortOrder(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSortOrder is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSortOrder requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSortOrder: %w", err)
+	}
+	return oldValue.SortOrder, nil
+}
+
+// AddSortOrder adds i to the "sort_order" field.
+func (m *SupportTicketReplyTemplateMutation) AddSortOrder(i int) {
+	if m.addsort_order != nil {
+		*m.addsort_order += i
+	} else {
+		m.addsort_order = &i
+	}
+}
+
+// AddedSortOrder returns the value that was added to the "sort_order" field in this mutation.
+func (m *SupportTicketReplyTemplateMutation) AddedSortOrder() (r int, exists bool) {
+	v := m.addsort_order
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSortOrder resets all changes to the "sort_order" field.
+func (m *SupportTicketReplyTemplateMutation) ResetSortOrder() {
+	m.sort_order = nil
+	m.addsort_order = nil
+}
+
+// ClearCategory clears the "category" edge to the SupportTicketCategory entity.
+func (m *SupportTicketReplyTemplateMutation) ClearCategory() {
+	m.clearedcategory = true
+	m.clearedFields[supportticketreplytemplate.FieldCategoryID] = struct{}{}
+}
+
+// CategoryCleared reports if the "category" edge to the SupportTicketCategory entity was cleared.
+func (m *SupportTicketReplyTemplateMutation) CategoryCleared() bool {
+	return m.CategoryIDCleared() || m.clearedcategory
+}
+
+// CategoryIDs returns the "category" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// CategoryID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketReplyTemplateMutation) CategoryIDs() (ids []int64) {
+	if id := m.category; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetCategory resets all changes to the "category" edge.
+func (m *SupportTicketReplyTemplateMutation) ResetCategory() {
+	m.category = nil
+	m.clearedcategory = false
+}
+
+// Where appends a list predicates to the SupportTicketReplyTemplateMutation builder.
+func (m *SupportTicketReplyTemplateMutation) Where(ps ...predicate.SupportTicketReplyTemplate) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketReplyTemplateMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketReplyTemplateMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketReplyTemplate, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketReplyTemplateMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketReplyTemplateMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketReplyTemplate).
+func (m *SupportTicketReplyTemplateMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketReplyTemplateMutation) Fields() []string {
+	fields := make([]string, 0, 5)
+	if m.name != nil {
+		fields = append(fields, supportticketreplytemplate.FieldName)
+	}
+	if m.body != nil {
+		fields = append(fields, supportticketreplytemplate.FieldBody)
+	}
+	if m.category != nil {
+		fields = append(fields, supportticketreplytemplate.FieldCategoryID)
+	}
+	if m.enabled != nil {
+		fields = append(fields, supportticketreplytemplate.FieldEnabled)
+	}
+	if m.sort_order != nil {
+		fields = append(fields, supportticketreplytemplate.FieldSortOrder)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketReplyTemplateMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketreplytemplate.FieldName:
+		return m.Name()
+	case supportticketreplytemplate.FieldBody:
+		return m.Body()
+	case supportticketreplytemplate.FieldCategoryID:
+		return m.CategoryID()
+	case supportticketreplytemplate.FieldEnabled:
+		return m.Enabled()
+	case supportticketreplytemplate.FieldSortOrder:
+		return m.SortOrder()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketReplyTemplateMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketreplytemplate.FieldName:
+		return m.OldName(ctx)
+	case supportticketreplytemplate.FieldBody:
+		return m.OldBody(ctx)
+	case supportticketreplytemplate.FieldCategoryID:
+		return m.OldCategoryID(ctx)
+	case supportticketreplytemplate.FieldEnabled:
+		return m.OldEnabled(ctx)
+	case supportticketreplytemplate.FieldSortOrder:
+		return m.OldSortOrder(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketReplyTemplate field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketReplyTemplateMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketreplytemplate.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case supportticketreplytemplate.FieldBody:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBody(v)
+		return nil
+	case supportticketreplytemplate.FieldCategoryID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategoryID(v)
+		return nil
+	case supportticketreplytemplate.FieldEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnabled(v)
+		return nil
+	case supportticketreplytemplate.FieldSortOrder:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSortOrder(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketReplyTemplate field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketReplyTemplateMutation) AddedFields() []string {
+	var fields []string
+	if m.addsort_order != nil {
+		fields = append(fields, supportticketreplytemplate.FieldSortOrder)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketReplyTemplateMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketreplytemplate.FieldSortOrder:
+		return m.AddedSortOrder()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketReplyTemplateMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case supportticketreplytemplate.FieldSortOrder:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSortOrder(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketReplyTemplate numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketReplyTemplateMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(supportticketreplytemplate.FieldCategoryID) {
+		fields = append(fields, supportticketreplytemplate.FieldCategoryID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketReplyTemplateMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketReplyTemplateMutation) ClearField(name string) error {
+	switch name {
+	case supportticketreplytemplate.FieldCategoryID:
+		m.ClearCategoryID()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketReplyTemplate nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketReplyTemplateMutation) ResetField(name string) error {
+	switch name {
+	case supportticketreplytemplate.FieldName:
+		m.ResetName()
+		return nil
+	case supportticketreplytemplate.FieldBody:
+		m.ResetBody()
+		return nil
+	case supportticketreplytemplate.FieldCategoryID:
+		m.ResetCategoryID()
+		return nil
+	case supportticketreplytemplate.FieldEnabled:
+		m.ResetEnabled()
+		return nil
+	case supportticketreplytemplate.FieldSortOrder:
+		m.ResetSortOrder()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketReplyTemplate field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketReplyTemplateMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.category != nil {
+		edges = append(edges, supportticketreplytemplate.EdgeCategory)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketReplyTemplateMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketreplytemplate.EdgeCategory:
+		if id := m.category; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketReplyTemplateMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketReplyTemplateMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketReplyTemplateMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedcategory {
+		edges = append(edges, supportticketreplytemplate.EdgeCategory)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketReplyTemplateMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketreplytemplate.EdgeCategory:
+		return m.clearedcategory
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketReplyTemplateMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketreplytemplate.EdgeCategory:
+		m.ClearCategory()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketReplyTemplate unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketReplyTemplateMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketreplytemplate.EdgeCategory:
+		m.ResetCategory()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketReplyTemplate edge %s", name)
+}
+
+// SupportTicketRequestMutation represents an operation that mutates the SupportTicketRequest nodes in the graph.
+type SupportTicketRequestMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int64
+	actor_scope   *string
+	operation     *string
+	request_id    *string
+	fingerprint   *string
+	created_at    *time.Time
+	clearedFields map[string]struct{}
+	ticket        *int64
+	clearedticket bool
+	done          bool
+	oldValue      func(context.Context) (*SupportTicketRequest, error)
+	predicates    []predicate.SupportTicketRequest
+}
+
+var _ ent.Mutation = (*SupportTicketRequestMutation)(nil)
+
+// supportticketrequestOption allows management of the mutation configuration using functional options.
+type supportticketrequestOption func(*SupportTicketRequestMutation)
+
+// newSupportTicketRequestMutation creates new mutation for the SupportTicketRequest entity.
+func newSupportTicketRequestMutation(c config, op Op, opts ...supportticketrequestOption) *SupportTicketRequestMutation {
+	m := &SupportTicketRequestMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSupportTicketRequest,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSupportTicketRequestID sets the ID field of the mutation.
+func withSupportTicketRequestID(id int64) supportticketrequestOption {
+	return func(m *SupportTicketRequestMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SupportTicketRequest
+		)
+		m.oldValue = func(ctx context.Context) (*SupportTicketRequest, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SupportTicketRequest.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSupportTicketRequest sets the old SupportTicketRequest of the mutation.
+func withSupportTicketRequest(node *SupportTicketRequest) supportticketrequestOption {
+	return func(m *SupportTicketRequestMutation) {
+		m.oldValue = func(context.Context) (*SupportTicketRequest, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SupportTicketRequestMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SupportTicketRequestMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SupportTicketRequestMutation) ID() (id int64, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SupportTicketRequestMutation) IDs(ctx context.Context) ([]int64, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int64{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SupportTicketRequest.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetActorScope sets the "actor_scope" field.
+func (m *SupportTicketRequestMutation) SetActorScope(s string) {
+	m.actor_scope = &s
+}
+
+// ActorScope returns the value of the "actor_scope" field in the mutation.
+func (m *SupportTicketRequestMutation) ActorScope() (r string, exists bool) {
+	v := m.actor_scope
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorScope returns the old "actor_scope" field's value of the SupportTicketRequest entity.
+// If the SupportTicketRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketRequestMutation) OldActorScope(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorScope is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorScope requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorScope: %w", err)
+	}
+	return oldValue.ActorScope, nil
+}
+
+// ResetActorScope resets all changes to the "actor_scope" field.
+func (m *SupportTicketRequestMutation) ResetActorScope() {
+	m.actor_scope = nil
+}
+
+// SetOperation sets the "operation" field.
+func (m *SupportTicketRequestMutation) SetOperation(s string) {
+	m.operation = &s
+}
+
+// Operation returns the value of the "operation" field in the mutation.
+func (m *SupportTicketRequestMutation) Operation() (r string, exists bool) {
+	v := m.operation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperation returns the old "operation" field's value of the SupportTicketRequest entity.
+// If the SupportTicketRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketRequestMutation) OldOperation(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperation: %w", err)
+	}
+	return oldValue.Operation, nil
+}
+
+// ResetOperation resets all changes to the "operation" field.
+func (m *SupportTicketRequestMutation) ResetOperation() {
+	m.operation = nil
+}
+
+// SetRequestID sets the "request_id" field.
+func (m *SupportTicketRequestMutation) SetRequestID(s string) {
+	m.request_id = &s
+}
+
+// RequestID returns the value of the "request_id" field in the mutation.
+func (m *SupportTicketRequestMutation) RequestID() (r string, exists bool) {
+	v := m.request_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestID returns the old "request_id" field's value of the SupportTicketRequest entity.
+// If the SupportTicketRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketRequestMutation) OldRequestID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestID: %w", err)
+	}
+	return oldValue.RequestID, nil
+}
+
+// ResetRequestID resets all changes to the "request_id" field.
+func (m *SupportTicketRequestMutation) ResetRequestID() {
+	m.request_id = nil
+}
+
+// SetFingerprint sets the "fingerprint" field.
+func (m *SupportTicketRequestMutation) SetFingerprint(s string) {
+	m.fingerprint = &s
+}
+
+// Fingerprint returns the value of the "fingerprint" field in the mutation.
+func (m *SupportTicketRequestMutation) Fingerprint() (r string, exists bool) {
+	v := m.fingerprint
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFingerprint returns the old "fingerprint" field's value of the SupportTicketRequest entity.
+// If the SupportTicketRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketRequestMutation) OldFingerprint(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFingerprint is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFingerprint requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFingerprint: %w", err)
+	}
+	return oldValue.Fingerprint, nil
+}
+
+// ResetFingerprint resets all changes to the "fingerprint" field.
+func (m *SupportTicketRequestMutation) ResetFingerprint() {
+	m.fingerprint = nil
+}
+
+// SetTicketID sets the "ticket_id" field.
+func (m *SupportTicketRequestMutation) SetTicketID(i int64) {
+	m.ticket = &i
+}
+
+// TicketID returns the value of the "ticket_id" field in the mutation.
+func (m *SupportTicketRequestMutation) TicketID() (r int64, exists bool) {
+	v := m.ticket
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTicketID returns the old "ticket_id" field's value of the SupportTicketRequest entity.
+// If the SupportTicketRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketRequestMutation) OldTicketID(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTicketID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTicketID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTicketID: %w", err)
+	}
+	return oldValue.TicketID, nil
+}
+
+// ResetTicketID resets all changes to the "ticket_id" field.
+func (m *SupportTicketRequestMutation) ResetTicketID() {
+	m.ticket = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SupportTicketRequestMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SupportTicketRequestMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SupportTicketRequest entity.
+// If the SupportTicketRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketRequestMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SupportTicketRequestMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// ClearTicket clears the "ticket" edge to the SupportTicket entity.
+func (m *SupportTicketRequestMutation) ClearTicket() {
+	m.clearedticket = true
+	m.clearedFields[supportticketrequest.FieldTicketID] = struct{}{}
+}
+
+// TicketCleared reports if the "ticket" edge to the SupportTicket entity was cleared.
+func (m *SupportTicketRequestMutation) TicketCleared() bool {
+	return m.clearedticket
+}
+
+// TicketIDs returns the "ticket" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// TicketID instead. It exists only for internal usage by the builders.
+func (m *SupportTicketRequestMutation) TicketIDs() (ids []int64) {
+	if id := m.ticket; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetTicket resets all changes to the "ticket" edge.
+func (m *SupportTicketRequestMutation) ResetTicket() {
+	m.ticket = nil
+	m.clearedticket = false
+}
+
+// Where appends a list predicates to the SupportTicketRequestMutation builder.
+func (m *SupportTicketRequestMutation) Where(ps ...predicate.SupportTicketRequest) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SupportTicketRequestMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SupportTicketRequestMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SupportTicketRequest, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SupportTicketRequestMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SupportTicketRequestMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SupportTicketRequest).
+func (m *SupportTicketRequestMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SupportTicketRequestMutation) Fields() []string {
+	fields := make([]string, 0, 6)
+	if m.actor_scope != nil {
+		fields = append(fields, supportticketrequest.FieldActorScope)
+	}
+	if m.operation != nil {
+		fields = append(fields, supportticketrequest.FieldOperation)
+	}
+	if m.request_id != nil {
+		fields = append(fields, supportticketrequest.FieldRequestID)
+	}
+	if m.fingerprint != nil {
+		fields = append(fields, supportticketrequest.FieldFingerprint)
+	}
+	if m.ticket != nil {
+		fields = append(fields, supportticketrequest.FieldTicketID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, supportticketrequest.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SupportTicketRequestMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case supportticketrequest.FieldActorScope:
+		return m.ActorScope()
+	case supportticketrequest.FieldOperation:
+		return m.Operation()
+	case supportticketrequest.FieldRequestID:
+		return m.RequestID()
+	case supportticketrequest.FieldFingerprint:
+		return m.Fingerprint()
+	case supportticketrequest.FieldTicketID:
+		return m.TicketID()
+	case supportticketrequest.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SupportTicketRequestMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case supportticketrequest.FieldActorScope:
+		return m.OldActorScope(ctx)
+	case supportticketrequest.FieldOperation:
+		return m.OldOperation(ctx)
+	case supportticketrequest.FieldRequestID:
+		return m.OldRequestID(ctx)
+	case supportticketrequest.FieldFingerprint:
+		return m.OldFingerprint(ctx)
+	case supportticketrequest.FieldTicketID:
+		return m.OldTicketID(ctx)
+	case supportticketrequest.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SupportTicketRequest field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketRequestMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case supportticketrequest.FieldActorScope:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorScope(v)
+		return nil
+	case supportticketrequest.FieldOperation:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperation(v)
+		return nil
+	case supportticketrequest.FieldRequestID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestID(v)
+		return nil
+	case supportticketrequest.FieldFingerprint:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFingerprint(v)
+		return nil
+	case supportticketrequest.FieldTicketID:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTicketID(v)
+		return nil
+	case supportticketrequest.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRequest field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SupportTicketRequestMutation) AddedFields() []string {
+	var fields []string
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SupportTicketRequestMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SupportTicketRequestMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown SupportTicketRequest numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SupportTicketRequestMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SupportTicketRequestMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SupportTicketRequestMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown SupportTicketRequest nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SupportTicketRequestMutation) ResetField(name string) error {
+	switch name {
+	case supportticketrequest.FieldActorScope:
+		m.ResetActorScope()
+		return nil
+	case supportticketrequest.FieldOperation:
+		m.ResetOperation()
+		return nil
+	case supportticketrequest.FieldRequestID:
+		m.ResetRequestID()
+		return nil
+	case supportticketrequest.FieldFingerprint:
+		m.ResetFingerprint()
+		return nil
+	case supportticketrequest.FieldTicketID:
+		m.ResetTicketID()
+		return nil
+	case supportticketrequest.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRequest field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SupportTicketRequestMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.ticket != nil {
+		edges = append(edges, supportticketrequest.EdgeTicket)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SupportTicketRequestMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case supportticketrequest.EdgeTicket:
+		if id := m.ticket; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SupportTicketRequestMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SupportTicketRequestMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SupportTicketRequestMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedticket {
+		edges = append(edges, supportticketrequest.EdgeTicket)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SupportTicketRequestMutation) EdgeCleared(name string) bool {
+	switch name {
+	case supportticketrequest.EdgeTicket:
+		return m.clearedticket
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SupportTicketRequestMutation) ClearEdge(name string) error {
+	switch name {
+	case supportticketrequest.EdgeTicket:
+		m.ClearTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRequest unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SupportTicketRequestMutation) ResetEdge(name string) error {
+	switch name {
+	case supportticketrequest.EdgeTicket:
+		m.ResetTicket()
+		return nil
+	}
+	return fmt.Errorf("unknown SupportTicketRequest edge %s", name)
 }
 
 // TLSFingerprintProfileMutation represents an operation that mutates the TLSFingerprintProfile nodes in the graph.

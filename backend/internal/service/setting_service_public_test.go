@@ -356,3 +356,19 @@ func TestSettingService_CustomHomeInjection(t *testing.T) {
 		require.Equal(t, "vanillaapi", data["custom_home_template"])
 	}
 }
+
+func TestTicketFeatureFlagPublicAndInjected(t *testing.T) {
+	repo := &settingPublicRepoStub{values: map[string]string{}}
+	svc := NewSettingService(repo, &config.Config{})
+	for _, value := range []string{"", "true", "false"} {
+		repo.values["support_tickets_enabled"] = value
+		settings, err := svc.GetPublicSettings(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, value == "true", settings.SupportTicketsEnabled)
+		injected, err := svc.GetPublicSettingsForInjection(t.Context())
+		require.NoError(t, err)
+		payload, ok := injected.(*PublicSettingsInjectionPayload)
+		require.True(t, ok)
+		require.Equal(t, value == "true", payload.SupportTicketsEnabled)
+	}
+}

@@ -165,6 +165,15 @@ func (s *AuthService) SetMCPGrantRevoker(revoker MCPGrantRevoker) {
 	s.mcpGrantRevoker = revoker
 }
 
+type verifiedRegistrationEmailKey struct{}
+
+// VerifiedRegistrationEmail reports proof recorded by a successful registration
+// verification challenge, bound to the exact email being created.
+func VerifiedRegistrationEmail(ctx context.Context, email string) bool {
+	verified, ok := ctx.Value(verifiedRegistrationEmailKey{}).(string)
+	return ok && verified == strings.ToLower(strings.TrimSpace(email))
+}
+
 // Register 用户注册，返回token和用户
 func (s *AuthService) Register(ctx context.Context, email, password string) (string, *User, error) {
 	return s.RegisterWithVerification(ctx, email, password, "", "", "", "")
@@ -216,6 +225,7 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		if err := s.emailService.VerifyCode(ctx, email, verifyCode); err != nil {
 			return "", nil, fmt.Errorf("verify code: %w", err)
 		}
+		ctx = context.WithValue(ctx, verifiedRegistrationEmailKey{}, strings.ToLower(strings.TrimSpace(email)))
 	}
 
 	// 检查邮箱是否已存在（含 +别名 / Gmail 点号变体归一化，防止单个收件箱批量派生注册）

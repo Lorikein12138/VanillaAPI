@@ -96,6 +96,33 @@ type Setting func(*sql.Selector)
 // SubscriptionPlan is the predicate function for subscriptionplan builders.
 type SubscriptionPlan func(*sql.Selector)
 
+// SupportTicket is the predicate function for supportticket builders.
+type SupportTicket func(*sql.Selector)
+
+// SupportTicketAttachment is the predicate function for supportticketattachment builders.
+type SupportTicketAttachment func(*sql.Selector)
+
+// SupportTicketCategory is the predicate function for supportticketcategory builders.
+type SupportTicketCategory func(*sql.Selector)
+
+// SupportTicketEvent is the predicate function for supportticketevent builders.
+type SupportTicketEvent func(*sql.Selector)
+
+// SupportTicketMessage is the predicate function for supportticketmessage builders.
+type SupportTicketMessage func(*sql.Selector)
+
+// SupportTicketNotificationJob is the predicate function for supportticketnotificationjob builders.
+type SupportTicketNotificationJob func(*sql.Selector)
+
+// SupportTicketRead is the predicate function for supportticketread builders.
+type SupportTicketRead func(*sql.Selector)
+
+// SupportTicketReplyTemplate is the predicate function for supportticketreplytemplate builders.
+type SupportTicketReplyTemplate func(*sql.Selector)
+
+// SupportTicketRequest is the predicate function for supportticketrequest builders.
+type SupportTicketRequest func(*sql.Selector)
+
 // TLSFingerprintProfile is the predicate function for tlsfingerprintprofile builders.
 type TLSFingerprintProfile func(*sql.Selector)
 

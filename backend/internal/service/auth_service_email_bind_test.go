@@ -1212,3 +1212,45 @@ func (s *emailBindCacheStub) IncrNotifyVerifyCodeAttempts(context.Context, strin
 func (s *emailBindCacheStub) ConsumePasswordResetToken(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+
+func TestTicketVerifiedRegistrationAndExistingEmailBinding(t *testing.T) {
+	for _, verify := range []bool{false, true} {
+		t.Run(fmt.Sprint(verify), func(t *testing.T) {
+			cache := &emailBindCacheStub{data: &service.VerificationCodeData{Code: "123456", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}}
+			svc, _, client := newAuthServiceForEmailBind(t, map[string]string{
+				service.SettingKeyRegistrationEnabled: "true",
+				service.SettingKeyEmailVerifyEnabled:  fmt.Sprint(verify),
+			}, cache, &emailBindDefaultSubAssignerStub{})
+			ctx := t.Context()
+			_, user, err := svc.RegisterWithVerification(ctx, "verified@example.com", "test-password", "123456", "", "", "")
+			require.NoError(t, err)
+			identity, err := client.AuthIdentity.Query().Where(authidentity.UserIDEQ(user.ID), authidentity.ProviderTypeEQ("email")).Only(ctx)
+			require.NoError(t, err)
+			expected := "user_repo_create"
+			if verify {
+				expected = "auth_service_verified_registration"
+			}
+			require.Equal(t, expected, identity.Metadata["source"])
+			if !verify {
+				cache.data = &service.VerificationCodeData{Code: "123456", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}
+				_, err := svc.BindEmailIdentity(ctx, user.ID, user.Email, "123456", "test-password")
+				require.NoError(t, err)
+				identity, err = client.AuthIdentity.Get(ctx, identity.ID)
+				require.NoError(t, err)
+				require.Equal(t, "auth_service_email_bind", identity.Metadata["source"])
+			}
+		})
+	}
+}
+
+func TestTicketVerifiedOAuthLocalRegistration(t *testing.T) {
+	cache := &emailBindCacheStub{data: &service.VerificationCodeData{Code: "123456", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Minute)}}
+	svc, _, client := newAuthServiceForEmailBindWithRefreshCache(t, map[string]string{
+		service.SettingKeyRegistrationEnabled: "true",
+	}, cache, &emailBindDefaultSubAssignerStub{}, newEmailBindRefreshTokenCacheStub())
+	_, user, err := svc.RegisterOAuthEmailAccount(t.Context(), "local-oauth@example.com", "test-password", "123456", "", "oidc")
+	require.NoError(t, err)
+	identity, err := client.AuthIdentity.Query().Where(authidentity.UserIDEQ(user.ID), authidentity.ProviderTypeEQ("email")).Only(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "auth_service_verified_registration", identity.Metadata["source"])
+}

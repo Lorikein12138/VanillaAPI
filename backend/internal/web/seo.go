@@ -33,7 +33,7 @@ func knownSPAPath(path string) bool {
 		"/admin/channels/detection", "/admin/channels/pricing", "/admin/channels/monitor", "/monitor", "/admin/subscriptions", "/admin/accounts",
 		"/admin/account-scores", "/admin/plugins", "/admin/announcements", "/admin/proxies", "/admin/redeem", "/admin/promo-codes", "/admin/settings",
 		"/admin/risk-control", "/admin/prompt-audit", "/admin/usage", "/admin/affiliates", "/admin/affiliates/invites", "/admin/affiliates/rebates",
-		"/admin/affiliates/transfers", "/admin/orders/dashboard", "/admin/orders", "/admin/orders/plans", "/admin/settings/seo":
+		"/admin/affiliates/transfers", "/admin/orders/dashboard", "/admin/orders", "/admin/orders/plans", "/admin/settings/seo", "/tickets", "/admin/tickets":
 		return true
 	}
 	for _, prefix := range []string{"/custom/", "/legal/"} {

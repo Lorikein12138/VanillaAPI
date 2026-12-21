@@ -78,6 +78,193 @@ export default {
   "fullAccessPhraseHint": "Type “{phrase}” to confirm:",
   "unknownPermission": "Unknown permission ({id})",
   "permissions": {
+    "tickets_dread": {"label":"Read all tickets including internal notes","category":"Tickets"},
+    "tickets_dcreate": {"label":"Create tickets and query related records","category":"Tickets"},
+    "tickets_dreply": {"label":"Post public replies (requires ticket read)","category":"Tickets"},
+    "tickets_dnote": {"label":"Add internal notes (requires ticket read)","category":"Tickets"},
+    "tickets_dmanage": {"label":"Manage ticket attributes and status (requires ticket read)","category":"Tickets"},
+    "tickets_dattachments_dread": {"label":"Download private attachments","category":"Tickets"},
+    "tickets_dattachments_dwrite": {"label":"Upload attachments (requires ticket write operation)","category":"Tickets"},
+    "tickets_dsettings_dread": {"label":"Read ticket settings and templates","category":"Tickets"},
+    "tickets_dsettings_dwrite": {"label":"Edit ticket settings and templates","category":"Tickets"},
+    "groups_dpresentation_dread": {
+      "label": "Read selected group display category, model type and original price source",
+      "category": "Groups"
+    },
+    "groups_dpresentation_dwrite": {
+      "label": "Change selected group display category, model type and original price source",
+      "category": "Groups"
+    },
+    "groups_ddisplay-icon_dwrite": {
+      "label": "Change shared display category icons (affects every associated group)",
+      "category": "Groups"
+    },
+    "groups_dpeak-pricing_dread": {
+      "label": "Read selected group peak-rate pricing",
+      "category": "Groups"
+    },
+    "groups_dpeak-pricing_dwrite": {
+      "label": "Change selected group peak-rate pricing",
+      "category": "Groups"
+    },
+    "groups_dmodel-pricing_dread": {
+      "label": "Read selected group model and long-context pricing",
+      "category": "Groups"
+    },
+    "groups_dmodel-pricing_dwrite": {
+      "label": "Change selected group model and long-context pricing",
+      "category": "Groups"
+    },
+    "groups_dmultimedia-pricing_dread": {
+      "label": "Read selected group multimedia pricing",
+      "category": "Groups"
+    },
+    "groups_dmultimedia-pricing_dwrite": {
+      "label": "Change selected group multimedia prices and billing multipliers",
+      "category": "Groups"
+    },
+    "monitor_druntime_dread": {
+      "label": "Read channel monitor feature and mode",
+      "category": "Monitoring"
+    },
+    "monitor_druntime_dwrite": {
+      "label": "Switch to passive channel monitoring and enable or disable it",
+      "category": "Monitoring"
+    },
+    "detection_dfeature_dread": {
+      "label": "Read channel detection feature switch",
+      "category": "Monitoring"
+    },
+    "detection_dfeature_dwrite": {
+      "label": "Enable or disable detection (enabling requires schedule and suspension policy permissions)",
+      "category": "Monitoring"
+    },
+    "monitor_dpresentation_dread": { "label": "Read channel monitor user presentation settings", "category": "Monitoring" },
+    "monitor_dpresentation_dwrite": { "label": "Change channel monitor user presentation settings", "category": "Monitoring" },
+    "channels_dread": {
+      "label": "Read all channel and pricing configurations",
+      "category": "Channels"
+    },
+    "channels_dwrite": {
+      "label": "Create, edit and delete channels (including billing and group assignments)",
+      "category": "Channels"
+    },
+    "channels_dpricing_dread": {
+      "label": "Read default prices and available model catalog",
+      "category": "Channels"
+    },
+    "scores_dread": {
+      "label": "Read site-wide group and account scores and sample statistics",
+      "category": "Monitoring"
+    },
+    "monitor_dpassive_dread": {
+      "label": "Read site-wide passive channel metrics",
+      "category": "Monitoring"
+    },
+    "monitor_dpassive_derrors": {
+      "label": "Read site-wide passive channel errors",
+      "category": "Monitoring"
+    },
+    "monitor_dpassive_dusers": {
+      "label": "Read site-wide passive channel user statistics",
+      "category": "Monitoring"
+    },
+    "monitor_dpassive_dconfig_dread": {
+      "label": "Read passive channel monitor configuration",
+      "category": "Monitoring"
+    },
+    "monitor_dpassive_dconfig_dwrite": {
+      "label": "Change passive channel monitor configuration",
+      "category": "Monitoring"
+    },
+    "detection_dconfig_dread": {
+      "label": "Read detection configuration and eligible groups/models (no API secrets)",
+      "category": "Monitoring"
+    },
+    "detection_dconfig_dwrite": {
+      "label": "Modify detection configuration (separate grants for recurring costs and suspension policy)",
+      "category": "Monitoring"
+    },
+    "detection_dschedule_dwrite": {
+      "label": "Change detection schedules, targets and visual reviewer (may incur recurring costs)",
+      "category": "Monitoring"
+    },
+    "detection_dpolicy_dwrite": {
+      "label": "Change detection automatic suspension and last-account protection policy",
+      "category": "Monitoring"
+    },
+    "detection_dresults_dread": {
+      "label": "Read site-wide channel detection results",
+      "category": "Monitoring"
+    },
+    "detection_dtrigger": {
+      "label": "Trigger a channel quality check (incurs costs; auto-confirmation requires confirmation permission)",
+      "category": "Monitoring"
+    },
+    "detection_dvision_dtest": {
+      "label": "Test visual review (incurs costs)",
+      "category": "Monitoring"
+    },
+    "detection_dconfirm": {
+      "label": "Confirm detection results and suspend upstream accounts",
+      "category": "Monitoring"
+    },
+    "seo_dread": {
+      "label": "Read site-wide SEO settings",
+      "category": "Content"
+    },
+    "seo_dwrite": {
+      "label": "Change site-wide SEO settings",
+      "category": "Content"
+    },
+    "site_dhome_dread": {
+      "label": "Read home template and layout settings",
+      "category": "Content"
+    },
+    "site_dhome_dwrite": {
+      "label": "Change home template and layout settings",
+      "category": "Content"
+    },
+    "site_dmodel-plaza_dread": {
+      "label": "Read model plaza presentation settings",
+      "category": "Content"
+    },
+    "site_dmodel-plaza_dwrite": {
+      "label": "Change model plaza presentation and public access settings",
+      "category": "Content"
+    },
+    "scheduling_dadaptive_dread": {
+      "label": "Read adaptive scheduling setting",
+      "category": "System"
+    },
+    "scheduling_dadaptive_dwrite": {
+      "label": "Change adaptive scheduling setting",
+      "category": "System"
+    },
+    "payment_drecharge_dquick_dread": {
+      "label": "Read recharge quick amounts",
+      "category": "Finance"
+    },
+    "payment_drecharge_dquick_dwrite": {
+      "label": "Change recharge quick amounts",
+      "category": "Finance"
+    },
+    "payment_drecharge_dactual_dread": {
+      "label": "Read actual-payment credit setting",
+      "category": "Finance"
+    },
+    "payment_drecharge_dactual_dwrite": {
+      "label": "Change actual-payment credit setting (affects balance credit)",
+      "category": "Finance"
+    },
+    "accounts_dsuspension_dread": {
+      "label": "Read temporary suspension state for selected accounts (redacted)",
+      "category": "Accounts"
+    },
+    "accounts_dsuspension_dclear": {
+      "label": "Clear temporary suspension and model limits of selected accounts",
+      "category": "Accounts"
+    },
     "accounts_didentity_dread": {
       "label": "Read account email, plan, and creation time (no tokens)",
       "category": "Accounts"

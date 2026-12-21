@@ -455,3 +455,10 @@ func (s *SettingService) getStringOrDefault(settings map[string]string, key, def
 	}
 	return defaultValue
 }
+
+// NotifyTicketConfigChanged refreshes cached public HTML after the ticket settings transaction commits.
+func (s *SettingService) NotifyTicketConfigChanged() {
+	if s.onUpdate != nil {
+		s.onUpdate()
+	}
+}

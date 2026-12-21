@@ -52,6 +52,7 @@ var baselineV0216CurrentMigrationNames = []string{
 	audioGenerationTasksMigration,
 	channelOriginalCurrencyMigration,
 	modelPlazaOriginalPriceSourceMigration,
+	supportTicketMigration,
 }
 
 type baselineV0216MigrationRecord struct {

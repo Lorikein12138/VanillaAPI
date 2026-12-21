@@ -45,6 +45,15 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/securitysecret"
 	"github.com/Wei-Shaw/sub2api/ent/setting"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
+	"github.com/Wei-Shaw/sub2api/ent/supportticket"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketattachment"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketcategory"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketevent"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketmessage"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketnotificationjob"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketread"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketreplytemplate"
+	"github.com/Wei-Shaw/sub2api/ent/supportticketrequest"
 	"github.com/Wei-Shaw/sub2api/ent/tlsfingerprintprofile"
 	"github.com/Wei-Shaw/sub2api/ent/usagecleanuptask"
 	"github.com/Wei-Shaw/sub2api/ent/usagelog"
@@ -123,6 +132,24 @@ type Client struct {
 	Setting *SettingClient
 	// SubscriptionPlan is the client for interacting with the SubscriptionPlan builders.
 	SubscriptionPlan *SubscriptionPlanClient
+	// SupportTicket is the client for interacting with the SupportTicket builders.
+	SupportTicket *SupportTicketClient
+	// SupportTicketAttachment is the client for interacting with the SupportTicketAttachment builders.
+	SupportTicketAttachment *SupportTicketAttachmentClient
+	// SupportTicketCategory is the client for interacting with the SupportTicketCategory builders.
+	SupportTicketCategory *SupportTicketCategoryClient
+	// SupportTicketEvent is the client for interacting with the SupportTicketEvent builders.
+	SupportTicketEvent *SupportTicketEventClient
+	// SupportTicketMessage is the client for interacting with the SupportTicketMessage builders.
+	SupportTicketMessage *SupportTicketMessageClient
+	// SupportTicketNotificationJob is the client for interacting with the SupportTicketNotificationJob builders.
+	SupportTicketNotificationJob *SupportTicketNotificationJobClient
+	// SupportTicketRead is the client for interacting with the SupportTicketRead builders.
+	SupportTicketRead *SupportTicketReadClient
+	// SupportTicketReplyTemplate is the client for interacting with the SupportTicketReplyTemplate builders.
+	SupportTicketReplyTemplate *SupportTicketReplyTemplateClient
+	// SupportTicketRequest is the client for interacting with the SupportTicketRequest builders.
+	SupportTicketRequest *SupportTicketRequestClient
 	// TLSFingerprintProfile is the client for interacting with the TLSFingerprintProfile builders.
 	TLSFingerprintProfile *TLSFingerprintProfileClient
 	// UsageCleanupTask is the client for interacting with the UsageCleanupTask builders.
@@ -182,6 +209,15 @@ func (c *Client) init() {
 	c.SecuritySecret = NewSecuritySecretClient(c.config)
 	c.Setting = NewSettingClient(c.config)
 	c.SubscriptionPlan = NewSubscriptionPlanClient(c.config)
+	c.SupportTicket = NewSupportTicketClient(c.config)
+	c.SupportTicketAttachment = NewSupportTicketAttachmentClient(c.config)
+	c.SupportTicketCategory = NewSupportTicketCategoryClient(c.config)
+	c.SupportTicketEvent = NewSupportTicketEventClient(c.config)
+	c.SupportTicketMessage = NewSupportTicketMessageClient(c.config)
+	c.SupportTicketNotificationJob = NewSupportTicketNotificationJobClient(c.config)
+	c.SupportTicketRead = NewSupportTicketReadClient(c.config)
+	c.SupportTicketReplyTemplate = NewSupportTicketReplyTemplateClient(c.config)
+	c.SupportTicketRequest = NewSupportTicketRequestClient(c.config)
 	c.TLSFingerprintProfile = NewTLSFingerprintProfileClient(c.config)
 	c.UsageCleanupTask = NewUsageCleanupTaskClient(c.config)
 	c.UsageLog = NewUsageLogClient(c.config)
@@ -313,6 +349,15 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		SecuritySecret:                NewSecuritySecretClient(cfg),
 		Setting:                       NewSettingClient(cfg),
 		SubscriptionPlan:              NewSubscriptionPlanClient(cfg),
+		SupportTicket:                 NewSupportTicketClient(cfg),
+		SupportTicketAttachment:       NewSupportTicketAttachmentClient(cfg),
+		SupportTicketCategory:         NewSupportTicketCategoryClient(cfg),
+		SupportTicketEvent:            NewSupportTicketEventClient(cfg),
+		SupportTicketMessage:          NewSupportTicketMessageClient(cfg),
+		SupportTicketNotificationJob:  NewSupportTicketNotificationJobClient(cfg),
+		SupportTicketRead:             NewSupportTicketReadClient(cfg),
+		SupportTicketReplyTemplate:    NewSupportTicketReplyTemplateClient(cfg),
+		SupportTicketRequest:          NewSupportTicketRequestClient(cfg),
 		TLSFingerprintProfile:         NewTLSFingerprintProfileClient(cfg),
 		UsageCleanupTask:              NewUsageCleanupTaskClient(cfg),
 		UsageLog:                      NewUsageLogClient(cfg),
@@ -371,6 +416,15 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		SecuritySecret:                NewSecuritySecretClient(cfg),
 		Setting:                       NewSettingClient(cfg),
 		SubscriptionPlan:              NewSubscriptionPlanClient(cfg),
+		SupportTicket:                 NewSupportTicketClient(cfg),
+		SupportTicketAttachment:       NewSupportTicketAttachmentClient(cfg),
+		SupportTicketCategory:         NewSupportTicketCategoryClient(cfg),
+		SupportTicketEvent:            NewSupportTicketEventClient(cfg),
+		SupportTicketMessage:          NewSupportTicketMessageClient(cfg),
+		SupportTicketNotificationJob:  NewSupportTicketNotificationJobClient(cfg),
+		SupportTicketRead:             NewSupportTicketReadClient(cfg),
+		SupportTicketReplyTemplate:    NewSupportTicketReplyTemplateClient(cfg),
+		SupportTicketRequest:          NewSupportTicketRequestClient(cfg),
 		TLSFingerprintProfile:         NewTLSFingerprintProfileClient(cfg),
 		UsageCleanupTask:              NewUsageCleanupTaskClient(cfg),
 		UsageLog:                      NewUsageLogClient(cfg),
@@ -417,6 +471,9 @@ func (c *Client) Use(hooks ...Hook) {
 		c.IdentityAdoptionDecision, c.PaymentAuditLog, c.PaymentOrder,
 		c.PaymentProviderInstance, c.PendingAuthSession, c.PromoCode, c.PromoCodeUsage,
 		c.Proxy, c.RedeemCode, c.SecuritySecret, c.Setting, c.SubscriptionPlan,
+		c.SupportTicket, c.SupportTicketAttachment, c.SupportTicketCategory,
+		c.SupportTicketEvent, c.SupportTicketMessage, c.SupportTicketNotificationJob,
+		c.SupportTicketRead, c.SupportTicketReplyTemplate, c.SupportTicketRequest,
 		c.TLSFingerprintProfile, c.UsageCleanupTask, c.UsageLog, c.User,
 		c.UserAllowedGroup, c.UserAttributeDefinition, c.UserAttributeValue,
 		c.UserPlatformQuota, c.UserSubscription,
@@ -437,6 +494,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.IdentityAdoptionDecision, c.PaymentAuditLog, c.PaymentOrder,
 		c.PaymentProviderInstance, c.PendingAuthSession, c.PromoCode, c.PromoCodeUsage,
 		c.Proxy, c.RedeemCode, c.SecuritySecret, c.Setting, c.SubscriptionPlan,
+		c.SupportTicket, c.SupportTicketAttachment, c.SupportTicketCategory,
+		c.SupportTicketEvent, c.SupportTicketMessage, c.SupportTicketNotificationJob,
+		c.SupportTicketRead, c.SupportTicketReplyTemplate, c.SupportTicketRequest,
 		c.TLSFingerprintProfile, c.UsageCleanupTask, c.UsageLog, c.User,
 		c.UserAllowedGroup, c.UserAttributeDefinition, c.UserAttributeValue,
 		c.UserPlatformQuota, c.UserSubscription,
@@ -508,6 +568,24 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Setting.mutate(ctx, m)
 	case *SubscriptionPlanMutation:
 		return c.SubscriptionPlan.mutate(ctx, m)
+	case *SupportTicketMutation:
+		return c.SupportTicket.mutate(ctx, m)
+	case *SupportTicketAttachmentMutation:
+		return c.SupportTicketAttachment.mutate(ctx, m)
+	case *SupportTicketCategoryMutation:
+		return c.SupportTicketCategory.mutate(ctx, m)
+	case *SupportTicketEventMutation:
+		return c.SupportTicketEvent.mutate(ctx, m)
+	case *SupportTicketMessageMutation:
+		return c.SupportTicketMessage.mutate(ctx, m)
+	case *SupportTicketNotificationJobMutation:
+		return c.SupportTicketNotificationJob.mutate(ctx, m)
+	case *SupportTicketReadMutation:
+		return c.SupportTicketRead.mutate(ctx, m)
+	case *SupportTicketReplyTemplateMutation:
+		return c.SupportTicketReplyTemplate.mutate(ctx, m)
+	case *SupportTicketRequestMutation:
+		return c.SupportTicketRequest.mutate(ctx, m)
 	case *TLSFingerprintProfileMutation:
 		return c.TLSFingerprintProfile.mutate(ctx, m)
 	case *UsageCleanupTaskMutation:
@@ -5218,6 +5296,1491 @@ func (c *SubscriptionPlanClient) mutate(ctx context.Context, m *SubscriptionPlan
 	}
 }
 
+// SupportTicketClient is a client for the SupportTicket schema.
+type SupportTicketClient struct {
+	config
+}
+
+// NewSupportTicketClient returns a client for the SupportTicket from the given config.
+func NewSupportTicketClient(c config) *SupportTicketClient {
+	return &SupportTicketClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticket.Hooks(f(g(h())))`.
+func (c *SupportTicketClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicket = append(c.hooks.SupportTicket, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticket.Intercept(f(g(h())))`.
+func (c *SupportTicketClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicket = append(c.inters.SupportTicket, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicket entity.
+func (c *SupportTicketClient) Create() *SupportTicketCreate {
+	mutation := newSupportTicketMutation(c.config, OpCreate)
+	return &SupportTicketCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicket entities.
+func (c *SupportTicketClient) CreateBulk(builders ...*SupportTicketCreate) *SupportTicketCreateBulk {
+	return &SupportTicketCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketClient) MapCreateBulk(slice any, setFunc func(*SupportTicketCreate, int)) *SupportTicketCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketCreateBulk{err: fmt.Errorf("calling to SupportTicketClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicket.
+func (c *SupportTicketClient) Update() *SupportTicketUpdate {
+	mutation := newSupportTicketMutation(c.config, OpUpdate)
+	return &SupportTicketUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketClient) UpdateOne(_m *SupportTicket) *SupportTicketUpdateOne {
+	mutation := newSupportTicketMutation(c.config, OpUpdateOne, withSupportTicket(_m))
+	return &SupportTicketUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketClient) UpdateOneID(id int64) *SupportTicketUpdateOne {
+	mutation := newSupportTicketMutation(c.config, OpUpdateOne, withSupportTicketID(id))
+	return &SupportTicketUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicket.
+func (c *SupportTicketClient) Delete() *SupportTicketDelete {
+	mutation := newSupportTicketMutation(c.config, OpDelete)
+	return &SupportTicketDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketClient) DeleteOne(_m *SupportTicket) *SupportTicketDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketClient) DeleteOneID(id int64) *SupportTicketDeleteOne {
+	builder := c.Delete().Where(supportticket.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicket.
+func (c *SupportTicketClient) Query() *SupportTicketQuery {
+	return &SupportTicketQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicket},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicket entity by its id.
+func (c *SupportTicketClient) Get(ctx context.Context, id int64) (*SupportTicket, error) {
+	return c.Query().Where(supportticket.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketClient) GetX(ctx context.Context, id int64) *SupportTicket {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryCategory queries the category edge of a SupportTicket.
+func (c *SupportTicketClient) QueryCategory(_m *SupportTicket) *SupportTicketCategoryQuery {
+	query := (&SupportTicketCategoryClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticket.Table, supportticket.FieldID, id),
+			sqlgraph.To(supportticketcategory.Table, supportticketcategory.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticket.CategoryTable, supportticket.CategoryColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryMessages queries the messages edge of a SupportTicket.
+func (c *SupportTicketClient) QueryMessages(_m *SupportTicket) *SupportTicketMessageQuery {
+	query := (&SupportTicketMessageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticket.Table, supportticket.FieldID, id),
+			sqlgraph.To(supportticketmessage.Table, supportticketmessage.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticket.MessagesTable, supportticket.MessagesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryEvents queries the events edge of a SupportTicket.
+func (c *SupportTicketClient) QueryEvents(_m *SupportTicket) *SupportTicketEventQuery {
+	query := (&SupportTicketEventClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticket.Table, supportticket.FieldID, id),
+			sqlgraph.To(supportticketevent.Table, supportticketevent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticket.EventsTable, supportticket.EventsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryReads queries the reads edge of a SupportTicket.
+func (c *SupportTicketClient) QueryReads(_m *SupportTicket) *SupportTicketReadQuery {
+	query := (&SupportTicketReadClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticket.Table, supportticket.FieldID, id),
+			sqlgraph.To(supportticketread.Table, supportticketread.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticket.ReadsTable, supportticket.ReadsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryRequests queries the requests edge of a SupportTicket.
+func (c *SupportTicketClient) QueryRequests(_m *SupportTicket) *SupportTicketRequestQuery {
+	query := (&SupportTicketRequestClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticket.Table, supportticket.FieldID, id),
+			sqlgraph.To(supportticketrequest.Table, supportticketrequest.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticket.RequestsTable, supportticket.RequestsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryNotificationJobs queries the notification_jobs edge of a SupportTicket.
+func (c *SupportTicketClient) QueryNotificationJobs(_m *SupportTicket) *SupportTicketNotificationJobQuery {
+	query := (&SupportTicketNotificationJobClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticket.Table, supportticket.FieldID, id),
+			sqlgraph.To(supportticketnotificationjob.Table, supportticketnotificationjob.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticket.NotificationJobsTable, supportticket.NotificationJobsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketClient) Hooks() []Hook {
+	return c.hooks.SupportTicket
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicket
+}
+
+func (c *SupportTicketClient) mutate(ctx context.Context, m *SupportTicketMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicket mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketAttachmentClient is a client for the SupportTicketAttachment schema.
+type SupportTicketAttachmentClient struct {
+	config
+}
+
+// NewSupportTicketAttachmentClient returns a client for the SupportTicketAttachment from the given config.
+func NewSupportTicketAttachmentClient(c config) *SupportTicketAttachmentClient {
+	return &SupportTicketAttachmentClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketattachment.Hooks(f(g(h())))`.
+func (c *SupportTicketAttachmentClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketAttachment = append(c.hooks.SupportTicketAttachment, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketattachment.Intercept(f(g(h())))`.
+func (c *SupportTicketAttachmentClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketAttachment = append(c.inters.SupportTicketAttachment, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketAttachment entity.
+func (c *SupportTicketAttachmentClient) Create() *SupportTicketAttachmentCreate {
+	mutation := newSupportTicketAttachmentMutation(c.config, OpCreate)
+	return &SupportTicketAttachmentCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketAttachment entities.
+func (c *SupportTicketAttachmentClient) CreateBulk(builders ...*SupportTicketAttachmentCreate) *SupportTicketAttachmentCreateBulk {
+	return &SupportTicketAttachmentCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketAttachmentClient) MapCreateBulk(slice any, setFunc func(*SupportTicketAttachmentCreate, int)) *SupportTicketAttachmentCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketAttachmentCreateBulk{err: fmt.Errorf("calling to SupportTicketAttachmentClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketAttachmentCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketAttachmentCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketAttachment.
+func (c *SupportTicketAttachmentClient) Update() *SupportTicketAttachmentUpdate {
+	mutation := newSupportTicketAttachmentMutation(c.config, OpUpdate)
+	return &SupportTicketAttachmentUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketAttachmentClient) UpdateOne(_m *SupportTicketAttachment) *SupportTicketAttachmentUpdateOne {
+	mutation := newSupportTicketAttachmentMutation(c.config, OpUpdateOne, withSupportTicketAttachment(_m))
+	return &SupportTicketAttachmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketAttachmentClient) UpdateOneID(id int64) *SupportTicketAttachmentUpdateOne {
+	mutation := newSupportTicketAttachmentMutation(c.config, OpUpdateOne, withSupportTicketAttachmentID(id))
+	return &SupportTicketAttachmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketAttachment.
+func (c *SupportTicketAttachmentClient) Delete() *SupportTicketAttachmentDelete {
+	mutation := newSupportTicketAttachmentMutation(c.config, OpDelete)
+	return &SupportTicketAttachmentDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketAttachmentClient) DeleteOne(_m *SupportTicketAttachment) *SupportTicketAttachmentDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketAttachmentClient) DeleteOneID(id int64) *SupportTicketAttachmentDeleteOne {
+	builder := c.Delete().Where(supportticketattachment.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketAttachmentDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketAttachment.
+func (c *SupportTicketAttachmentClient) Query() *SupportTicketAttachmentQuery {
+	return &SupportTicketAttachmentQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketAttachment},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketAttachment entity by its id.
+func (c *SupportTicketAttachmentClient) Get(ctx context.Context, id int64) (*SupportTicketAttachment, error) {
+	return c.Query().Where(supportticketattachment.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketAttachmentClient) GetX(ctx context.Context, id int64) *SupportTicketAttachment {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryMessage queries the message edge of a SupportTicketAttachment.
+func (c *SupportTicketAttachmentClient) QueryMessage(_m *SupportTicketAttachment) *SupportTicketMessageQuery {
+	query := (&SupportTicketMessageClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketattachment.Table, supportticketattachment.FieldID, id),
+			sqlgraph.To(supportticketmessage.Table, supportticketmessage.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketattachment.MessageTable, supportticketattachment.MessageColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketAttachmentClient) Hooks() []Hook {
+	return c.hooks.SupportTicketAttachment
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketAttachmentClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketAttachment
+}
+
+func (c *SupportTicketAttachmentClient) mutate(ctx context.Context, m *SupportTicketAttachmentMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketAttachmentCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketAttachmentUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketAttachmentUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketAttachmentDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketAttachment mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketCategoryClient is a client for the SupportTicketCategory schema.
+type SupportTicketCategoryClient struct {
+	config
+}
+
+// NewSupportTicketCategoryClient returns a client for the SupportTicketCategory from the given config.
+func NewSupportTicketCategoryClient(c config) *SupportTicketCategoryClient {
+	return &SupportTicketCategoryClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketcategory.Hooks(f(g(h())))`.
+func (c *SupportTicketCategoryClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketCategory = append(c.hooks.SupportTicketCategory, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketcategory.Intercept(f(g(h())))`.
+func (c *SupportTicketCategoryClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketCategory = append(c.inters.SupportTicketCategory, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketCategory entity.
+func (c *SupportTicketCategoryClient) Create() *SupportTicketCategoryCreate {
+	mutation := newSupportTicketCategoryMutation(c.config, OpCreate)
+	return &SupportTicketCategoryCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketCategory entities.
+func (c *SupportTicketCategoryClient) CreateBulk(builders ...*SupportTicketCategoryCreate) *SupportTicketCategoryCreateBulk {
+	return &SupportTicketCategoryCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketCategoryClient) MapCreateBulk(slice any, setFunc func(*SupportTicketCategoryCreate, int)) *SupportTicketCategoryCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketCategoryCreateBulk{err: fmt.Errorf("calling to SupportTicketCategoryClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketCategoryCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketCategoryCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketCategory.
+func (c *SupportTicketCategoryClient) Update() *SupportTicketCategoryUpdate {
+	mutation := newSupportTicketCategoryMutation(c.config, OpUpdate)
+	return &SupportTicketCategoryUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketCategoryClient) UpdateOne(_m *SupportTicketCategory) *SupportTicketCategoryUpdateOne {
+	mutation := newSupportTicketCategoryMutation(c.config, OpUpdateOne, withSupportTicketCategory(_m))
+	return &SupportTicketCategoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketCategoryClient) UpdateOneID(id int64) *SupportTicketCategoryUpdateOne {
+	mutation := newSupportTicketCategoryMutation(c.config, OpUpdateOne, withSupportTicketCategoryID(id))
+	return &SupportTicketCategoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketCategory.
+func (c *SupportTicketCategoryClient) Delete() *SupportTicketCategoryDelete {
+	mutation := newSupportTicketCategoryMutation(c.config, OpDelete)
+	return &SupportTicketCategoryDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketCategoryClient) DeleteOne(_m *SupportTicketCategory) *SupportTicketCategoryDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketCategoryClient) DeleteOneID(id int64) *SupportTicketCategoryDeleteOne {
+	builder := c.Delete().Where(supportticketcategory.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketCategoryDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketCategory.
+func (c *SupportTicketCategoryClient) Query() *SupportTicketCategoryQuery {
+	return &SupportTicketCategoryQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketCategory},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketCategory entity by its id.
+func (c *SupportTicketCategoryClient) Get(ctx context.Context, id int64) (*SupportTicketCategory, error) {
+	return c.Query().Where(supportticketcategory.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketCategoryClient) GetX(ctx context.Context, id int64) *SupportTicketCategory {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTickets queries the tickets edge of a SupportTicketCategory.
+func (c *SupportTicketCategoryClient) QueryTickets(_m *SupportTicketCategory) *SupportTicketQuery {
+	query := (&SupportTicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketcategory.Table, supportticketcategory.FieldID, id),
+			sqlgraph.To(supportticket.Table, supportticket.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticketcategory.TicketsTable, supportticketcategory.TicketsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryTemplates queries the templates edge of a SupportTicketCategory.
+func (c *SupportTicketCategoryClient) QueryTemplates(_m *SupportTicketCategory) *SupportTicketReplyTemplateQuery {
+	query := (&SupportTicketReplyTemplateClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketcategory.Table, supportticketcategory.FieldID, id),
+			sqlgraph.To(supportticketreplytemplate.Table, supportticketreplytemplate.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticketcategory.TemplatesTable, supportticketcategory.TemplatesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketCategoryClient) Hooks() []Hook {
+	return c.hooks.SupportTicketCategory
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketCategoryClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketCategory
+}
+
+func (c *SupportTicketCategoryClient) mutate(ctx context.Context, m *SupportTicketCategoryMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketCategoryCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketCategoryUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketCategoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketCategoryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketCategory mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketEventClient is a client for the SupportTicketEvent schema.
+type SupportTicketEventClient struct {
+	config
+}
+
+// NewSupportTicketEventClient returns a client for the SupportTicketEvent from the given config.
+func NewSupportTicketEventClient(c config) *SupportTicketEventClient {
+	return &SupportTicketEventClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketevent.Hooks(f(g(h())))`.
+func (c *SupportTicketEventClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketEvent = append(c.hooks.SupportTicketEvent, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketevent.Intercept(f(g(h())))`.
+func (c *SupportTicketEventClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketEvent = append(c.inters.SupportTicketEvent, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketEvent entity.
+func (c *SupportTicketEventClient) Create() *SupportTicketEventCreate {
+	mutation := newSupportTicketEventMutation(c.config, OpCreate)
+	return &SupportTicketEventCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketEvent entities.
+func (c *SupportTicketEventClient) CreateBulk(builders ...*SupportTicketEventCreate) *SupportTicketEventCreateBulk {
+	return &SupportTicketEventCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketEventClient) MapCreateBulk(slice any, setFunc func(*SupportTicketEventCreate, int)) *SupportTicketEventCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketEventCreateBulk{err: fmt.Errorf("calling to SupportTicketEventClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketEventCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketEventCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketEvent.
+func (c *SupportTicketEventClient) Update() *SupportTicketEventUpdate {
+	mutation := newSupportTicketEventMutation(c.config, OpUpdate)
+	return &SupportTicketEventUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketEventClient) UpdateOne(_m *SupportTicketEvent) *SupportTicketEventUpdateOne {
+	mutation := newSupportTicketEventMutation(c.config, OpUpdateOne, withSupportTicketEvent(_m))
+	return &SupportTicketEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketEventClient) UpdateOneID(id int64) *SupportTicketEventUpdateOne {
+	mutation := newSupportTicketEventMutation(c.config, OpUpdateOne, withSupportTicketEventID(id))
+	return &SupportTicketEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketEvent.
+func (c *SupportTicketEventClient) Delete() *SupportTicketEventDelete {
+	mutation := newSupportTicketEventMutation(c.config, OpDelete)
+	return &SupportTicketEventDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketEventClient) DeleteOne(_m *SupportTicketEvent) *SupportTicketEventDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketEventClient) DeleteOneID(id int64) *SupportTicketEventDeleteOne {
+	builder := c.Delete().Where(supportticketevent.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketEventDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketEvent.
+func (c *SupportTicketEventClient) Query() *SupportTicketEventQuery {
+	return &SupportTicketEventQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketEvent},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketEvent entity by its id.
+func (c *SupportTicketEventClient) Get(ctx context.Context, id int64) (*SupportTicketEvent, error) {
+	return c.Query().Where(supportticketevent.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketEventClient) GetX(ctx context.Context, id int64) *SupportTicketEvent {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTicket queries the ticket edge of a SupportTicketEvent.
+func (c *SupportTicketEventClient) QueryTicket(_m *SupportTicketEvent) *SupportTicketQuery {
+	query := (&SupportTicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketevent.Table, supportticketevent.FieldID, id),
+			sqlgraph.To(supportticket.Table, supportticket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketevent.TicketTable, supportticketevent.TicketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryNotificationJobs queries the notification_jobs edge of a SupportTicketEvent.
+func (c *SupportTicketEventClient) QueryNotificationJobs(_m *SupportTicketEvent) *SupportTicketNotificationJobQuery {
+	query := (&SupportTicketNotificationJobClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketevent.Table, supportticketevent.FieldID, id),
+			sqlgraph.To(supportticketnotificationjob.Table, supportticketnotificationjob.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticketevent.NotificationJobsTable, supportticketevent.NotificationJobsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketEventClient) Hooks() []Hook {
+	return c.hooks.SupportTicketEvent
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketEventClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketEvent
+}
+
+func (c *SupportTicketEventClient) mutate(ctx context.Context, m *SupportTicketEventMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketEventCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketEventUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketEventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketEvent mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketMessageClient is a client for the SupportTicketMessage schema.
+type SupportTicketMessageClient struct {
+	config
+}
+
+// NewSupportTicketMessageClient returns a client for the SupportTicketMessage from the given config.
+func NewSupportTicketMessageClient(c config) *SupportTicketMessageClient {
+	return &SupportTicketMessageClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketmessage.Hooks(f(g(h())))`.
+func (c *SupportTicketMessageClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketMessage = append(c.hooks.SupportTicketMessage, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketmessage.Intercept(f(g(h())))`.
+func (c *SupportTicketMessageClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketMessage = append(c.inters.SupportTicketMessage, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketMessage entity.
+func (c *SupportTicketMessageClient) Create() *SupportTicketMessageCreate {
+	mutation := newSupportTicketMessageMutation(c.config, OpCreate)
+	return &SupportTicketMessageCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketMessage entities.
+func (c *SupportTicketMessageClient) CreateBulk(builders ...*SupportTicketMessageCreate) *SupportTicketMessageCreateBulk {
+	return &SupportTicketMessageCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketMessageClient) MapCreateBulk(slice any, setFunc func(*SupportTicketMessageCreate, int)) *SupportTicketMessageCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketMessageCreateBulk{err: fmt.Errorf("calling to SupportTicketMessageClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketMessageCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketMessageCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketMessage.
+func (c *SupportTicketMessageClient) Update() *SupportTicketMessageUpdate {
+	mutation := newSupportTicketMessageMutation(c.config, OpUpdate)
+	return &SupportTicketMessageUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketMessageClient) UpdateOne(_m *SupportTicketMessage) *SupportTicketMessageUpdateOne {
+	mutation := newSupportTicketMessageMutation(c.config, OpUpdateOne, withSupportTicketMessage(_m))
+	return &SupportTicketMessageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketMessageClient) UpdateOneID(id int64) *SupportTicketMessageUpdateOne {
+	mutation := newSupportTicketMessageMutation(c.config, OpUpdateOne, withSupportTicketMessageID(id))
+	return &SupportTicketMessageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketMessage.
+func (c *SupportTicketMessageClient) Delete() *SupportTicketMessageDelete {
+	mutation := newSupportTicketMessageMutation(c.config, OpDelete)
+	return &SupportTicketMessageDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketMessageClient) DeleteOne(_m *SupportTicketMessage) *SupportTicketMessageDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketMessageClient) DeleteOneID(id int64) *SupportTicketMessageDeleteOne {
+	builder := c.Delete().Where(supportticketmessage.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketMessageDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketMessage.
+func (c *SupportTicketMessageClient) Query() *SupportTicketMessageQuery {
+	return &SupportTicketMessageQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketMessage},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketMessage entity by its id.
+func (c *SupportTicketMessageClient) Get(ctx context.Context, id int64) (*SupportTicketMessage, error) {
+	return c.Query().Where(supportticketmessage.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketMessageClient) GetX(ctx context.Context, id int64) *SupportTicketMessage {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTicket queries the ticket edge of a SupportTicketMessage.
+func (c *SupportTicketMessageClient) QueryTicket(_m *SupportTicketMessage) *SupportTicketQuery {
+	query := (&SupportTicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketmessage.Table, supportticketmessage.FieldID, id),
+			sqlgraph.To(supportticket.Table, supportticket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketmessage.TicketTable, supportticketmessage.TicketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAttachments queries the attachments edge of a SupportTicketMessage.
+func (c *SupportTicketMessageClient) QueryAttachments(_m *SupportTicketMessage) *SupportTicketAttachmentQuery {
+	query := (&SupportTicketAttachmentClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketmessage.Table, supportticketmessage.FieldID, id),
+			sqlgraph.To(supportticketattachment.Table, supportticketattachment.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, supportticketmessage.AttachmentsTable, supportticketmessage.AttachmentsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketMessageClient) Hooks() []Hook {
+	return c.hooks.SupportTicketMessage
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketMessageClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketMessage
+}
+
+func (c *SupportTicketMessageClient) mutate(ctx context.Context, m *SupportTicketMessageMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketMessageCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketMessageUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketMessageUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketMessageDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketMessage mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketNotificationJobClient is a client for the SupportTicketNotificationJob schema.
+type SupportTicketNotificationJobClient struct {
+	config
+}
+
+// NewSupportTicketNotificationJobClient returns a client for the SupportTicketNotificationJob from the given config.
+func NewSupportTicketNotificationJobClient(c config) *SupportTicketNotificationJobClient {
+	return &SupportTicketNotificationJobClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketnotificationjob.Hooks(f(g(h())))`.
+func (c *SupportTicketNotificationJobClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketNotificationJob = append(c.hooks.SupportTicketNotificationJob, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketnotificationjob.Intercept(f(g(h())))`.
+func (c *SupportTicketNotificationJobClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketNotificationJob = append(c.inters.SupportTicketNotificationJob, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketNotificationJob entity.
+func (c *SupportTicketNotificationJobClient) Create() *SupportTicketNotificationJobCreate {
+	mutation := newSupportTicketNotificationJobMutation(c.config, OpCreate)
+	return &SupportTicketNotificationJobCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketNotificationJob entities.
+func (c *SupportTicketNotificationJobClient) CreateBulk(builders ...*SupportTicketNotificationJobCreate) *SupportTicketNotificationJobCreateBulk {
+	return &SupportTicketNotificationJobCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketNotificationJobClient) MapCreateBulk(slice any, setFunc func(*SupportTicketNotificationJobCreate, int)) *SupportTicketNotificationJobCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketNotificationJobCreateBulk{err: fmt.Errorf("calling to SupportTicketNotificationJobClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketNotificationJobCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketNotificationJobCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketNotificationJob.
+func (c *SupportTicketNotificationJobClient) Update() *SupportTicketNotificationJobUpdate {
+	mutation := newSupportTicketNotificationJobMutation(c.config, OpUpdate)
+	return &SupportTicketNotificationJobUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketNotificationJobClient) UpdateOne(_m *SupportTicketNotificationJob) *SupportTicketNotificationJobUpdateOne {
+	mutation := newSupportTicketNotificationJobMutation(c.config, OpUpdateOne, withSupportTicketNotificationJob(_m))
+	return &SupportTicketNotificationJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketNotificationJobClient) UpdateOneID(id int64) *SupportTicketNotificationJobUpdateOne {
+	mutation := newSupportTicketNotificationJobMutation(c.config, OpUpdateOne, withSupportTicketNotificationJobID(id))
+	return &SupportTicketNotificationJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketNotificationJob.
+func (c *SupportTicketNotificationJobClient) Delete() *SupportTicketNotificationJobDelete {
+	mutation := newSupportTicketNotificationJobMutation(c.config, OpDelete)
+	return &SupportTicketNotificationJobDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketNotificationJobClient) DeleteOne(_m *SupportTicketNotificationJob) *SupportTicketNotificationJobDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketNotificationJobClient) DeleteOneID(id int64) *SupportTicketNotificationJobDeleteOne {
+	builder := c.Delete().Where(supportticketnotificationjob.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketNotificationJobDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketNotificationJob.
+func (c *SupportTicketNotificationJobClient) Query() *SupportTicketNotificationJobQuery {
+	return &SupportTicketNotificationJobQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketNotificationJob},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketNotificationJob entity by its id.
+func (c *SupportTicketNotificationJobClient) Get(ctx context.Context, id int64) (*SupportTicketNotificationJob, error) {
+	return c.Query().Where(supportticketnotificationjob.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketNotificationJobClient) GetX(ctx context.Context, id int64) *SupportTicketNotificationJob {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTicket queries the ticket edge of a SupportTicketNotificationJob.
+func (c *SupportTicketNotificationJobClient) QueryTicket(_m *SupportTicketNotificationJob) *SupportTicketQuery {
+	query := (&SupportTicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketnotificationjob.Table, supportticketnotificationjob.FieldID, id),
+			sqlgraph.To(supportticket.Table, supportticket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketnotificationjob.TicketTable, supportticketnotificationjob.TicketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryEvent queries the event edge of a SupportTicketNotificationJob.
+func (c *SupportTicketNotificationJobClient) QueryEvent(_m *SupportTicketNotificationJob) *SupportTicketEventQuery {
+	query := (&SupportTicketEventClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketnotificationjob.Table, supportticketnotificationjob.FieldID, id),
+			sqlgraph.To(supportticketevent.Table, supportticketevent.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketnotificationjob.EventTable, supportticketnotificationjob.EventColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketNotificationJobClient) Hooks() []Hook {
+	return c.hooks.SupportTicketNotificationJob
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketNotificationJobClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketNotificationJob
+}
+
+func (c *SupportTicketNotificationJobClient) mutate(ctx context.Context, m *SupportTicketNotificationJobMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketNotificationJobCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketNotificationJobUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketNotificationJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketNotificationJobDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketNotificationJob mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketReadClient is a client for the SupportTicketRead schema.
+type SupportTicketReadClient struct {
+	config
+}
+
+// NewSupportTicketReadClient returns a client for the SupportTicketRead from the given config.
+func NewSupportTicketReadClient(c config) *SupportTicketReadClient {
+	return &SupportTicketReadClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketread.Hooks(f(g(h())))`.
+func (c *SupportTicketReadClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketRead = append(c.hooks.SupportTicketRead, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketread.Intercept(f(g(h())))`.
+func (c *SupportTicketReadClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketRead = append(c.inters.SupportTicketRead, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketRead entity.
+func (c *SupportTicketReadClient) Create() *SupportTicketReadCreate {
+	mutation := newSupportTicketReadMutation(c.config, OpCreate)
+	return &SupportTicketReadCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketRead entities.
+func (c *SupportTicketReadClient) CreateBulk(builders ...*SupportTicketReadCreate) *SupportTicketReadCreateBulk {
+	return &SupportTicketReadCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketReadClient) MapCreateBulk(slice any, setFunc func(*SupportTicketReadCreate, int)) *SupportTicketReadCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketReadCreateBulk{err: fmt.Errorf("calling to SupportTicketReadClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketReadCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketReadCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketRead.
+func (c *SupportTicketReadClient) Update() *SupportTicketReadUpdate {
+	mutation := newSupportTicketReadMutation(c.config, OpUpdate)
+	return &SupportTicketReadUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketReadClient) UpdateOne(_m *SupportTicketRead) *SupportTicketReadUpdateOne {
+	mutation := newSupportTicketReadMutation(c.config, OpUpdateOne, withSupportTicketRead(_m))
+	return &SupportTicketReadUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketReadClient) UpdateOneID(id int64) *SupportTicketReadUpdateOne {
+	mutation := newSupportTicketReadMutation(c.config, OpUpdateOne, withSupportTicketReadID(id))
+	return &SupportTicketReadUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketRead.
+func (c *SupportTicketReadClient) Delete() *SupportTicketReadDelete {
+	mutation := newSupportTicketReadMutation(c.config, OpDelete)
+	return &SupportTicketReadDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketReadClient) DeleteOne(_m *SupportTicketRead) *SupportTicketReadDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketReadClient) DeleteOneID(id int64) *SupportTicketReadDeleteOne {
+	builder := c.Delete().Where(supportticketread.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketReadDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketRead.
+func (c *SupportTicketReadClient) Query() *SupportTicketReadQuery {
+	return &SupportTicketReadQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketRead},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketRead entity by its id.
+func (c *SupportTicketReadClient) Get(ctx context.Context, id int64) (*SupportTicketRead, error) {
+	return c.Query().Where(supportticketread.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketReadClient) GetX(ctx context.Context, id int64) *SupportTicketRead {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTicket queries the ticket edge of a SupportTicketRead.
+func (c *SupportTicketReadClient) QueryTicket(_m *SupportTicketRead) *SupportTicketQuery {
+	query := (&SupportTicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketread.Table, supportticketread.FieldID, id),
+			sqlgraph.To(supportticket.Table, supportticket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketread.TicketTable, supportticketread.TicketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketReadClient) Hooks() []Hook {
+	return c.hooks.SupportTicketRead
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketReadClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketRead
+}
+
+func (c *SupportTicketReadClient) mutate(ctx context.Context, m *SupportTicketReadMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketReadCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketReadUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketReadUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketReadDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketRead mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketReplyTemplateClient is a client for the SupportTicketReplyTemplate schema.
+type SupportTicketReplyTemplateClient struct {
+	config
+}
+
+// NewSupportTicketReplyTemplateClient returns a client for the SupportTicketReplyTemplate from the given config.
+func NewSupportTicketReplyTemplateClient(c config) *SupportTicketReplyTemplateClient {
+	return &SupportTicketReplyTemplateClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketreplytemplate.Hooks(f(g(h())))`.
+func (c *SupportTicketReplyTemplateClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketReplyTemplate = append(c.hooks.SupportTicketReplyTemplate, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketreplytemplate.Intercept(f(g(h())))`.
+func (c *SupportTicketReplyTemplateClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketReplyTemplate = append(c.inters.SupportTicketReplyTemplate, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketReplyTemplate entity.
+func (c *SupportTicketReplyTemplateClient) Create() *SupportTicketReplyTemplateCreate {
+	mutation := newSupportTicketReplyTemplateMutation(c.config, OpCreate)
+	return &SupportTicketReplyTemplateCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketReplyTemplate entities.
+func (c *SupportTicketReplyTemplateClient) CreateBulk(builders ...*SupportTicketReplyTemplateCreate) *SupportTicketReplyTemplateCreateBulk {
+	return &SupportTicketReplyTemplateCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketReplyTemplateClient) MapCreateBulk(slice any, setFunc func(*SupportTicketReplyTemplateCreate, int)) *SupportTicketReplyTemplateCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketReplyTemplateCreateBulk{err: fmt.Errorf("calling to SupportTicketReplyTemplateClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketReplyTemplateCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketReplyTemplateCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketReplyTemplate.
+func (c *SupportTicketReplyTemplateClient) Update() *SupportTicketReplyTemplateUpdate {
+	mutation := newSupportTicketReplyTemplateMutation(c.config, OpUpdate)
+	return &SupportTicketReplyTemplateUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketReplyTemplateClient) UpdateOne(_m *SupportTicketReplyTemplate) *SupportTicketReplyTemplateUpdateOne {
+	mutation := newSupportTicketReplyTemplateMutation(c.config, OpUpdateOne, withSupportTicketReplyTemplate(_m))
+	return &SupportTicketReplyTemplateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketReplyTemplateClient) UpdateOneID(id int64) *SupportTicketReplyTemplateUpdateOne {
+	mutation := newSupportTicketReplyTemplateMutation(c.config, OpUpdateOne, withSupportTicketReplyTemplateID(id))
+	return &SupportTicketReplyTemplateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketReplyTemplate.
+func (c *SupportTicketReplyTemplateClient) Delete() *SupportTicketReplyTemplateDelete {
+	mutation := newSupportTicketReplyTemplateMutation(c.config, OpDelete)
+	return &SupportTicketReplyTemplateDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketReplyTemplateClient) DeleteOne(_m *SupportTicketReplyTemplate) *SupportTicketReplyTemplateDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketReplyTemplateClient) DeleteOneID(id int64) *SupportTicketReplyTemplateDeleteOne {
+	builder := c.Delete().Where(supportticketreplytemplate.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketReplyTemplateDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketReplyTemplate.
+func (c *SupportTicketReplyTemplateClient) Query() *SupportTicketReplyTemplateQuery {
+	return &SupportTicketReplyTemplateQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketReplyTemplate},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketReplyTemplate entity by its id.
+func (c *SupportTicketReplyTemplateClient) Get(ctx context.Context, id int64) (*SupportTicketReplyTemplate, error) {
+	return c.Query().Where(supportticketreplytemplate.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketReplyTemplateClient) GetX(ctx context.Context, id int64) *SupportTicketReplyTemplate {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryCategory queries the category edge of a SupportTicketReplyTemplate.
+func (c *SupportTicketReplyTemplateClient) QueryCategory(_m *SupportTicketReplyTemplate) *SupportTicketCategoryQuery {
+	query := (&SupportTicketCategoryClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketreplytemplate.Table, supportticketreplytemplate.FieldID, id),
+			sqlgraph.To(supportticketcategory.Table, supportticketcategory.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketreplytemplate.CategoryTable, supportticketreplytemplate.CategoryColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketReplyTemplateClient) Hooks() []Hook {
+	return c.hooks.SupportTicketReplyTemplate
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketReplyTemplateClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketReplyTemplate
+}
+
+func (c *SupportTicketReplyTemplateClient) mutate(ctx context.Context, m *SupportTicketReplyTemplateMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketReplyTemplateCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketReplyTemplateUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketReplyTemplateUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketReplyTemplateDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketReplyTemplate mutation op: %q", m.Op())
+	}
+}
+
+// SupportTicketRequestClient is a client for the SupportTicketRequest schema.
+type SupportTicketRequestClient struct {
+	config
+}
+
+// NewSupportTicketRequestClient returns a client for the SupportTicketRequest from the given config.
+func NewSupportTicketRequestClient(c config) *SupportTicketRequestClient {
+	return &SupportTicketRequestClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `supportticketrequest.Hooks(f(g(h())))`.
+func (c *SupportTicketRequestClient) Use(hooks ...Hook) {
+	c.hooks.SupportTicketRequest = append(c.hooks.SupportTicketRequest, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `supportticketrequest.Intercept(f(g(h())))`.
+func (c *SupportTicketRequestClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SupportTicketRequest = append(c.inters.SupportTicketRequest, interceptors...)
+}
+
+// Create returns a builder for creating a SupportTicketRequest entity.
+func (c *SupportTicketRequestClient) Create() *SupportTicketRequestCreate {
+	mutation := newSupportTicketRequestMutation(c.config, OpCreate)
+	return &SupportTicketRequestCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SupportTicketRequest entities.
+func (c *SupportTicketRequestClient) CreateBulk(builders ...*SupportTicketRequestCreate) *SupportTicketRequestCreateBulk {
+	return &SupportTicketRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SupportTicketRequestClient) MapCreateBulk(slice any, setFunc func(*SupportTicketRequestCreate, int)) *SupportTicketRequestCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SupportTicketRequestCreateBulk{err: fmt.Errorf("calling to SupportTicketRequestClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SupportTicketRequestCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SupportTicketRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SupportTicketRequest.
+func (c *SupportTicketRequestClient) Update() *SupportTicketRequestUpdate {
+	mutation := newSupportTicketRequestMutation(c.config, OpUpdate)
+	return &SupportTicketRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SupportTicketRequestClient) UpdateOne(_m *SupportTicketRequest) *SupportTicketRequestUpdateOne {
+	mutation := newSupportTicketRequestMutation(c.config, OpUpdateOne, withSupportTicketRequest(_m))
+	return &SupportTicketRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SupportTicketRequestClient) UpdateOneID(id int64) *SupportTicketRequestUpdateOne {
+	mutation := newSupportTicketRequestMutation(c.config, OpUpdateOne, withSupportTicketRequestID(id))
+	return &SupportTicketRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SupportTicketRequest.
+func (c *SupportTicketRequestClient) Delete() *SupportTicketRequestDelete {
+	mutation := newSupportTicketRequestMutation(c.config, OpDelete)
+	return &SupportTicketRequestDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SupportTicketRequestClient) DeleteOne(_m *SupportTicketRequest) *SupportTicketRequestDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SupportTicketRequestClient) DeleteOneID(id int64) *SupportTicketRequestDeleteOne {
+	builder := c.Delete().Where(supportticketrequest.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SupportTicketRequestDeleteOne{builder}
+}
+
+// Query returns a query builder for SupportTicketRequest.
+func (c *SupportTicketRequestClient) Query() *SupportTicketRequestQuery {
+	return &SupportTicketRequestQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSupportTicketRequest},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SupportTicketRequest entity by its id.
+func (c *SupportTicketRequestClient) Get(ctx context.Context, id int64) (*SupportTicketRequest, error) {
+	return c.Query().Where(supportticketrequest.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SupportTicketRequestClient) GetX(ctx context.Context, id int64) *SupportTicketRequest {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTicket queries the ticket edge of a SupportTicketRequest.
+func (c *SupportTicketRequestClient) QueryTicket(_m *SupportTicketRequest) *SupportTicketQuery {
+	query := (&SupportTicketClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(supportticketrequest.Table, supportticketrequest.FieldID, id),
+			sqlgraph.To(supportticket.Table, supportticket.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, supportticketrequest.TicketTable, supportticketrequest.TicketColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *SupportTicketRequestClient) Hooks() []Hook {
+	return c.hooks.SupportTicketRequest
+}
+
+// Interceptors returns the client interceptors.
+func (c *SupportTicketRequestClient) Interceptors() []Interceptor {
+	return c.inters.SupportTicketRequest
+}
+
+func (c *SupportTicketRequestClient) mutate(ctx context.Context, m *SupportTicketRequestMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SupportTicketRequestCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SupportTicketRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SupportTicketRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SupportTicketRequestDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SupportTicketRequest mutation op: %q", m.Op())
+	}
+}
+
 // TLSFingerprintProfileClient is a client for the TLSFingerprintProfile schema.
 type TLSFingerprintProfileClient struct {
 	config
@@ -6848,6 +8411,9 @@ type (
 		Group, IdempotencyRecord, IdentityAdoptionDecision, PaymentAuditLog,
 		PaymentOrder, PaymentProviderInstance, PendingAuthSession, PromoCode,
 		PromoCodeUsage, Proxy, RedeemCode, SecuritySecret, Setting, SubscriptionPlan,
+		SupportTicket, SupportTicketAttachment, SupportTicketCategory,
+		SupportTicketEvent, SupportTicketMessage, SupportTicketNotificationJob,
+		SupportTicketRead, SupportTicketReplyTemplate, SupportTicketRequest,
 		TLSFingerprintProfile, UsageCleanupTask, UsageLog, User, UserAllowedGroup,
 		UserAttributeDefinition, UserAttributeValue, UserPlatformQuota,
 		UserSubscription []ent.Hook
@@ -6860,6 +8426,9 @@ type (
 		Group, IdempotencyRecord, IdentityAdoptionDecision, PaymentAuditLog,
 		PaymentOrder, PaymentProviderInstance, PendingAuthSession, PromoCode,
 		PromoCodeUsage, Proxy, RedeemCode, SecuritySecret, Setting, SubscriptionPlan,
+		SupportTicket, SupportTicketAttachment, SupportTicketCategory,
+		SupportTicketEvent, SupportTicketMessage, SupportTicketNotificationJob,
+		SupportTicketRead, SupportTicketReplyTemplate, SupportTicketRequest,
 		TLSFingerprintProfile, UsageCleanupTask, UsageLog, User, UserAllowedGroup,
 		UserAttributeDefinition, UserAttributeValue, UserPlatformQuota,
 		UserSubscription []ent.Interceptor

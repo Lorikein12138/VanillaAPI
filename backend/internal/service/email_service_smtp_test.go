@@ -4,6 +4,7 @@ package service
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -379,5 +380,42 @@ func TestSendEmailWithConfigImplicitTLS(t *testing.T) {
 	}
 	if !srv.sawCommand("DATA") {
 		t.Fatal("expected send path to reach DATA")
+	}
+}
+
+func TestSMTPContextCancellationDuringGreeting(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	svc := &EmailService{}
+	go func() {
+		done <- svc.sendEmailWithConfig(ctx, smtpTestConfig(listener.Addr().(*net.TCPAddr).Port, false), "rcpt@example.com", "Subject", "<p>Body</p>")
+	}()
+	select {
+	case conn := <-accepted:
+		defer conn.Close()
+	case <-time.After(3 * time.Second):
+		t.Fatal("SMTP did not connect")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancellation should abort delivery")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("SMTP greeting did not cancel")
 	}
 }

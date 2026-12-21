@@ -158,12 +158,13 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 	if err := <-cleared; err != nil {
 		require.ErrorIs(t, err, service.ErrTempUnschedulableProtected)
 	}
-	require.Equal(t, a.result, b.result)
+	require.WithinDuration(t, a.result.Until, b.result.Until, 0)
+	require.Equal(t, a.result.SyncPending, b.result.SyncPending)
 	require.WithinDuration(t, time.Now().Add(24*time.Hour), a.result.Until, 5*time.Second)
 	require.ErrorIs(t, second.accounts.ClearTempUnschedulable(ctx, accountID), service.ErrTempUnschedulableProtected)
 	paused := firstClient.Account.GetX(ctx, accountID)
-	require.Equal(t, a.result.Until, *paused.TempUnschedulableUntil)
-	require.Equal(t, a.result.Until, *paused.TempUnschedulableProtectedUntil)
+	require.WithinDuration(t, a.result.Until, *paused.TempUnschedulableUntil, 0)
+	require.WithinDuration(t, a.result.Until, *paused.TempUnschedulableProtectedUntil, 0)
 	require.True(t, paused.UpdatedAt.After(previousVersion))
 	require.Equal(t, service.StatusActive, paused.Status)
 	require.True(t, paused.Schedulable)
@@ -218,7 +219,7 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 	_, err = firstDB.ExecContext(ctx, `ALTER TABLE scheduler_outbox ADD CONSTRAINT fail_recovery_event CHECK (false)`)
 	require.NoError(t, err)
 	require.ErrorContains(t, second.accounts.ClearTempUnschedulableManually(ctx, accountID), "fail_recovery_event")
-	require.Equal(t, *paused.TempUnschedulableUntil, *firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+	require.WithinDuration(t, *paused.TempUnschedulableUntil, *firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil, 0)
 	_, err = firstDB.ExecContext(ctx, `ALTER TABLE scheduler_outbox DROP CONSTRAINT fail_recovery_event`)
 	require.NoError(t, err)
 	recovery := service.NewRateLimitService(second.accounts, nil, &config.Config{}, nil, nil)
@@ -257,7 +258,7 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 	require.Nil(t, scope)
 	replayed, err := first.Confirm(ctx, input)
 	require.NoError(t, err)
-	require.Equal(t, preserved.Until, replayed.Until)
+	require.WithinDuration(t, preserved.Until, replayed.Until, 0)
 	require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
 	require.Equal(t, recovered.TempUnschedulableRevision, firstClient.Account.GetX(ctx, accountID).TempUnschedulableRevision)
 
@@ -457,7 +458,7 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 		publish(next)
 		suspended := firstClient.Account.GetX(ctx, accountID)
 		require.WithinDuration(t, time.Now().Add(35*time.Minute), *suspended.TempUnschedulableUntil, 5*time.Second)
-		require.Equal(t, *suspended.TempUnschedulableUntil, *suspended.TempUnschedulableProtectedUntil)
+		require.WithinDuration(t, *suspended.TempUnschedulableUntil, *suspended.TempUnschedulableProtectedUntil, 0)
 		require.Equal(t, automaticDetectionSuspensionReason, *suspended.TempUnschedulableReason)
 		var receiptsJSON string
 		require.NoError(t, firstDB.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=$1`, channelDetectionReceiptsSetting).Scan(&receiptsJSON))
@@ -477,7 +478,7 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 		require.False(t, ok, "an automatic publish cannot replay after recovery")
 		replay, err := second.Confirm(ctx, input)
 		require.NoError(t, err)
-		require.Equal(t, *suspended.TempUnschedulableUntil, replay.Until)
+		require.WithinDuration(t, *suspended.TempUnschedulableUntil, replay.Until, 0)
 		require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
 
 		_, next = stage("policy", "", true)
@@ -543,7 +544,7 @@ func TestPostgresTempUnschedulableOrdersWritesAfterRecovery(t *testing.T) {
 	legacy, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Zero(t, legacy.TempUnschedulableRevision)
-	require.Equal(t, until, *legacy.TempUnschedulableProtectedUntil)
+	require.WithinDuration(t, until, *legacy.TempUnschedulableProtectedUntil, 0)
 	require.Equal(t, "legacy", legacy.TempUnschedulableReason)
 	require.ErrorIs(t, repo.ClearTempUnschedulable(ctx, id), service.ErrTempUnschedulableProtected)
 

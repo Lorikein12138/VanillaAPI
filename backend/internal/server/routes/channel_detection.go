@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -87,7 +88,8 @@ func RegisterChannelDetectionRoutes(v1, admin *gin.RouterGroup, detection *servi
 
 func registerChannelDetectionActions(settings *gin.RouterGroup, detection *service.ChannelDetection) {
 	actions := settings.Group("", func(c *gin.Context) {
-		if c.GetString("auth_method") != service.AuditAuthMethodJWT {
+		principal := adminaccess.RestrictedFromContext(c.Request.Context())
+		if c.GetString("auth_method") != service.AuditAuthMethodJWT && (principal == nil || !adminaccess.RouteAllowed(principal.Policy, c.Request.Method, c.FullPath())) {
 			middleware.AbortWithError(c, http.StatusForbidden, "FORBIDDEN", "Administrator session required")
 			return
 		}

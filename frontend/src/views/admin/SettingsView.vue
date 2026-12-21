@@ -36,7 +36,7 @@
                   <Icon :name="tab.icon" size="sm" />
                 </span>
                 <span class="settings-tab-label">{{
-                  t(`admin.settings.tabs.${tab.key}`)
+                  t(tab.key === "tickets" ? "tickets.settings" : `admin.settings.tabs.${tab.key}`)
                 }}</span>
               </button>
             </div>
@@ -47,7 +47,9 @@
 
         <SEOSettingsView v-if="seoOpened" v-show="activeTab === 'seo'" :active="activeTab === 'seo'" :general-saving="saving" role="tabpanel" aria-labelledby="settings-tab-seo" />
 
-      <form v-show="activeTab !== 'seo'" id="system-settings-form" @submit.prevent="saveSettings" class="space-y-6" novalidate>
+        <TicketSettings v-if="activeTab === 'tickets'" />
+
+      <form v-show="activeTab !== 'seo' && activeTab !== 'tickets'" id="system-settings-form" @submit.prevent="saveSettings" class="space-y-6" novalidate>
         <!-- Tab: Security — Admin API Key -->
         <div v-show="activeTab === 'security'" class="space-y-6">
           <AdminAccessKeysSettings />
@@ -9117,6 +9119,7 @@ import { useChannelDetectionStore } from "@/stores/channelDetection";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
+import TicketSettings from '@/components/tickets/TicketSettings.vue';
 import SEOSettingsView from "@/views/admin/settings/SEOSettingsView.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
@@ -9198,16 +9201,16 @@ type SettingsTab =
   | "payment"
   | "email"
   | "backup"
-  | "seo";
-const props = defineProps<{ initialTab?: "general" | "seo" }>();
+  | "seo" | "tickets";
+const props = defineProps<{ initialTab?: "general" | "seo" | "tickets" }>();
 const activeTab = ref<SettingsTab>(props.initialTab ?? "general");
 const seoOpened = ref(activeTab.value === "seo");
 const router = inject(routerKey, null);
 watch(() => props.initialTab, (tab) => {
-  if (tab === "seo") {
+  if (tab === "tickets") { activeTab.value = "tickets"; } else if (tab === "seo") {
     activeTab.value = "seo";
     seoOpened.value = true;
-  } else if (activeTab.value === "seo") {
+  } else if (activeTab.value === "seo" || activeTab.value === "tickets") {
     activeTab.value = "general";
   }
 });
@@ -9221,6 +9224,7 @@ const settingsTabs = [
   { key: "gateway" as SettingsTab, icon: "server" as const },
   { key: "payment" as SettingsTab, icon: "creditCard" as const },
   { key: "email" as SettingsTab, icon: "mail" as const },
+  { key: "tickets" as SettingsTab, icon: "chat" as const },
   { key: "backup" as SettingsTab, icon: "database" as const },
 ];
 
@@ -9234,15 +9238,14 @@ const settingsTabKeyboardActions = {
 } as const;
 
 function selectSettingsTab(tab: SettingsTab): void {
-  const wasSEO = activeTab.value === "seo";
+  const previous = activeTab.value;
   activeTab.value = tab;
-  const isSEO = tab === "seo";
-  if (isSEO) seoOpened.value = true;
-  if (router && (wasSEO !== isSEO)) {
+  if (tab === "seo") seoOpened.value = true;
+  if (router && (previous === "seo" || previous === "tickets" || tab === "seo" || tab === "tickets")) {
     const current = router.currentRoute.value;
     const query = { ...current.query };
-    if (isSEO) query.tab = "seo";
-    else if (query.tab === "seo") delete query.tab;
+    if (tab === "seo" || tab === "tickets") query.tab = tab;
+    else if (query.tab === "seo" || query.tab === "tickets") delete query.tab;
     void router.replace({ path: current.path, query, hash: current.hash });
   }
 }

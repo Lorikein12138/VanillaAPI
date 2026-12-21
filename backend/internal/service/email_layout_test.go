@@ -27,6 +27,7 @@ func TestNotificationEmailOfficialVisualTemplates(t *testing.T) {
 		NotificationEmailEventContentModerationViolation:  {"Risk control notice", "账户风控提醒", true, []string{"{{moderation_category}} / {{moderation_score}}", "{{violation_count}} / {{ban_threshold}}"}},
 		NotificationEmailEventContentModerationDisabled:   {"Account disabled", "账户已被禁用", true, []string{"{{moderation_category}} / {{moderation_score}}", "{{violation_count}} / {{ban_threshold}}"}},
 		NotificationEmailEventCyberPolicyNotice:           {"Cyber-security policy notice", "网络安全策略拦截提醒", true, []string{"{{model}}", "{{upstream_message}}", "word-break:break-all"}},
+		NotificationEmailEventTicketActivity:              {"Ticket activity", "工单动态", false, []string{"{{ticket_number}}", "{{ticket_event}}", `href="{{ticket_url}}"`}},
 		NotificationEmailEventOpsAlert:                    {"Ops alert", "运维告警", true, []string{"{{rule_name}}", "{{metric_value}}", "{{operator}} {{threshold_value}}", "{{triggered_at}}", `<th scope="row"`}},
 		NotificationEmailEventOpsScheduledReport:          {"{{report_name}}", "{{report_name}}", false, []string{"{{report_total_requests}}", "{{report_sla}}", "{{report_latency_p99}}", "{{report_tps_avg}}", `display: {{report_summary_display}};`, `display: {{report_detail_display}};">{{report_html}}</div>`, `<th scope="row"`}},
 	}

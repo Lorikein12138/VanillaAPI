@@ -1233,6 +1233,11 @@ func applyPendingOAuthBindingTx(
 	}
 
 	updateIdentity := tx.Client().AuthIdentity.UpdateOneID(identity.ID).SetMetadata(metadata)
+	if session.ProviderType == "oidc" &&
+		pendingSessionStringValue(session.UpstreamIdentityClaims, "email_verification_source") == "verified_oauth" &&
+		pendingSessionStringValue(session.UpstreamIdentityClaims, "verified_notification_email") != "" {
+		updateIdentity = updateIdentity.SetVerifiedAt(time.Now().UTC())
+	}
 	if issuer := oauthIdentityIssuer(session); issuer != nil {
 		updateIdentity = updateIdentity.SetIssuer(strings.TrimSpace(*issuer))
 	}

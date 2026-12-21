@@ -390,6 +390,7 @@ const eventDisplayMeta: Record<string, EventDisplayMeta> = {
     timing: "内容审计违规次数达到封禁阈值并自动禁用用户账号时发送。",
     categoryLabel: "风控",
   },
+  "ticket.activity": { label: "工单动态", timing: "启用工单邮件后向当前授权且邮箱已验证的收件人发送。", categoryLabel: "工单" },
   "ops.alert": {
     label: "运维告警",
     timing: "运维监控规则触发告警并满足邮件通知配置时发送给运维收件人。",
@@ -453,6 +454,7 @@ const eventDisplayMetaEn: Record<string, EventDisplayMeta> = {
     timing: "Sent when content moderation reaches the ban threshold and automatically disables the user account.",
     categoryLabel: "Risk Control",
   },
+  "ticket.activity": { label: "Ticket activity", timing: "Sent to currently eligible and verified recipients when ticket email notifications are enabled.", categoryLabel: "Tickets" },
   "ops.alert": {
     label: "Ops Alert",
     timing: "Sent to ops recipients when an ops monitoring rule fires and email notification settings allow it.",

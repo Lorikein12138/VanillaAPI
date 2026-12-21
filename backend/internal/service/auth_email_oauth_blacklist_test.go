@@ -6,13 +6,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/stretchr/testify/require"
 )
 
 func TestLoginOrRegisterVerifiedEmailOAuth_BlacklistedExistingUserCanStillSignIn(t *testing.T) {
-	svc, repo, _ := newAuthServiceForEmailBindWithRefreshCache(t, map[string]string{
+	svc, repo, client := newAuthServiceForEmailBindWithRefreshCache(t, map[string]string{
 		service.SettingKeyRegistrationEnabled:        "true",
 		service.SettingKeyRegistrationEmailBlacklist: `["kept.user@gmail.com"]`,
 	}, nil, nil, newEmailBindRefreshTokenCacheStub())
@@ -28,15 +29,21 @@ func TestLoginOrRegisterVerifiedEmailOAuth_BlacklistedExistingUserCanStillSignIn
 	require.NoError(t, repo.Create(ctx, existing))
 
 	tokens, user, err := svc.LoginOrRegisterVerifiedEmailOAuth(ctx, service.EmailOAuthIdentityInput{
-		ProviderType:    "github",
-		ProviderSubject: "gh-kept-user",
-		Email:           "kept.user@gmail.com",
-		EmailVerified:   true,
-		Username:        "kept",
+		ProviderType:     "github",
+		ProviderSubject:  "gh-kept-user",
+		Email:            "kept.user@gmail.com",
+		EmailVerified:    true,
+		Username:         "kept",
+		UpstreamMetadata: map[string]any{"email": "different@example.com", "email_verified": false},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, tokens)
 	require.Equal(t, existing.ID, user.ID)
+	identity, err := client.AuthIdentity.Query().Where(authidentity.UserIDEQ(user.ID), authidentity.ProviderTypeEQ("github")).Only(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, identity.VerifiedAt)
+	require.Equal(t, user.Email, identity.Metadata["email"])
+	require.Equal(t, true, identity.Metadata["email_verified"])
 }
 
 func TestLoginOrRegisterVerifiedEmailOAuth_BlacklistedNewEmailRejected(t *testing.T) {

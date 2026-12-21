@@ -125,6 +125,7 @@ func (s *AuthService) RegisterOAuthEmailAccount(
 		slog.Error("oauth email register: verify code failed", "email", email, "error", err.Error())
 		return nil, nil, err
 	}
+	ctx = context.WithValue(ctx, verifiedRegistrationEmailKey{}, email)
 
 	if _, err := s.validateOAuthRegistrationInvitation(ctx, invitationCode); err != nil {
 		slog.Error("oauth email register: invitation failed", "email", email, "error", err.Error())

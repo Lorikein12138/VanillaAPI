@@ -163,7 +163,11 @@ func (r *userRepository) create(ctx context.Context, userIn *service.User, guard
 	if err := r.syncUserAllowedGroupsWithClient(txCtx, txClient, created.ID, userIn.AllowedGroups); err != nil {
 		return err
 	}
-	if err := ensureEmailAuthIdentityWithClient(txCtx, txClient, created.ID, created.Email, "user_repo_create"); err != nil {
+	identitySource := "user_repo_create"
+	if service.VerifiedRegistrationEmail(txCtx, created.Email) {
+		identitySource = "auth_service_verified_registration"
+	}
+	if err := ensureEmailAuthIdentityWithClient(txCtx, txClient, created.ID, created.Email, identitySource); err != nil {
 		return err
 	}
 
