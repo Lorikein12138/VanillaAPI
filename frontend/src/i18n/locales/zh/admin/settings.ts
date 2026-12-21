@@ -846,6 +846,8 @@ export default {
         maxAmount: '最高金额',
         dailyLimit: '每日限额',
         balanceRechargeMultiplier: '余额充值倍率',
+        actualPaymentCredit: '按实际付款金额到账',
+        actualPaymentCreditHint: '开启后，新建余额充值订单按易支付渠道确认的实际付款金额结算，手续费、充值倍率及优惠规则继续生效。浮动订单退款需人工处理。',
         balanceRechargeMultiplierHint: '用户每支付 1 CNY 可获得多少站内余额，单位为 {symbol}（最多 6 位小数，可按实时汇率配置）',
         balanceRechargePreview: '预览：1 CNY = {symbol}{usd}',
         subscriptionUsdToCnyRate: '订阅 CNY 换算汇率',

@@ -251,3 +251,61 @@ func TestEasyPayNotifyAllowsFreeTextNameOnly(t *testing.T) {
 		}
 	}
 }
+func TestEasyPayActualMoneyQueryEvidence(t *testing.T) {
+	cases := []struct{ name, body, want string }{
+		{"up", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"paid"}`, "10.01"},
+		{"down numeric", `{"code":1,"pid":"1001","out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":9.99,"status":1}`, "9.99"},
+		{"legacy", `{"code":1,"money":"10.00","status":1}`, ""},
+		{"legacy conflicting identity", `{"code":1,"pid":"wrong","status":1,"money":"10.00"}`, "invalid"},
+		{"legacy conflicting original", `{"code":1,"status":1,"money":"10.00","data":{"money":"10.01"}}`, "invalid"},
+		{"legacy conflicting trade", `{"code":1,"status":1,"money":"10.00","trade_no":"2026101600001","data":{"trade_no":"other"}}`, "invalid"},
+		{"extension missing actual", `{"code":1,"status":1,"order_status":"paid","money":"10.00"}`, "invalid"},
+		{"legacy contradictory status", `{"code":1,"status":1,"data":{"status":0},"money":"10.00"}`, "invalid"},
+		{"legacy fraction", `{"code":1,"status":1,"money":"10.001"}`, "invalid"},
+		{"invalid fraction", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.001","status":1}`, "invalid"},
+		{"foreign merchant", `{"code":1,"pid":1002,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1}`, "invalid"},
+		{"missing identity", `{"code":1,"money":"10.00","actual_money":"10.01","status":1}`, "invalid"},
+		{"conflicting paid state", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"pending"}`, "invalid"},
+		{"null", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":null,"status":1}`, "invalid"},
+		{"paid with timeout reason", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"paid","expire_reason":"timeout"}`, "invalid"},
+		{"paid with cancelled reason", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"paid","expire_reason":"cancelled"}`, "invalid"},
+		{"paid with empty reason", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"paid","expire_reason":""}`, "10.01"},
+		{"paid with null reason", `{"code":1,"pid":1001,"out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"paid","expire_reason":null}`, "10.01"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prov, _ := newConfirmTestEasyPay(t, tc.body, http.StatusOK)
+			n := confirmTestNotification()
+			if err := prov.ConfirmNotification(context.Background(), n); err != nil {
+				t.Fatal(err)
+			}
+			if n.Metadata["actual_money"] != tc.want || n.Metadata["easypay_order_confirmed"] != "true" || n.Amount != 10 {
+				t.Fatalf("unexpected confirmation: %+v", n)
+			}
+			resp, err := prov.QueryOrder(context.Background(), n.OrderID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.Metadata["actual_money"] != tc.want || resp.Metadata["easypay_order_confirmed"] != "true" || (tc.name != "legacy fraction" && resp.Amount != 10) {
+				t.Fatalf("unexpected query: %+v", resp)
+			}
+		})
+	}
+}
+
+func TestEasyPayConfirmNotificationPreservesExactMonetaryEvidence(t *testing.T) {
+	provider, _ := newConfirmTestEasyPay(t, `{"code":1,"pid":"1001","out_trade_no":"sub2_ORDER1","trade_no":"2026101600001","money":"10.00","actual_money":"10.01","status":1,"order_status":"paid"}`, http.StatusOK)
+	for _, tc := range []struct{ raw, expected string }{
+		{"money=10.00", "10.00"},
+		{"money=10.000", "invalid"},
+	} {
+		n := confirmTestNotification()
+		n.RawData = tc.raw
+		if err := provider.ConfirmNotification(context.Background(), n); err != nil {
+			t.Fatal(err)
+		}
+		if n.Metadata["easypay_query_money"] != "10.00" || n.Metadata["easypay_callback_money"] != tc.expected || n.Metadata["easypay_query_order"] != n.OrderID {
+			t.Fatalf("unexpected evidence: %v", n.Metadata)
+		}
+	}
+}

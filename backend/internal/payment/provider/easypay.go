@@ -347,7 +347,7 @@ func (e *EasyPay) QueryOrder(ctx context.Context, tradeNo string) (*payment.Quer
 		TradeNo:         responseTradeNo,
 		Status:          result.status,
 		Amount:          amount,
-		Metadata:        e.MerchantIdentityMetadata(),
+		Metadata:        e.querySettlementMetadata(result),
 	}, nil
 }
 
@@ -358,6 +358,12 @@ type easyPayQueryResult struct {
 	status          string
 	money           string
 	tradeNo         string
+	explicitTradeNo string
+	actualMoney     string
+	originalMoney   string
+	orderID         string
+	extended        bool
+	unpaidVerified  bool
 }
 
 type easyPayQueryData struct {
@@ -365,7 +371,10 @@ type easyPayQueryData struct {
 	Status       json.RawMessage `json:"status"`
 	OrderStatus  json.RawMessage `json:"order_status"`
 	ExpireReason json.RawMessage `json:"expire_reason"`
+	ExpiresAt    json.RawMessage `json:"expires_at"`
 	Money        json.RawMessage `json:"money"`
+	ActualMoney  json.RawMessage `json:"actual_money"`
+	PID          json.RawMessage `json:"pid"`
 	TradeNo      json.RawMessage `json:"trade_no"`
 	OutTradeNo   json.RawMessage `json:"out_trade_no"`
 }
@@ -445,11 +454,18 @@ func (e *EasyPay) queryOrder(ctx context.Context, outTradeNo string) (*easyPayQu
 	}
 
 	status, pendingVerified := easyPayExtendedQueryStatus(status, resp.easyPayQueryData, resp.Data)
+	evidence := e.querySettlementEvidence(outTradeNo, status == payment.ProviderStatusPaid, resp.easyPayQueryData, resp.Data)
 	return &easyPayQueryResult{
 		pendingVerified: pendingVerified,
 		status:          status,
 		money:           easyPayJSONScalar(pickEasyPayJSON(resp.Money, resp.Data.Money)),
 		tradeNo:         easyPayJSONScalar(pickEasyPayJSON(resp.TradeNo, resp.Data.TradeNo)),
+		explicitTradeNo: evidence.trade,
+		actualMoney:     evidence.actual,
+		originalMoney:   evidence.original,
+		orderID:         outTradeNo,
+		extended:        evidence.extended,
+		unpaidVerified:  evidence.valid && (pendingVerified || status == payment.ProviderStatusExpired || status == payment.ProviderStatusCancelled),
 	}, nil
 }
 
@@ -465,11 +481,13 @@ func (e *EasyPay) ConfirmNotification(ctx context.Context, n *payment.PaymentNot
 	if err != nil {
 		return fmt.Errorf("easypay confirm: %w", err)
 	}
+	// Retain evidence from this authenticated query even if confirmation fails.
+	n.Metadata = e.querySettlementMetadata(result)
 	if result.status != payment.ProviderStatusPaid {
 		return fmt.Errorf("easypay confirm: upstream reports order %s as not paid", n.OrderID)
 	}
 	queriedAmount, err := strconv.ParseFloat(result.money, 64)
-	if err != nil || math.Abs(queriedAmount-n.Amount) > easypayAmountTolerance {
+	if err != nil || math.IsNaN(queriedAmount) || math.IsInf(queriedAmount, 0) || math.Abs(queriedAmount-n.Amount) > easypayAmountTolerance {
 		return fmt.Errorf("easypay confirm: amount mismatch: notified %v, upstream %q", n.Amount, result.money)
 	}
 	if result.tradeNo != "" {
@@ -478,6 +496,15 @@ func (e *EasyPay) ConfirmNotification(ctx context.Context, n *payment.PaymentNot
 		}
 		n.TradeNo = result.tradeNo
 	}
+	callbackMoney := strconv.FormatFloat(n.Amount, 'f', -1, 64)
+	if n.RawData != "" {
+		if values, parseErr := url.ParseQuery(n.RawData); parseErr == nil {
+			callbackMoney = values.Get("money")
+		} else {
+			callbackMoney = ""
+		}
+	}
+	n.Metadata["easypay_callback_money"] = canonicalEasyPaySettlementMoney(callbackMoney)
 	return nil
 }
 

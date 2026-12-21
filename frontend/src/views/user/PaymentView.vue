@@ -21,6 +21,7 @@
             :order-id="paymentState.orderId"
             :amount="paymentState.amount"
             :pay-amount="paymentState.payAmount"
+            :actual-payment-credit="paymentState.actualPaymentCredit"
             :qr-code="paymentState.qrCode"
             :payment-info="paymentState.paymentInfo"
             :expires-at="paymentState.expiresAt"
@@ -541,6 +542,7 @@ function onPaymentOrderUpdated(order: import('@/types/payment').PaymentOrder) {
     ...paymentState.value,
     amount: order.amount,
     payAmount: order.pay_amount,
+    actualPaymentCredit: order.original_pay_amount != null,
     paymentInfo: normalizePaymentInfo(order.payment_info) ?? null,
     qrCode: '',
     payUrl: safeCashierUrl(order.pay_url),
@@ -1086,6 +1088,12 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       return
     }
 
+    if (decision.kind === 'settled') {
+      paymentState.value = decision.paymentState
+      await onPaymentSuccess()
+      return
+    }
+
     if (decision.kind === 'unhandled') {
       applyScenarioError({ reason: 'UNHANDLED_PAYMENT_SCENARIO' }, visibleMethod)
       return
@@ -1271,6 +1279,12 @@ async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackCo
       stripePopupUrl: stripeRouteUrl,
       stripeRouteUrl,
     })
+
+    if (decision.kind === 'settled') {
+      paymentState.value = decision.paymentState
+      await onPaymentSuccess()
+      return true
+    }
 
     if (decision.kind !== 'qr_waiting' || (!decision.paymentState.qrCode && !decision.paymentState.paymentInfo)) {
       return false

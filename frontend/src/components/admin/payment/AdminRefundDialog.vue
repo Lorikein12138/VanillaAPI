@@ -39,7 +39,7 @@
         </div>
         <div class="mt-1 flex justify-between text-sm">
           <span class="text-gray-500 dark:text-gray-400">{{ t(refundFloatingAmount ? 'payment.orders.orderedAmount' : 'payment.orders.payAmount') }}</span>
-          <span class="font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol }}{{ order?.pay_amount?.toFixed(2) }}</span>
+          <span class="font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol }}{{ order ? orderedPaymentAmount(order).toFixed(2) : '' }}</span>
         </div>
         <div v-if="order && refundFloatingAmount" class="mt-1 flex justify-between text-sm">
           <span class="text-gray-500 dark:text-gray-400">{{ t(actualPaymentLabelKey(order.status)) }}</span>
@@ -176,7 +176,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { PaymentOrder } from '@/types/payment'
 import { formatOrderDateTime, orderCreditSymbol } from '@/components/payment/orderUtils'
 import { currencySymbol } from '@/components/payment/currency'
-import { actualPaymentLabelKey, getFloatingPaymentAmount } from '@/components/payment/paymentFlow'
+import { actualPaymentLabelKey, getOrderFloatingPaymentAmount, orderedPaymentAmount } from '@/components/payment/paymentFlow'
 
 const { t } = useI18n()
 
@@ -198,7 +198,7 @@ const creditedAmountSymbol = computed(getSiteCurrencySymbol)
 const orderAmountSymbol = computed(() => orderCreditSymbol(props.order?.order_type))
 
 const paymentAmountSymbol = computed(() => currencySymbol(props.order?.currency))
-const refundFloatingAmount = computed(() => getFloatingPaymentAmount(props.order?.pay_amount, props.order?.payment_info))
+const refundFloatingAmount = computed(() => getOrderFloatingPaymentAmount(props.order))
 
 const form = reactive({
   amount: 0,

@@ -3,7 +3,7 @@
     <div v-if="!outcome && !paymentBlocked && paymentInfo" class="card space-y-2 p-4 text-center" data-test="payment-amounts">
       <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.actualAmount') }}</p>
       <p class="text-3xl font-semibold tabular-nums text-gray-950 dark:text-white" data-test="actual-amount">{{ currencySymbol(paymentCurrency) }}{{ paymentInfo.actual_amount }}</p>
-      <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.qr.amountSeparation', { ordered: displayPaymentAmount, credited: creditedAmountSymbol + creditedAmount.toFixed(2) }) }}</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400">{{ t((serverOrder ? serverOrder.original_pay_amount != null : props.actualPaymentCredit) ? 'payment.qr.estimatedAmountSeparation' : 'payment.qr.amountSeparation', { ordered: displayPaymentAmount, credited: creditedAmountSymbol + creditedAmount.toFixed(2) }) }}</p>
     </div>
     <!-- ═══ Terminal States: show result, user clicks to return ═══ -->
 
@@ -36,7 +36,7 @@
               </div>
               <div class="flex justify-between">
                 <span class="text-gray-500 dark:text-gray-400">{{ t(paidFloatingAmount ? 'payment.orders.orderedAmount' : 'payment.orders.payAmount') }}</span>
-                <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(paidOrder.pay_amount, paidOrder.currency) }}</span>
+                <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(orderedPaymentAmount(paidOrder), paidOrder.currency) }}</span>
               </div>
               <div v-if="paidFloatingAmount" class="flex justify-between" data-test="actual-paid-amount">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.actualPaidAmount') }}</span>
@@ -257,7 +257,7 @@ import { isMobileDevice } from '@/utils/device'
 import { getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
 import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 import type { PaymentInfo, PaymentOrder } from '@/types/payment'
-import { getFloatingPaymentAmount, normalizePaymentInfo, safeCashierUrl } from './paymentFlow'
+import { getOrderFloatingPaymentAmount, orderedPaymentAmount, normalizePaymentInfo, safeCashierUrl } from './paymentFlow'
 import Icon from '@/components/icons/Icon.vue'
 import QRCode from 'qrcode'
 import alipayIcon from '@/assets/icons/alipay.svg'
@@ -273,6 +273,7 @@ const props = defineProps<{
   orderId: number
   amount?: number
   payAmount?: number
+  actualPaymentCredit?: boolean
   qrCode: string
   expiresAt: string
   paymentType: string
@@ -320,7 +321,7 @@ const cashierUrl = computed(() => {
 const remainingSeconds = ref(0)
 const cancelling = ref(false)
 const paidOrder = ref<PaymentOrder | null>(null)
-const paidFloatingAmount = computed(() => getFloatingPaymentAmount(paidOrder.value?.pay_amount, paidOrder.value?.payment_info))
+const paidFloatingAmount = computed(() => getOrderFloatingPaymentAmount(paidOrder.value))
 const deepLinkState = ref<AlipayDeepLinkState>('idle')
 const deepLinkFallbackVisible = ref(false)
 const paymentCurrency = computed(() => normalizePaymentCurrency(serverOrder.value?.currency ?? props.currency))

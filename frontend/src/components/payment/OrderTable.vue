@@ -19,7 +19,7 @@
         <span v-if="row.fee_rate > 0" class="ml-1 text-xs text-gray-400" :title="t('payment.orders.fee') + ': ' + row.fee_rate + '%'">
           ({{ t('payment.orders.fee') }} {{ row.fee_rate }}%)
         </span>
-        <div v-if="floatingAmounts.has(row.id)" class="text-xs text-gray-500" data-test="order-ordered-amount">{{ t('payment.orders.orderedAmount') }}: {{ paymentAmountSymbol(row) }}{{ value.toFixed(2) }}</div>
+        <div v-if="floatingAmounts.has(row.id)" class="text-xs text-gray-500" data-test="order-ordered-amount">{{ t('payment.orders.orderedAmount') }}: {{ paymentAmountSymbol(row) }}{{ orderedPaymentAmount(row).toFixed(2) }}</div>
         <div v-if="floatingAmounts.has(row.id) || row.amount !== row.pay_amount || (row.bonus_amount ?? 0) > 0" class="text-xs text-gray-500">
           {{ t(row.order_type === 'balance' ? 'payment.orders.creditedAmount' : 'payment.orders.amount') }}: {{ orderCreditSymbol(row.order_type) }}{{ row.amount.toFixed(2) }}
           <span v-if="(row.bonus_amount ?? 0) > 0" class="ml-1 text-amber-600 dark:text-amber-400">
@@ -52,7 +52,7 @@ import type { Column } from '@/components/common/types'
 import DataTable from '@/components/common/DataTable.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import { currencySymbol } from '@/components/payment/currency'
-import { actualPaymentLabelKey, getFloatingPaymentAmount } from './paymentFlow'
+import { actualPaymentLabelKey, getOrderFloatingPaymentAmount, orderedPaymentAmount } from './paymentFlow'
 import { orderCreditSymbol } from './orderUtils'
 
 const { t } = useI18n()
@@ -74,7 +74,7 @@ function paymentAmountSymbol(order: PaymentOrder): string {
 const floatingAmounts = computed(() => {
   const amounts = new Map<number, string>()
   for (const order of props.orders) {
-    const actual = getFloatingPaymentAmount(order.pay_amount, order.payment_info)
+    const actual = getOrderFloatingPaymentAmount(order)
     if (actual) amounts.set(order.id, actual)
   }
   return amounts

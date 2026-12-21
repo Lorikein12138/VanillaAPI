@@ -195,3 +195,31 @@ func valueOrEmpty(v *string) string {
 	}
 	return *v
 }
+func TestCreateOrderSnapshotsActualPaymentCreditOnlyForEasyPayBalance(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		key, typ      string
+		enabled, want bool
+	}{
+		{payment.TypeEasyPay, payment.OrderTypeBalance, true, true},
+		{payment.TypeEasyPay, payment.OrderTypeBalance, false, false},
+		{payment.TypeAlipay, payment.OrderTypeBalance, true, false},
+		{payment.TypeEasyPay, payment.OrderTypeSubscription, true, false},
+	} {
+		t.Run(tc.key+tc.typ+strconv.FormatBool(tc.enabled), func(t *testing.T) {
+			client := newPaymentConfigServiceTestClient(t)
+			user, err := client.User.Create().SetEmail("actual-snapshot@example.com").SetPasswordHash("hash").SetUsername("actual-snapshot").Save(ctx)
+			require.NoError(t, err)
+			svc := &PaymentService{entClient: client}
+			order, err := svc.createOrderInTx(ctx, CreateOrderRequest{UserID: user.ID, PaymentType: payment.TypeAlipay, OrderType: tc.typ}, &User{ID: user.ID, Email: user.Email, Username: user.Username}, nil, &PaymentConfig{ActualPaymentCredit: tc.enabled},
+				5, 5, 0, 5, 0, &payment.InstanceSelection{InstanceID: "11", ProviderKey: tc.key})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, actualPaymentCreditEnabled(order))
+			if tc.want {
+				require.Equal(t, 5.0, *PaymentOrderOriginalPayAmount(order))
+			} else {
+				require.Nil(t, PaymentOrderOriginalPayAmount(order))
+			}
+		})
+	}
+}

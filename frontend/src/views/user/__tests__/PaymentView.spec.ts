@@ -605,6 +605,26 @@ describe('PaymentView checkout quick amounts', () => {
     expect(getCheckoutInfo).toHaveBeenCalledTimes(1)
   })
 
+  it('opens the payment result when the create response has already settled', async () => {
+    const wrapper = await mountRecharge()
+    routerPush.mockClear()
+    createOrder.mockResolvedValue({
+      order_id: 42,
+      amount: 5.01,
+      pay_amount: 5.01,
+      original_pay_amount: 5,
+      status: 'COMPLETED',
+      out_trade_no: 'actual-order-42',
+      resume_token: 'resume-42',
+    })
+    await wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 5)
+    await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
+    await flushPromises()
+    expect(routerPush).toHaveBeenCalledWith({ path: '/payment/result', query: {
+      order_id: '42', out_trade_no: 'actual-order-42', resume_token: 'resume-42',
+    } })
+  })
+
   it.each([
     { mode: 'popup', reopen: false, shouldClose: true },
     { mode: 'popup', reopen: true, shouldClose: true },

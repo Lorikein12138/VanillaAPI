@@ -22,6 +22,7 @@ const VISIBLE_METHOD_ALIASES = {
 export type VisiblePaymentMethod = 'alipay' | 'wxpay' | 'stripe' | 'airwallex'
 export type StripeVisibleMethod = 'alipay' | 'wechat_pay'
 export type PaymentLaunchKind =
+  | 'settled'
   | 'qr_waiting'
   | 'alipay_deep_link'
   | 'redirect_waiting'
@@ -48,6 +49,7 @@ export interface PaymentRecoverySnapshot {
   payAmount: number
   orderType: OrderType | ''
   paymentMode: string
+  actualPaymentCredit?: boolean
   resumeToken: string
   alipayMobilePrecreateDeepLink?: boolean
   /** null preserves a present but invalid/withdrawn contract and blocks legacy QR. */
@@ -165,6 +167,25 @@ export function getFloatingPaymentAmount(payAmount: unknown, paymentInfo: unknow
   return actual !== ordered ? actual : undefined
 }
 
+type FloatingPaymentOrder = {
+  pay_amount?: number
+  original_pay_amount?: number
+  paid_at?: string
+  payment_info?: PaymentInfo
+}
+
+export function orderedPaymentAmount(order: FloatingPaymentOrder): number {
+  return order.original_pay_amount ?? order.pay_amount ?? 0
+}
+
+export function getOrderFloatingPaymentAmount(order?: FloatingPaymentOrder | null): string | undefined {
+  if (!order) return undefined
+  if (order.original_pay_amount != null && order.paid_at) {
+    return order.pay_amount !== order.original_pay_amount ? order.pay_amount?.toFixed(2) : undefined
+  }
+  return getFloatingPaymentAmount(order.pay_amount, order.payment_info)
+}
+
 export function normalizeVisibleMethod(method: string): VisiblePaymentMethod | '' {
   const normalized = VISIBLE_METHOD_ALIASES[method.trim() as keyof typeof VISIBLE_METHOD_ALIASES]
   return normalized ?? ''
@@ -234,12 +255,18 @@ export function decidePaymentLaunch(
     countryCode: result.country_code || '',
     paymentEnv: result.payment_env || '',
     payAmount: result.pay_amount,
+    actualPaymentCredit: result.original_pay_amount != null,
     orderType: context.orderType,
     paymentMode: (result.payment_mode || '').trim(),
     resumeToken: result.resume_token || '',
     alipayMobilePrecreateDeepLink: result.alipay_mobile_precreate_deep_link === true,
     paymentInfo: normalizePaymentInfo(result.payment_info),
   }, context.now)
+
+  if (result.original_pay_amount != null && (result.settled_base_amount != null ||
+    result.status === 'PAID' || result.status === 'RECHARGING' || result.status === 'COMPLETED')) {
+    return { kind: 'settled', paymentState: baseState, recovery: baseState }
+  }
 
   if (visibleMethod === 'airwallex' && baseState.clientSecret && baseState.intentId) {
     if (!context.airwallexRouteUrl) {
@@ -412,6 +439,7 @@ export function readPaymentRecoverySnapshot(
       countryCode: parsed.countryCode || '',
       paymentEnv: parsed.paymentEnv || '',
       payAmount: parsed.payAmount,
+      actualPaymentCredit: parsed.actualPaymentCredit === true,
       orderType: parsed.orderType === 'subscription' ? 'subscription' : 'balance',
       paymentMode: parsed.paymentMode,
       resumeToken: parsed.resumeToken,

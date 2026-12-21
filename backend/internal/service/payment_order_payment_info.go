@@ -11,6 +11,7 @@ import (
 // PaymentOrderPaymentDetails is shared by authenticated and signed-resume DTOs.
 // It must not be exposed by anonymous out_trade_no lookups.
 type PaymentOrderPaymentDetails struct {
+	PaymentOrderSettlementDetails
 	PayURL      string               `json:"pay_url,omitempty"`
 	QRCode      string               `json:"qr_code,omitempty"`
 	QRCodeImg   string               `json:"qr_code_img,omitempty"`
@@ -26,6 +27,10 @@ func PaymentOrderPaymentPresentation(order *dbent.PaymentOrder) PaymentOrderPaym
 func paymentOrderPaymentPresentationAt(order *dbent.PaymentOrder, now time.Time) PaymentOrderPaymentDetails {
 	var details PaymentOrderPaymentDetails
 	if order == nil {
+		return details
+	}
+	details.PaymentOrderSettlementDetails = PaymentOrderSettlement(order)
+	if details.OriginalPayAmount != nil && order.PaidAt != nil {
 		return details
 	}
 	value, present := order.ProviderSnapshot["payment_info"]

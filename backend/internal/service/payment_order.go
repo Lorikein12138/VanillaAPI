@@ -112,6 +112,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
 		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+			Where(paymentorder.StatusEQ(OrderStatusPending)).
 			SetStatus(OrderStatusFailed).
 			Save(ctx)
 		return nil, err
@@ -181,6 +182,21 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		return nil, err
 	}
 	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
+	if cfg.ActualPaymentCredit && req.OrderType == payment.OrderTypeBalance && sel != nil && sel.ProviderKey == payment.TypeEasyPay {
+		providerSnapshot["actual_payment_credit"] = true
+		providerSnapshot["original_pay_amount"] = strconv.FormatFloat(payAmount, 'f', 2, 64)
+		providerSnapshot["recharge_multiplier"] = strconv.FormatFloat(normalizeBalanceRechargeMultiplier(cfg.BalanceRechargeMultiplier), 'f', -1, 64)
+		providerSnapshot["recharge_fee_rate"] = strconv.FormatFloat(feeRate, 'f', -1, 64)
+		mode, _ := NormalizeRechargeBonusMode(cfg.RechargeBonusMode)
+		percent := quoteRechargeBonus(cfg, req.Amount, payment.DefaultPaymentCurrency).Percent
+		if tier, matched := matchRechargeBonusTier(cfg.RechargeBonusTiers, req.Amount); matched {
+			if mode == RechargeBonusModeBonus || (tier.BonusPercent < 100 && calculateDiscountedPayBase(req.Amount, tier.BonusPercent, payment.DefaultPaymentCurrency) > 0) {
+				percent = tier.BonusPercent
+			}
+		}
+		providerSnapshot["recharge_bonus_mode"] = mode
+		providerSnapshot["recharge_bonus_percent"] = strconv.FormatFloat(percent, 'f', -1, 64)
+	}
 	selectedInstanceID := ""
 	selectedProviderKey := ""
 	if sel != nil {
@@ -479,15 +495,28 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		SetNillableQrCode(psNilIfEmpty(pr.QRCode)).
 		SetNillableProviderInstanceID(psNilIfEmpty(sel.InstanceID)).
 		SetNillableProviderKey(psNilIfEmpty(sel.ProviderKey))
-	if pr.PaymentInfo != nil {
-		snapshot := make(map[string]any, len(order.ProviderSnapshot)+1)
+	if pr.PaymentInfo != nil || actualPaymentCreditEnabled(order) {
+		snapshot := make(map[string]any, len(order.ProviderSnapshot)+2)
 		for key, value := range order.ProviderSnapshot {
 			snapshot[key] = value
 		}
-		snapshot["payment_info"] = pr.PaymentInfo
-		update.SetProviderSnapshot(snapshot).ClearQrCode().ClearQrCodeImg()
+		if pr.PaymentInfo != nil {
+			snapshot["payment_info"] = pr.PaymentInfo
+			update.ClearQrCode().ClearQrCodeImg()
+		}
+		if actualPaymentCreditEnabled(order) {
+			snapshot["payment_create_completed"] = true
+			// A callback may have settled while the upstream create request was in flight.
+			update.Where(paymentorder.PaidAtIsNil())
+		}
+		update.SetProviderSnapshot(snapshot)
 	}
+	orderID := order.ID
+	actualCredit := actualPaymentCreditEnabled(order)
 	order, err = update.Save(ctx)
+	if actualCredit && dbent.IsNotFound(err) {
+		order, err = s.entClient.PaymentOrder.Get(ctx, orderID)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("update order with payment details: %w", err)
 	}
@@ -776,6 +805,10 @@ func buildCreateOrderResponse(order *dbent.PaymentOrder, req CreateOrderRequest,
 		JSAPIPayload: pr.JSAPI,
 		ExpiresAt:    order.ExpiresAt,
 		PaymentMode:  sel.PaymentMode,
+	}
+	resp.PaymentOrderSettlementDetails = PaymentOrderSettlement(order)
+	if actualPaymentCreditEnabled(order) {
+		resp.PayAmount = order.PayAmount
 	}
 	if order.Status != "" {
 		resp.Status = order.Status
