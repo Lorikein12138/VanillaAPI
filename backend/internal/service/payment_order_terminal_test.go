@@ -4,8 +4,10 @@ package service
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -500,4 +502,370 @@ func TestVerifyOrderByOutTradeNoEasyPayTerminalPaidStillFulfillsOnce(t *testing.
 			require.Len(t, f.redeemRepo.useCalls, 1)
 		})
 	}
+}
+func TestVerifyActualPaymentReconcilesOnlyConfirmedPaidAmount(t *testing.T) {
+	for _, tc := range []struct {
+		name, trade, actual string
+		want                float64
+		valid               bool
+	}{
+		{"up", "original-trade", "10.01", 10.01, true},
+		{"down", "original-trade", "9.99", 9.99, true},
+		{"wrong trade", "other-trade", "10.01", 0, false},
+		{"invalid", "original-trade", "10.001", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newEasyPayTerminalFixture(t, "qrcode", terminalQueryBody(`{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"`+tc.trade+`","money":"10.00","actual_money":"`+tc.actual+`"}`))
+			snapshot := f.order.ProviderSnapshot
+			snapshot["actual_payment_credit"] = true
+			snapshot["original_pay_amount"] = "10.00"
+			snapshot["recharge_multiplier"] = "1"
+			snapshot["recharge_fee_rate"] = "0"
+			snapshot["recharge_bonus_mode"] = "bonus"
+			snapshot["recharge_bonus_percent"] = "0"
+			snapshot["payment_info"] = map[string]any{"version": 1, "actual_amount": "10.01"}
+			updated, saveErr := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetProviderSnapshot(snapshot).Save(ctx)
+			require.NoError(t, saveErr)
+			f.order = updated
+			f.redeemRepo.codesByCode[f.order.RechargeCode].Value = tc.want
+			got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, OrderStatusCompleted, got.Status)
+				require.Equal(t, tc.want, got.PayAmount)
+				require.Equal(t, tc.want, f.userRepo.getByIDUser.Balance)
+			} else {
+				requirePaymentVerificationUnavailable(t, got, err)
+				_, err = f.svc.CancelOrder(ctx, f.order.ID, f.order.UserID)
+				require.Error(t, err)
+				persisted, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+				require.NoError(t, err)
+				require.Equal(t, OrderStatusPending, persisted.Status)
+				require.Equal(t, "original-trade", persisted.PaymentTradeNo)
+				require.Zero(t, f.userRepo.getByIDUser.Balance)
+			}
+		})
+	}
+}
+func TestActualPaymentCancelRequiresUnambiguousUnpaidQuery(t *testing.T) {
+	for _, body := range []string{`{"code":1,"status":0,"data":{"status":1}}`, `{"code":1,"status":0,"pid":"wrong"}`, `{"code":1,"status":0,"out_trade_no":"foreign"}`, `invalid`} {
+		t.Run(body, func(t *testing.T) {
+			ctx := context.Background()
+			f := newEasyPayTerminalFixture(t, "popup", terminalQueryBody(body))
+			snapshot := f.order.ProviderSnapshot
+			snapshot["actual_payment_credit"] = true
+			snapshot["original_pay_amount"] = "10.00"
+			_, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetProviderSnapshot(snapshot).Save(ctx)
+			require.NoError(t, err)
+			_, err = f.svc.CancelOrder(ctx, f.order.ID, f.order.UserID)
+			require.Error(t, err)
+			o, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusPending, o.Status)
+		})
+	}
+}
+func TestActualPaymentRecallsPreviouslyObservedExtension(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"code":1,"status":0,"order_status":"pending","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00","actual_money":null}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":1,"status":1,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00"}`))
+	})
+	snapshot := f.order.ProviderSnapshot
+	snapshot["actual_payment_credit"] = true
+	snapshot["original_pay_amount"] = "10.00"
+	snapshot["payment_create_completed"] = true
+	_, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetProviderSnapshot(snapshot).Save(ctx)
+	require.NoError(t, err)
+	got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPending, got.Status)
+	got, err = f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+	requirePaymentVerificationUnavailable(t, got, err)
+	require.Zero(t, f.userRepo.getByIDUser.Balance)
+}
+
+func TestActualPaymentRecallsExtensionEvenWhenAmountInvalid(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":1,"status":1,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00"}`))
+	})
+	snapshot := f.order.ProviderSnapshot
+	snapshot["actual_payment_credit"] = true
+	snapshot["original_pay_amount"] = "10.00"
+	snapshot["payment_create_completed"] = true
+	_, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetProviderSnapshot(snapshot).Save(ctx)
+	require.NoError(t, err)
+	for range 2 {
+		got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+		requirePaymentVerificationUnavailable(t, got, err)
+	}
+	require.Zero(t, f.userRepo.getByIDUser.Balance)
+}
+
+func enableActualTerminalFixture(t *testing.T, f *easyPayTerminalFixture, trade string) {
+	t.Helper()
+	snapshot := f.order.ProviderSnapshot
+	snapshot["actual_payment_credit"] = true
+	snapshot["original_pay_amount"] = "10.00"
+	snapshot["payment_create_completed"] = true
+	snapshot["recharge_multiplier"] = "1"
+	snapshot["recharge_fee_rate"] = "0"
+	snapshot["recharge_bonus_mode"] = "bonus"
+	snapshot["recharge_bonus_percent"] = "0"
+	order, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetPaymentTradeNo(trade).SetProviderSnapshot(snapshot).Save(context.Background())
+	require.NoError(t, err)
+	f.order = order
+}
+
+const ordinaryTerminalPaid = `{"code":1,"status":1,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","money":"10.00"}`
+const actualTerminalPaid = `{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00","actual_money":"10.01"}`
+
+func TestActualPaymentReview2ObservesBeforeQueryRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name, first string
+		retryInCall bool
+	}{
+		{"invalid money and immediate retry", `{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":null,"actual_money":"10.01"}`, true},
+		{"different original amount", `{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"11.00","actual_money":"10.01"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			var calls atomic.Int32
+			f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+				body := actualTerminalPaid
+				switch calls.Add(1) {
+				case 1:
+					body = tc.first
+				case 2:
+					body = ordinaryTerminalPaid
+				}
+				_, _ = w.Write([]byte(body))
+			})
+			enableActualTerminalFixture(t, f, "original-trade")
+			got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+			requirePaymentVerificationUnavailable(t, got, err)
+			if tc.retryInCall {
+				require.Equal(t, int32(2), calls.Load())
+			} else {
+				got, err = f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+				requirePaymentVerificationUnavailable(t, got, err)
+			}
+			require.Zero(t, f.userRepo.getByIDUser.Balance)
+			f.redeemRepo.codesByCode[f.order.RechargeCode].Value = 10.01
+			got, err = f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusCompleted, got.Status)
+			require.Equal(t, 10.01, got.PayAmount)
+			require.Equal(t, 10.01, f.userRepo.getByIDUser.Balance)
+		})
+	}
+}
+
+func signedTerminalNotification(t *testing.T, prov payment.Provider) *payment.PaymentNotification {
+	t.Helper()
+	raw := "money=10.00&out_trade_no=sub2_terminal_sync&pid=test-merchant&trade_no=original-trade&trade_status=TRADE_SUCCESS"
+	sign := md5.Sum([]byte(raw + "test-key"))
+	n, err := prov.VerifyNotification(context.Background(), raw+fmt.Sprintf("&sign=%x&sign_type=MD5", sign), nil)
+	require.NoError(t, err)
+	return n
+}
+
+func TestActualPaymentReview2ObservesBeforeCallbackConfirmationRejection(t *testing.T) {
+	for _, tc := range []struct {
+		name, first  string
+		retryByQuery bool
+	}{
+		{"amount mismatch", `{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"11.00","actual_money":"10.01"}`, false},
+		{"trade mismatch", `{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"other-trade","money":"10.00","actual_money":"10.01"}`, true},
+		{"not yet paid", `{"code":1,"status":0,"order_status":"pending","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00","actual_money":null}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			var calls atomic.Int32
+			f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+				body := actualTerminalPaid
+				switch calls.Add(1) {
+				case 1:
+					body = tc.first
+				case 2:
+					body = ordinaryTerminalPaid
+				}
+				_, _ = w.Write([]byte(body))
+			})
+			enableActualTerminalFixture(t, f, "original-trade")
+			prov, err := f.svc.getOrderProvider(ctx, f.order)
+			require.NoError(t, err)
+			require.Error(t, f.svc.ConfirmNotificationUpstream(ctx, prov, signedTerminalNotification(t, prov)))
+			if tc.retryByQuery {
+				got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+				requirePaymentVerificationUnavailable(t, got, err)
+			} else {
+				n := signedTerminalNotification(t, prov)
+				require.NoError(t, f.svc.ConfirmNotificationUpstream(ctx, prov, n))
+				require.Error(t, f.svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+			}
+			require.Zero(t, f.userRepo.getByIDUser.Balance)
+			f.redeemRepo.codesByCode[f.order.RechargeCode].Value = 10.01
+			n := signedTerminalNotification(t, prov)
+			require.NoError(t, f.svc.ConfirmNotificationUpstream(ctx, prov, n))
+			require.NoError(t, f.svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+			require.Equal(t, 10.01, f.userRepo.getByIDUser.Balance)
+			require.Len(t, f.redeemRepo.useCalls, 1)
+		})
+	}
+}
+
+func TestActualPaymentReview2CancellationChecksLocalOriginalAndTrade(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		cancel     bool
+	}{
+		{"different original", `{"code":1,"status":0,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"999.00"}`, false},
+		{"different trade", `{"code":1,"status":0,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"other-trade","money":"10.00"}`, false},
+		{"nested different trade after empty top", `{"code":1,"status":0,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"","money":"10.00","data":{"trade_no":"other-trade"}}`, false},
+		{"malformed trade", `{"code":1,"status":0,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":{},"money":"10.00"}`, false},
+		{"matching optional values", `{"code":1,"status":0,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10"}`, true},
+		{"legacy absent optional fields", `{"code":1,"status":0}`, true},
+	} {
+		for _, admin := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s admin=%v", tc.name, admin), func(t *testing.T) {
+				ctx := context.Background()
+				var calls atomic.Int32
+				f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+					body := tc.body
+					if calls.Add(1) >= 2 {
+						body = actualTerminalPaid
+					}
+					_, _ = w.Write([]byte(body))
+				})
+				enableActualTerminalFixture(t, f, "original-trade")
+				var err error
+				if admin {
+					_, err = f.svc.AdminCancelOrder(ctx, f.order.ID)
+				} else {
+					_, err = f.svc.CancelOrder(ctx, f.order.ID, f.order.UserID)
+				}
+				order, getErr := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+				require.NoError(t, getErr)
+				if tc.cancel {
+					require.NoError(t, err)
+					require.Equal(t, OrderStatusCancelled, order.Status)
+				} else {
+					require.Equal(t, http.StatusServiceUnavailable, infraerrors.Code(err))
+					require.Equal(t, OrderStatusPending, order.Status)
+				}
+				f.redeemRepo.codesByCode[f.order.RechargeCode].Value = 10.01
+				got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+				require.NoError(t, err)
+				require.Equal(t, OrderStatusCompleted, got.Status)
+				require.Equal(t, 10.01, f.userRepo.getByIDUser.Balance)
+			})
+		}
+	}
+}
+
+func TestActualPaymentReview2QueryWithoutTradeThenSignedCallback(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+		body := ordinaryTerminalPaid
+		if calls.Add(1) > 1 {
+			body = `{"code":1,"status":1,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00"}`
+		}
+		_, _ = w.Write([]byte(body))
+	})
+	enableActualTerminalFixture(t, f, "")
+	got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, got.Status)
+	require.Empty(t, got.PaymentTradeNo)
+	prov, err := f.svc.getOrderProvider(ctx, f.order)
+	require.NoError(t, err)
+	n := signedTerminalNotification(t, prov)
+	require.NoError(t, f.svc.ConfirmNotificationUpstream(ctx, prov, n))
+	require.NoError(t, f.svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+	require.NoError(t, f.svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+	stored, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+	require.NoError(t, err)
+	require.Equal(t, "original-trade", stored.PaymentTradeNo)
+	require.Equal(t, 10.0, f.userRepo.getByIDUser.Balance)
+	require.Len(t, f.redeemRepo.useCalls, 1)
+}
+
+func TestActualPaymentReview2UnsuccessfulRetryStillRecordsExtension(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+		body := ordinaryTerminalPaid
+		switch calls.Add(1) {
+		case 1:
+			body = `{"code":1,"status":1,"money":null}`
+		case 2:
+			body = `{"code":1,"status":1,"order_status":"paid","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":null,"actual_money":"10.01"}`
+		}
+		_, _ = w.Write([]byte(body))
+	})
+	enableActualTerminalFixture(t, f, "original-trade")
+	for range 2 {
+		got, err := f.svc.VerifyOrderByOutTradeNo(ctx, f.order.OutTradeNo, f.order.UserID)
+		requirePaymentVerificationUnavailable(t, got, err)
+	}
+	require.Equal(t, int32(3), calls.Load())
+	require.Zero(t, f.userRepo.getByIDUser.Balance)
+}
+
+func TestActualPaymentReview2ExpiryQueryConflictAndRecovery(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	f := newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+		body := actualTerminalPaid
+		if calls.Add(1) == 1 {
+			body = `{"code":1,"status":0,"order_status":"expired","expire_reason":"timeout","pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"other-trade","money":"10.00"}`
+		}
+		_, _ = w.Write([]byte(body))
+	})
+	enableActualTerminalFixture(t, f, "original-trade")
+	order, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetExpiresAt(time.Now().Add(-time.Second)).Save(ctx)
+	require.NoError(t, err)
+	got, err := f.svc.cancelCore(ctx, order, OrderStatusExpired, "system", "test timeout")
+	require.NoError(t, err)
+	require.Equal(t, checkPaidResultQueryFailed, got)
+	order, err = f.svc.entClient.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPending, order.Status)
+	f.redeemRepo.codesByCode[f.order.RechargeCode].Value = 10.01
+	order, err = f.svc.VerifyOrderByOutTradeNo(ctx, order.OutTradeNo, order.UserID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, order.Status)
+	require.Equal(t, 10.01, f.userRepo.getByIDUser.Balance)
+}
+
+func TestActualPaymentReview2CancelDoesNotRaceNewTradeBinding(t *testing.T) {
+	ctx := context.Background()
+	var f *easyPayTerminalFixture
+	f = newEasyPayTerminalFixture(t, "popup", func(w http.ResponseWriter, _ *http.Request) {
+		_, err := f.svc.entClient.PaymentOrder.UpdateOneID(f.order.ID).SetPaymentTradeNo("other-trade").Save(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"code":1,"status":0,"pid":"test-merchant","out_trade_no":"sub2_terminal_sync","trade_no":"original-trade","money":"10.00"}`))
+	})
+	enableActualTerminalFixture(t, f, "original-trade")
+	_, err := f.svc.CancelOrder(ctx, f.order.ID, f.order.UserID)
+	require.Equal(t, http.StatusServiceUnavailable, infraerrors.Code(err))
+	order, err := f.svc.entClient.PaymentOrder.Get(ctx, f.order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPending, order.Status)
+	require.Equal(t, "other-trade", order.PaymentTradeNo)
 }

@@ -26,6 +26,7 @@ const (
 	rateLimitUnitHour              = "hour"
 	rateLimitModeFixed             = "fixed"
 	checkPaidResultAlreadyPaid     = "already_paid"
+	checkPaidResultPaidUnconfirmed = "paid_unconfirmed"
 	checkPaidResultCancelled       = "cancelled"
 	checkPaidResultTerminalSynced  = "terminal_synced"
 	checkPaidResultPendingVerified = "pending_verified"
@@ -141,15 +142,37 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 		switch s.checkPaidWithOptions(ctx, o, checkPaidOptions{cancelIfUnpaid: true, expiring: fs == OrderStatusExpired}) {
 		case checkPaidResultAlreadyPaid:
 			return checkPaidResultAlreadyPaid, nil
+		case checkPaidResultPaidUnconfirmed:
+			if fs != OrderStatusExpired {
+				return "", paymentVerificationUnavailable()
+			}
+			return checkPaidResultPaidUnconfirmed, nil
 		case checkPaidResultQueryFailed:
+			if actualPaymentCreditEnabled(o) && fs != OrderStatusExpired {
+				return "", paymentVerificationUnavailable()
+			}
 			if fs == OrderStatusExpired && time.Since(o.ExpiresAt) < paymentExpiryQueryRetryWindow {
 				return checkPaidResultQueryFailed, nil
 			}
 		}
 	}
-	c, err := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending)).SetStatus(fs).Save(ctx)
+	update := s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.StatusEQ(OrderStatusPending))
+	if actualPaymentCreditEnabled(o) {
+		update.Where(paymentorder.PaymentTradeNoEQ(o.PaymentTradeNo))
+	}
+	c, err := update.SetStatus(fs).Save(ctx)
 	if err != nil {
 		return "", fmt.Errorf("update order status: %w", err)
+	}
+	if c == 0 && actualPaymentCreditEnabled(o) && fs != OrderStatusExpired {
+		current, getErr := s.entClient.PaymentOrder.Get(ctx, o.ID)
+		if getErr != nil {
+			return "", getErr
+		}
+		if current.PaidAt != nil {
+			return checkPaidResultAlreadyPaid, nil
+		}
+		return "", paymentVerificationUnavailable()
 	}
 	if c == 0 && fs == OrderStatusExpired {
 		// A webhook or another worker won the status update.
@@ -188,6 +211,15 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	if resp == nil {
 		return checkPaidResultQueryFailed
 	}
+	if err := s.rememberActualPaymentExtension(ctx, o, prov.ProviderKey(), resp.Metadata); err != nil {
+		if resp.Status == payment.ProviderStatusPaid {
+			return checkPaidResultPaidUnconfirmed
+		}
+		return checkPaidResultQueryFailed
+	}
+	if actualPaymentCreditEnabled(o) && resp.Status != payment.ProviderStatusPaid && !actualPaymentUnpaidQueryMatches(o, prov.ProviderKey(), resp.Metadata) {
+		return checkPaidResultQueryFailed
+	}
 	if resp.Status == payment.ProviderStatusPaid {
 		if !isValidProviderAmount(resp.Amount) {
 			s.writeAuditLog(ctx, o.ID, "PAYMENT_INVALID_AMOUNT", prov.ProviderKey(), map[string]any{
@@ -198,13 +230,25 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 			})
 			slog.Warn("query upstream returned invalid paid amount", "orderID", o.ID, "queryRef", queryRef, "paid", resp.Amount)
 			retriedResp, retryOK := requeryPaidOrderOnce(ctx, prov, queryRef)
+			if retriedResp != nil {
+				if err := s.rememberActualPaymentExtension(ctx, o, prov.ProviderKey(), retriedResp.Metadata); err != nil {
+					return checkPaidResultPaidUnconfirmed
+				}
+			}
 			if !retryOK {
+				if actualPaymentCreditEnabled(o) {
+					return checkPaidResultPaidUnconfirmed
+				}
 				return checkPaidResultQueryFailed
 			}
 			resp = retriedResp
 		}
 		notificationTradeNo := o.PaymentTradeNo
-		if upstreamTradeNo := strings.TrimSpace(resp.TradeNo); paymentOrderShouldPersistUpstreamTradeNo(queryRef, upstreamTradeNo, notificationTradeNo) {
+		if upstreamTradeNo := strings.TrimSpace(resp.TradeNo); actualPaymentCreditEnabled(o) {
+			if explicitTradeNo := resp.Metadata["easypay_query_trade"]; explicitTradeNo != "" {
+				notificationTradeNo = explicitTradeNo
+			}
+		} else if paymentOrderShouldPersistUpstreamTradeNo(queryRef, upstreamTradeNo, notificationTradeNo) {
 			if _, updateErr := s.entClient.PaymentOrder.Update().
 				Where(paymentorder.IDEQ(o.ID)).
 				SetPaymentTradeNo(upstreamTradeNo).
@@ -217,6 +261,13 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
 			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
+			if actualPaymentCreditEnabled(o) {
+				// A fulfillment failure after a successful settlement is already paid.
+				current, getErr := s.entClient.PaymentOrder.Get(ctx, o.ID)
+				if getErr != nil || current.PaidAt == nil {
+					return checkPaidResultPaidUnconfirmed
+				}
+			}
 			// Still return already_paid — order was paid, fulfillment can be retried
 		}
 		return checkPaidResultAlreadyPaid
@@ -264,7 +315,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 		cancelErr := cp.CancelPayment(ctx, queryRef)
 		finishProviderCall()
-		if opts.expiring && cancelErr != nil {
+		if (opts.expiring || actualPaymentCreditEnabled(o)) && cancelErr != nil {
 			// A payment may have settled between the query and the close request.
 			return checkPaidResultQueryFailed
 		}
@@ -337,7 +388,7 @@ func requeryPaidOrderOnce(ctx context.Context, prov payment.Provider, queryRef s
 		return nil, false
 	}
 	if resp == nil || resp.Status != payment.ProviderStatusPaid || !isValidProviderAmount(resp.Amount) {
-		return nil, false
+		return resp, false
 	}
 	return resp, true
 }
@@ -406,9 +457,12 @@ func (s *PaymentService) VerifyOrderByOutTradeNo(ctx context.Context, outTradeNo
 		return nil, infraerrors.Forbidden("FORBIDDEN", "no permission for this order")
 	}
 	// Only verify orders that are still pending or recently expired
-	if o.Status == OrderStatusPending || o.Status == OrderStatusExpired {
+	if o.Status == OrderStatusPending || o.Status == OrderStatusExpired || actualOrderCanRecover(o) {
 		requireVerifiedPending := s.requiresEasyPayPendingVerification(ctx, o)
 		result := s.checkPaidWithOptions(ctx, o, checkPaidOptions{syncTerminal: true, requireVerifiedPending: requireVerifiedPending})
+		if result == checkPaidResultPaidUnconfirmed {
+			return nil, paymentVerificationUnavailable()
+		}
 		if requireVerifiedPending || result == checkPaidResultAlreadyPaid || result == checkPaidResultTerminalSynced {
 			// Reload order to get updated status
 			o, err = s.entClient.PaymentOrder.Get(ctx, o.ID)
@@ -534,8 +588,8 @@ func (s *PaymentService) expireTimedOutOrders(ctx context.Context, afterID int64
 			switch outcome {
 			case checkPaidResultAlreadyPaid:
 				slog.Info("order was paid during expiry", "orderID", o.ID)
-			case checkPaidResultQueryFailed:
-				slog.Warn("upstream query failed, keeping order pending for the next expiry run", "orderID", o.ID)
+			case checkPaidResultPaidUnconfirmed, checkPaidResultQueryFailed:
+				slog.Warn("upstream settlement/query failed, keeping order pending for the next expiry run", "orderID", o.ID)
 			case checkPaidResultCancelled:
 				expired++
 			}

@@ -3,10 +3,12 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/payment"
+	"github.com/shopspring/decimal"
 )
 
 // Some gateways supply non-string legacy fields alongside payment_info. Ignore
@@ -142,4 +144,102 @@ func easyPayTerminalQueryStatus(sources ...easyPayQueryData) string {
 		}
 	}
 	return payment.ProviderStatusPending
+}
+
+// These fields are set exclusively by the merchant-authenticated query. A
+// signed callback still carries the protocol's original money value.
+func (e *EasyPay) querySettlementMetadata(result *easyPayQueryResult) map[string]string {
+	metadata := e.MerchantIdentityMetadata()
+	metadata["easypay_query_order"] = result.orderID
+	metadata["easypay_query_money"] = result.originalMoney
+	metadata["easypay_query_trade"] = result.explicitTradeNo
+	if result.extended {
+		metadata["easypay_actual_extension"] = "true"
+	}
+	if result.unpaidVerified {
+		metadata["easypay_unpaid_confirmed"] = "true"
+	}
+	if result.status == payment.ProviderStatusPaid {
+		metadata["easypay_order_confirmed"] = "true"
+		metadata["actual_money"] = result.actualMoney
+	}
+	return metadata
+}
+
+var easyPaySettlementMoneyPattern = regexp.MustCompile("^(0|[1-9][0-9]{0,11})([.][0-9]{1,2})?$")
+
+func canonicalEasyPaySettlementMoney(value string) string {
+	if !easyPaySettlementMoneyPattern.MatchString(value) {
+		return "invalid"
+	}
+	amount, err := decimal.NewFromString(value)
+	if err != nil || !amount.IsPositive() {
+		return "invalid"
+	}
+	return amount.StringFixed(2)
+}
+
+type easyPaySettlementEvidence struct {
+	original, actual, trade           string
+	extended, hasPID, hasOrder, valid bool
+}
+
+// Optional identity and money fields may be absent on legacy gateways. Once
+// present, every value must agree, including when no actual_money was returned.
+func (e *EasyPay) querySettlementEvidence(orderID string, paid bool, sources ...easyPayQueryData) easyPaySettlementEvidence {
+	evidence := easyPaySettlementEvidence{valid: true}
+	for _, source := range sources {
+		if len(source.ActualMoney) != 0 || len(source.OrderStatus) != 0 || len(source.ExpireReason) != 0 || len(source.ExpiresAt) != 0 {
+			evidence.extended = true
+		}
+		if len(source.PID) != 0 {
+			evidence.hasPID = true
+			evidence.valid = evidence.valid && easyPayJSONScalar(source.PID) == e.config["pid"]
+		}
+		if len(source.OutTradeNo) != 0 {
+			evidence.hasOrder = true
+			evidence.valid = evidence.valid && easyPayJSONScalar(source.OutTradeNo) == orderID
+		}
+		if len(source.TradeNo) != 0 {
+			value := easyPayJSONScalar(source.TradeNo)
+			// Some ordinary pending queries have not yet assigned a trade number.
+			// An empty or null trade is absent; malformed structured values are not.
+			if value == "" && string(source.TradeNo) != "null" {
+				var emptyTrade string
+				evidence.valid = evidence.valid && json.Unmarshal(source.TradeNo, &emptyTrade) == nil
+			}
+			if paid || value != "" {
+				evidence.valid = evidence.valid && value != "" && (evidence.trade == "" || evidence.trade == value)
+				evidence.trade = value
+			}
+		}
+		if paid {
+			if len(source.ExpireReason) != 0 && string(source.ExpireReason) != "null" {
+				var reason string
+				evidence.valid = evidence.valid && json.Unmarshal(source.ExpireReason, &reason) == nil && strings.TrimSpace(reason) == ""
+			}
+			evidence.valid = evidence.valid &&
+				(source.TradeStatus == nil || *source.TradeStatus == tradeStatusSuccess) &&
+				(len(source.Status) == 0 || easyPayJSONScalar(source.Status) == "1") &&
+				(len(source.OrderStatus) == 0 || easyPayJSONScalar(source.OrderStatus) == "paid")
+		}
+		for _, field := range []struct {
+			raw json.RawMessage
+			dst *string
+		}{{source.Money, &evidence.original}, {source.ActualMoney, &evidence.actual}} {
+			if len(field.raw) == 0 || (!paid && string(field.raw) == "null") {
+				continue
+			}
+			value := canonicalEasyPaySettlementMoney(easyPayJSONScalar(field.raw))
+			evidence.valid = evidence.valid && value != "invalid" && (*field.dst == "" || *field.dst == value)
+			*field.dst = value
+		}
+	}
+	if paid && (evidence.original == "" || (evidence.extended && (!evidence.hasPID || !evidence.hasOrder || evidence.trade == "" || evidence.actual == ""))) {
+		evidence.valid = false
+	}
+	if !evidence.valid {
+		evidence.actual = "invalid"
+	}
+	return evidence
 }

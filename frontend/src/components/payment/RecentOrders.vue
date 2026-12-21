@@ -72,7 +72,7 @@ import { paymentAPI } from '@/api/payment'
 import type { OrderStatus, PaymentOrder } from '@/types/payment'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import { currencySymbol, formatPaymentAmount } from '@/components/payment/currency'
-import { actualPaymentLabelKey, getFloatingPaymentAmount } from './paymentFlow'
+import { actualPaymentLabelKey, getOrderFloatingPaymentAmount, orderedPaymentAmount } from './paymentFlow'
 import { formatDateTimeToMinute } from '@/utils/format'
 
 const props = withDefaults(defineProps<{
@@ -96,14 +96,14 @@ const gridClass = 'grid-cols-[1.3fr_1fr_1fr_1fr_1fr_0.9fr] gap-4'
 const CREDITED_STATUSES: OrderStatus[] = ['COMPLETED', 'PARTIALLY_REFUNDED', 'REFUND_REQUESTED', 'REFUND_FAILED']
 
 const rows = computed(() => orders.value.map((order) => {
-  const actual = getFloatingPaymentAmount(order.pay_amount, order.payment_info)
+  const actual = getOrderFloatingPaymentAmount(order)
   return {
     id: order.id,
     status: order.status,
     time: formatDateTimeToMinute(order.created_at),
     type: order.order_type === 'subscription' ? t('payment.admin.subscriptionOrder') : t('payment.admin.balanceOrder'),
     method: t('payment.methods.' + order.payment_type, order.payment_type),
-    pay: formatPaymentAmount(order.pay_amount, order.currency),
+    pay: formatPaymentAmount(orderedPaymentAmount(order), order.currency),
     actual: actual ? currencySymbol(order.currency) + actual : '',
     credited: order.order_type === 'balance' && CREDITED_STATUSES.includes(order.status) ? '+' + getSiteCurrencySymbol() + order.amount.toFixed(2) : '',
   }

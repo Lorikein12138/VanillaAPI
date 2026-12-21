@@ -650,3 +650,18 @@ func TestUpdatePaymentConfig_BalanceRechargeMultiplierRoundTripBoundaries(t *tes
 		})
 	}
 }
+func TestActualPaymentCreditSettingDefaultAndUpdate(t *testing.T) {
+	repo := &paymentConfigSettingRepoStub{values: map[string]string{}}
+	svc := &PaymentConfigService{settingRepo: repo}
+	if svc.parsePaymentConfig(repo.values).ActualPaymentCredit {
+		t.Fatal("actual payment credit must default off")
+	}
+	for _, enabled := range []bool{true, false} {
+		if err := svc.UpdatePaymentConfig(context.Background(), UpdatePaymentConfigRequest{ActualPaymentCredit: &enabled}); err != nil {
+			t.Fatal(err)
+		}
+		if svc.parsePaymentConfig(repo.values).ActualPaymentCredit != enabled {
+			t.Fatalf("actual payment credit not persisted: %v", enabled)
+		}
+	}
+}

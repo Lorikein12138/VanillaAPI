@@ -8032,6 +8032,13 @@
                 </div>
               </div>
               <template v-if="form.payment_enabled">
+                <div class="flex items-center justify-between gap-4">
+                  <div>
+                    <label class="input-label">{{ t("admin.settings.payment.actualPaymentCredit") }}</label>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ t("admin.settings.payment.actualPaymentCreditHint") }}</p>
+                  </div>
+                  <Toggle v-model="form.payment_actual_payment_credit" />
+                </div>
                 <!-- Row 1: Product name -->
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
@@ -9947,6 +9954,7 @@ const form = reactive<SettingsForm>({
   payment_order_timeout_minutes: 30,
   payment_balance_disabled: false,
   payment_balance_recharge_multiplier: 1,
+  payment_actual_payment_credit: false,
   payment_subscription_usd_to_cny_rate: 0,
   payment_recharge_fee_rate: 0,
   payment_recharge_bonus_tiers: [],
@@ -11866,6 +11874,7 @@ async function saveSettings() {
       payment_order_timeout_minutes:
         Number(form.payment_order_timeout_minutes) || 0,
       payment_balance_disabled: form.payment_balance_disabled,
+      payment_actual_payment_credit: form.payment_actual_payment_credit,
       payment_balance_recharge_multiplier:
         Number(form.payment_balance_recharge_multiplier) || 1,
       payment_subscription_usd_to_cny_rate:

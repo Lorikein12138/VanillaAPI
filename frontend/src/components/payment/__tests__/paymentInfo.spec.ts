@@ -3,6 +3,8 @@ import type { CreateOrderResult, PaymentInfo } from '@/types/payment'
 import {
   decidePaymentLaunch,
   getFloatingPaymentAmount,
+  getOrderFloatingPaymentAmount,
+  orderedPaymentAmount,
   normalizePaymentInfo,
   readPaymentRecoverySnapshot,
   safeCashierUrl,
@@ -82,6 +84,13 @@ describe('floating payment display', () => {
 
   it.each([undefined, null, '1.00', 0, 0.001, -1, NaN, Infinity])('requires a valid original amount (%s)', (ordered) => {
     expect(getFloatingPaymentAmount(ordered, info)).toBeUndefined()
+  })
+
+  it('uses settled pay_amount for adjusted orders, with the preserved original amount', () => {
+    const order = { original_pay_amount: 5, pay_amount: 4.99, paid_at: '2026-12-21T00:00:00Z', payment_info: { ...info, actual_amount: '5.01' } }
+    expect(orderedPaymentAmount(order)).toBe(5)
+    expect(getOrderFloatingPaymentAmount(order)).toBe('4.99')
+    expect(getOrderFloatingPaymentAmount({ ...order, pay_amount: 5 })).toBeUndefined()
   })
 
   it('does not treat legacy orders as floating', () => {

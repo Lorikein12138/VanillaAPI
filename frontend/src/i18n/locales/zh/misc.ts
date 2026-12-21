@@ -372,6 +372,7 @@ export default {
     qr: {
       actualAmount: '实际应付（请按此金额付款）',
       amountSeparation: '下单金额：{ordered}；到账额度：{credited}。实际应付的浮动不改变下单金额和到账额度。',
+      estimatedAmountSeparation: "下单金额 {ordered} · 预计到账 {credited}（按最终确认实付结算）",
       codeExpired: '付款二维码已失效，订单状态仍在确认；如需继续，请进入同一订单收银台。',
       cashierRequired: '请进入同一订单收银台继续支付或完成验证。',
       unavailable: '支付信息暂不可用，当前没有安全的同订单收银台入口，请稍后重试查询。',
@@ -410,6 +411,7 @@ export default {
       amount: '金额',
       payAmount: '实付',
       orderedAmount: '下单金额',
+      manualRefundRequired: "浮动实付订单须联系管理员处理外部退款及余额额度扣回，当前无法自动核对退款状态",
       actualPayAmount: '实际应付',
       actualPaidAmount: '实际付款金额',
       paymentAmount: '付款金额',

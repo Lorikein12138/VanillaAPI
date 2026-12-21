@@ -34,7 +34,8 @@
               <Icon name="refresh" size="sm" />
               {{ t('payment.admin.retry') }}
             </button>
-            <template v-if="row.status === 'REFUND_REQUESTED'">
+            <span v-if="row.manual_refund_required" class="text-xs text-gray-500">{{ t('payment.orders.manualRefundRequired') }}</span>
+            <template v-else-if="row.status === 'REFUND_REQUESTED'">
               <span v-if="row.refund_amount" class="rounded-full bg-purple-100 px-1.5 py-0.5 text-xs font-medium text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{{ t('payment.orders.refundCreditAmount') }}: {{ orderCreditSymbol(row.order_type) }}{{ row.refund_amount.toFixed(2) }}</span>
               <button @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
                 <Icon name="check" size="sm" />
@@ -67,7 +68,7 @@
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrder.out_trade_no }}</p></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</p><OrderStatusBadge :status="selectedOrder.status" /></div>
           <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t(detailFloatingAmount && selectedOrder.order_type === 'balance' ? 'payment.orders.creditedAmount' : 'payment.orders.amount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ selectedOrderCreditSymbol }}{{ selectedOrder.amount.toFixed(2) }}</p></div>
-          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t(detailFloatingAmount ? 'payment.orders.orderedAmount' : 'payment.orders.payAmount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ selectedOrder.pay_amount.toFixed(2) }}</p></div>
+          <div><p class="text-xs text-gray-500 dark:text-gray-400">{{ t(detailFloatingAmount ? 'payment.orders.orderedAmount' : 'payment.orders.payAmount') }}</p><p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ orderedPaymentAmount(selectedOrder).toFixed(2) }}</p></div>
           <div v-if="detailFloatingAmount">
             <p class="text-xs text-gray-500 dark:text-gray-400">{{ t(actualPaymentLabelKey(selectedOrder.status)) }}</p>
             <p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol(selectedOrder) }}{{ detailFloatingAmount }}</p>
@@ -136,7 +137,7 @@ import AdminRefundDialog from '@/components/admin/payment/AdminRefundDialog.vue'
 import OrderStatusBadge from '@/components/payment/OrderStatusBadge.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
 import { currencySymbol } from '@/components/payment/currency'
-import { actualPaymentLabelKey, getFloatingPaymentAmount } from '@/components/payment/paymentFlow'
+import { actualPaymentLabelKey, getOrderFloatingPaymentAmount, orderedPaymentAmount } from '@/components/payment/paymentFlow'
 
 interface AuditLog {
   id: number
@@ -155,7 +156,7 @@ const orderSearch = ref('')
 const orderFilters = reactive({ status: '', payment_type: '', order_type: '' })
 const orderPagination = reactive({ page: 1, page_size: 20, total: 0 })
 const selectedOrder = ref<PaymentOrder | null>(null)
-const detailFloatingAmount = computed(() => getFloatingPaymentAmount(selectedOrder.value?.pay_amount, selectedOrder.value?.payment_info))
+const detailFloatingAmount = computed(() => getOrderFloatingPaymentAmount(selectedOrder.value))
 const showDetailDialog = ref(false)
 const showRefundDialog = ref(false)
 const refundSubmitting = ref(false)

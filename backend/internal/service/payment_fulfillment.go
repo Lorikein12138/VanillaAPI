@@ -47,7 +47,13 @@ func (s *PaymentService) HandlePaymentNotification(ctx context.Context, n *payme
 		// Fallback only for true legacy "sub2_N" DB-ID payloads when the
 		// current out_trade_no lookup genuinely did not find an order.
 		if oid, ok := parseLegacyPaymentOrderID(n.OrderID, err); ok {
-			return s.confirmPayment(ctx, oid, n.TradeNo, n.Amount, pk, n.Metadata)
+			legacy, lookupErr := s.entClient.PaymentOrder.Get(ctx, oid)
+			if lookupErr == nil && legacy.OutTradeNo == "" && !actualPaymentCreditEnabled(legacy) {
+				return s.confirmPayment(ctx, oid, n.TradeNo, n.Amount, pk, n.Metadata)
+			}
+			if lookupErr != nil && !dbent.IsNotFound(lookupErr) {
+				return lookupErr
+			}
 		}
 		if dbent.IsNotFound(err) {
 			return fmt.Errorf("%w: out_trade_no=%s", ErrOrderNotFound, n.OrderID)
@@ -71,10 +77,20 @@ func (s *PaymentService) ConfirmNotificationUpstream(ctx context.Context, prov p
 	finishProviderCall := servertiming.ObserveDependency(ctx, "payment")
 	err := confirmer.ConfirmNotification(ctx, n)
 	finishProviderCall()
-	if err == nil {
+	if err == nil && n.Metadata["easypay_actual_extension"] != "true" {
 		return nil
 	}
-	if order, lookupErr := s.entClient.PaymentOrder.Query().Where(paymentorder.OutTradeNo(n.OrderID)).Only(ctx); lookupErr == nil {
+	order, lookupErr := s.entClient.PaymentOrder.Query().Where(paymentorder.OutTradeNo(n.OrderID)).Only(ctx)
+	if lookupErr != nil {
+		if !dbent.IsNotFound(lookupErr) && n.Metadata["easypay_actual_extension"] == "true" {
+			return lookupErr
+		}
+		return err
+	}
+	if observeErr := s.rememberActualPaymentExtension(ctx, order, prov.ProviderKey(), n.Metadata); observeErr != nil {
+		return observeErr
+	}
+	if err != nil {
 		s.writeAuditLog(ctx, order.ID, "PAYMENT_UPSTREAM_UNCONFIRMED", prov.ProviderKey(), map[string]any{
 			"detail":  err.Error(),
 			"tradeNo": notifiedTradeNo,
@@ -129,6 +145,30 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		})
 		return err
 	}
+	if actualPaymentCreditEnabled(o) {
+		if metadata["easypay_actual_extension"] == "true" {
+			if err := s.rememberActualPaymentExtension(ctx, o, pk, metadata); err != nil {
+				return err
+			}
+			o, err = s.entClient.PaymentOrder.Get(ctx, o.ID)
+			if err != nil {
+				return err
+			}
+		} else if metadata["actual_money"] == "" {
+			observed, err := s.entClient.PaymentAuditLog.Query().Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(o.ID, 10)), paymentauditlog.ActionEQ(paymentActualExtensionObserved)).Exist(ctx)
+			if err != nil {
+				return err
+			}
+			if observed {
+				return fmt.Errorf("previously observed easypay actual payment extension is missing")
+			}
+		}
+	}
+	if actualPaymentCreditEnabled(o) && tradeNo == "" {
+		// A standard query without an explicit trade number does not supply a
+		// new transaction identity. Keep any previously confirmed binding.
+		tradeNo = o.PaymentTradeNo
+	}
 	if !isValidProviderAmount(paid) {
 		s.writeAuditLog(ctx, o.ID, "PAYMENT_INVALID_AMOUNT", pk, map[string]any{
 			"expected": o.PayAmount,
@@ -137,11 +177,20 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		})
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
-	if math.Abs(paid-o.PayAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
-		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": o.PayAmount, "paid": paid, "tradeNo": tradeNo})
-		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
+	expectedAmount := o.PayAmount
+	if original := PaymentOrderOriginalPayAmount(o); original != nil {
+		expectedAmount = *original
 	}
-	return s.toPaid(ctx, o, tradeNo, paid, pk)
+	if math.Abs(paid-expectedAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
+		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": expectedAmount, "paid": paid, "tradeNo": tradeNo})
+		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(expectedAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
+	}
+	settled, credit, bonus, err := settleActualPayment(o, tradeNo, paid, pk, metadata)
+	if err != nil {
+		s.writeAuditLog(ctx, o.ID, "PAYMENT_ACTUAL_AMOUNT_UNCONFIRMED", pk, map[string]any{"detail": err.Error(), "tradeNo": tradeNo})
+		return err
+	}
+	return s.toPaid(ctx, o, tradeNo, settled, pk, credit, bonus, actualPaymentCreditEnabled(o) && metadata["actual_money"] == "")
 }
 
 func paymentAmountToleranceForCurrency(currency string) float64 {
@@ -175,21 +224,86 @@ func expectedNotificationProviderKey(registry *payment.Registry, orderPaymentTyp
 	return strings.TrimSpace(orderPaymentType)
 }
 
-func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, tradeNo string, paid float64, pk string) error {
+func (s *PaymentService) toPaid(ctx context.Context, o *dbent.PaymentOrder, tradeNo string, paid float64, pk string, credit, bonus float64, originalFallback bool) error {
 	previousStatus := o.Status
 	now := time.Now()
 	// A verified success notification means the money has already moved, so
 	// an expired order is recovered no matter how long ago it expired, the
 	// same as a cancelled one. Gateways such as EasyPay keep the hosted
 	// cashier open after our local expiry, so late payments are normal.
-	c, err := s.entClient.PaymentOrder.Update().Where(
-		paymentorder.IDEQ(o.ID),
-		paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired),
-	).SetStatus(OrderStatusPaid).SetPayAmount(paid).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
+	allowedStatus := paymentorder.StatusIn(OrderStatusPending, OrderStatusCancelled, OrderStatusExpired)
+	if actualPaymentCreditEnabled(o) {
+		allowedStatus = paymentorder.Or(allowedStatus, paymentorder.And(paymentorder.StatusEQ(OrderStatusFailed), paymentorder.PaidAtIsNil()))
+	}
+	client := s.entClient
+	var tx *dbent.Tx
+	if originalFallback {
+		// Serialise ordinary-price fallback with durable extension observations and
+		// gateway creation details. Both writers update this same order row.
+		var err error
+		tx, err = s.entClient.Tx(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		client = tx.Client()
+		if _, err := client.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), paymentorder.PaidAtIsNil()).SetUpdatedAt(time.Now().UTC()).Save(ctx); err != nil {
+			return err
+		}
+		current, err := client.PaymentOrder.Get(ctx, o.ID)
+		if err != nil {
+			return err
+		}
+		observed, err := client.PaymentAuditLog.Query().Where(paymentauditlog.OrderIDEQ(strconv.FormatInt(o.ID, 10)), paymentauditlog.ActionEQ(paymentActualExtensionObserved)).Exist(ctx)
+		if err != nil {
+			return err
+		}
+		created, _ := current.ProviderSnapshot["payment_create_completed"].(bool)
+		if _, known := current.ProviderSnapshot["payment_info"]; observed || known || !created {
+			return fmt.Errorf("easypay actual payment extension requires confirmed amount")
+		}
+	}
+	update := client.PaymentOrder.Update().Where(paymentorder.IDEQ(o.ID), allowedStatus)
+	if actualPaymentCreditEnabled(o) {
+		update.Where(paymentorder.OutTradeNoEQ(o.OutTradeNo), paymentorder.PaidAtIsNil(), paymentorder.Or(paymentorder.PaymentTradeNoEQ(""), paymentorder.PaymentTradeNoEQ(tradeNo)))
+	}
+	c, err := update.SetStatus(OrderStatusPaid).SetPayAmount(paid).SetAmount(credit).SetBonusAmount(bonus).SetPaymentTradeNo(tradeNo).SetPaidAt(now).ClearFailedAt().ClearFailedReason().Save(ctx)
 	if err != nil {
 		return fmt.Errorf("update to PAID: %w", err)
 	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	if c == 0 {
+		if actualPaymentCreditEnabled(o) {
+			current, getErr := s.entClient.PaymentOrder.Get(ctx, o.ID)
+			if getErr != nil {
+				return getErr
+			}
+			if current.PaidAt == nil || current.PayAmount != paid || (tradeNo != "" && current.PaymentTradeNo != "" && current.PaymentTradeNo != tradeNo) {
+				return fmt.Errorf("easypay settlement conflicts with recorded payment")
+			}
+			if tradeNo != "" && current.PaymentTradeNo == "" {
+				bound, bindErr := s.entClient.PaymentOrder.Update().Where(
+					paymentorder.IDEQ(o.ID), paymentorder.OutTradeNoEQ(o.OutTradeNo), paymentorder.PaidAtNotNil(),
+					paymentorder.PayAmountEQ(paid), paymentorder.PaymentTradeNoEQ(""),
+				).SetPaymentTradeNo(tradeNo).Save(ctx)
+				if bindErr != nil {
+					return bindErr
+				}
+				if bound == 0 {
+					current, getErr = s.entClient.PaymentOrder.Get(ctx, o.ID)
+					if getErr != nil {
+						return getErr
+					}
+					if current.PaymentTradeNo != tradeNo || current.PaidAt == nil || current.PayAmount != paid {
+						return fmt.Errorf("easypay settlement conflicts with recorded payment")
+					}
+				}
+			}
+		}
 		return s.alreadyProcessed(ctx, o)
 	}
 	if previousStatus == OrderStatusCancelled || previousStatus == OrderStatusExpired {
@@ -405,6 +519,10 @@ func validatePaymentRedeemCode(o *dbent.PaymentOrder, code *RedeemCode) error {
 }
 
 func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease) error {
+	if actualPaymentCreditEnabled(o) && o.Amount == 0 {
+		// Actual net principal can legitimately round to zero at the chosen FX rate.
+		return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
+	}
 	// Idempotency: check if redeem code already exists (from a previous partial run)
 	existing, lookupErr := s.redeemService.GetByCode(ctx, o.RechargeCode)
 	action, err := resolveRedeemAction(existing, lookupErr)

@@ -29,6 +29,10 @@
           <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</p>
           <p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol }}{{ order.pay_amount.toFixed(2) }}</p>
         </div>
+        <div v-if="order.paid_at && order.original_pay_amount != null && order.original_pay_amount !== order.pay_amount">
+          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderedAmount') }}</p>
+          <p class="text-sm font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol }}{{ order.original_pay_amount.toFixed(2) }}</p>
+        </div>
         <div v-if="(order.bonus_amount ?? 0) > 0">
           <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('payment.orders.bonusAmount') }}</p>
           <p class="text-sm font-medium text-amber-600 dark:text-amber-400">+{{ creditSymbol }}{{ (order.bonus_amount ?? 0).toFixed(2) }}</p>
@@ -105,8 +109,9 @@
         >
           {{ t('payment.admin.retry') }}
         </button>
+        <span v-if="order.manual_refund_required" class="text-xs text-gray-500">{{ t('payment.orders.manualRefundRequired') }}</span>
         <button
-          v-if="canRefund(order)"
+          v-else-if="canRefund(order)"
           @click="emit('refund', order)"
           class="btn btn-sm rounded-md bg-red-50 px-3 py-1.5 text-sm text-red-600 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
         >
@@ -139,6 +144,7 @@ const paymentAmountSymbol = computed(() => currencySymbol(props.order?.currency)
 /** 充值金额 (base amount before fee) = pay_amount - fee = pay_amount / (1 + fee_rate/100) */
 const baseAmount = computed(() => {
   if (!props.order) return 0
+  if (props.order.settled_base_amount != null) return props.order.settled_base_amount
   const feeRate = Number(props.order.fee_rate) || 0
   if (feeRate <= 0) return props.order.pay_amount
   return props.order.pay_amount / (1 + feeRate / 100)
@@ -147,6 +153,7 @@ const baseAmount = computed(() => {
 /** 手续费 = pay_amount - baseAmount */
 const feeAmount = computed(() => {
   if (!props.order) return 0
+  if (props.order.settled_fee_amount != null) return props.order.settled_fee_amount
   const feeRate = Number(props.order.fee_rate) || 0
   if (feeRate <= 0) return 0
   return props.order.pay_amount - baseAmount.value

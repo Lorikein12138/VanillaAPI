@@ -851,6 +851,8 @@ export default {
         maxAmount: 'Maximum Amount',
         dailyLimit: 'Daily Limit',
         balanceRechargeMultiplier: 'Balance Recharge Multiplier',
+        actualPaymentCredit: 'Credit the actual payment amount',
+        actualPaymentCreditHint: 'New balance orders use the actual amount confirmed by EasyPay, applying the recharge rate, fees and promotions. Orders with adjusted payments require manual refunds.',
         balanceRechargeMultiplierHint: 'How much balance ({symbol}) the user receives for each 1 CNY paid (up to 6 decimal places, e.g. for live FX rates)',
         balanceRechargePreview: 'Preview: 1 CNY = {symbol}{usd}',
         subscriptionUsdToCnyRate: 'Subscription USD to CNY Rate',

@@ -348,6 +348,7 @@ export default {
     qr: {
       actualAmount: 'Actual amount to pay (pay this exact amount)',
       amountSeparation: 'Order amount: {ordered}; credited amount: {credited}. A change in the actual amount to pay does not change either amount.',
+      estimatedAmountSeparation: "Order amount {ordered} · estimated credit {credited} (settled using the confirmed payment)",
       codeExpired: 'This payment QR code has expired. The order status is still being checked; continue through the same order’s cashier if needed.',
       cashierRequired: 'Continue payment or complete verification at the same order’s cashier.',
       unavailable: 'Payment information is unavailable and there is no safe cashier link for this order. Please check the order again later.',
@@ -386,6 +387,7 @@ export default {
       amount: 'Amount',
       payAmount: 'Paid',
       orderedAmount: 'Order amount',
+      manualRefundRequired: "Contact support for an external refund and balance deduction. Automatic refund status verification is unavailable.",
       actualPayAmount: 'Actual amount to pay',
       actualPaidAmount: 'Actual paid amount',
       paymentAmount: 'Payment amount',

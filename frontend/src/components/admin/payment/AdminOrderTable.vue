@@ -113,8 +113,9 @@
             <Icon name="refresh" size="sm" />
             <span class="text-xs">{{ t('payment.admin.retry') }}</span>
           </button>
+          <span v-if="row.manual_refund_required" class="text-xs text-gray-500">{{ t('payment.orders.manualRefundRequired') }}</span>
           <button
-            v-if="canRefundRow(row)"
+            v-else-if="canRefundRow(row)"
             @click="emit('refund', row)"
             class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
           >

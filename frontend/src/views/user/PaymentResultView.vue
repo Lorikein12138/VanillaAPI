@@ -53,7 +53,7 @@
             </div>
             <div v-if="hasAmountFields(order)" class="flex justify-between">
               <span class="text-gray-500 dark:text-gray-400">{{ t(resultFloatingAmount ? 'payment.orders.orderedAmount' : 'payment.orders.payAmount') }}</span>
-              <span class="font-semibold text-primary-600 dark:text-primary-400">{{ formatGatewayAmount(order.pay_amount) }}</span>
+              <span class="font-semibold text-primary-600 dark:text-primary-400">{{ formatGatewayAmount(orderedPaymentAmount(order)) }}</span>
             </div>
             <div v-if="resultFloatingAmount" class="flex justify-between" data-test="result-actual-amount">
               <span class="text-gray-500 dark:text-gray-400">{{ t(actualPaymentLabelKey(order.status)) }}</span>
@@ -114,7 +114,8 @@ import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   clearPaymentRecoverySnapshot,
   readPaymentRecoverySnapshot,
-  getFloatingPaymentAmount,
+  getOrderFloatingPaymentAmount,
+  orderedPaymentAmount,
   actualPaymentLabelKey,
 } from '@/components/payment/paymentFlow'
 import { usePaymentStore } from '@/stores/payment'
@@ -135,7 +136,7 @@ const authStore = useAuthStore()
 type ResolvedOrder = PaymentOrder | SignedOrderResumeResult | PublicOrderVerifyResult
 
 const order = ref<ResolvedOrder | null>(null)
-const resultFloatingAmount = computed(() => getFloatingPaymentAmount(hasAmountFields(order.value) ? order.value.pay_amount : undefined, order.value?.payment_info))
+const resultFloatingAmount = computed(() => getOrderFloatingPaymentAmount(hasAmountFields(order.value) ? order.value : undefined))
 const loading = ref(true)
 const currency = ref('CNY')
 
@@ -159,6 +160,7 @@ const refreshAttempts = ref(0)
 /** 充值金额 = pay_amount / (1 + fee_rate/100)，fee_rate=0 时等于 pay_amount */
 const baseAmount = computed(() => {
   if (!hasAmountFields(order.value)) return 0
+  if (order.value.settled_base_amount != null) return order.value.settled_base_amount
   const feeRate = Number(order.value.fee_rate) || 0
   if (feeRate <= 0) return order.value.pay_amount ?? 0
   return Math.round((order.value.pay_amount / (1 + feeRate / 100)) * 100) / 100
@@ -167,6 +169,7 @@ const baseAmount = computed(() => {
 /** 手续费 = pay_amount - baseAmount */
 const feeAmount = computed(() => {
   if (!hasAmountFields(order.value)) return 0
+  if (order.value.settled_fee_amount != null) return order.value.settled_fee_amount
   const feeRate = Number(order.value.fee_rate) || 0
   if (feeRate <= 0) return 0
   return Math.round((order.value.pay_amount - baseAmount.value) * 100) / 100

@@ -2,7 +2,7 @@
   <AppLayout>
     <PaymentStatusPanel v-if="extendedOrder" class="mx-auto max-w-md py-8"
       :key="extendedOrder.id" :order-id="extendedOrder.id" :amount="extendedOrder.amount"
-      :pay-amount="extendedOrder.pay_amount" :currency="extendedOrder.currency"
+      :pay-amount="extendedOrder.pay_amount" :actual-payment-credit="extendedOrder.original_pay_amount != null" :currency="extendedOrder.currency"
       :payment-info="normalizePaymentInfo(extendedOrder.payment_info) ?? null" :qr-code="''"
       :pay-url="extendedOrder.pay_url" :expires-at="extendedOrder.expires_at"
       :payment-type="extendedOrder.payment_type" :out-trade-no="extendedOrder.out_trade_no"

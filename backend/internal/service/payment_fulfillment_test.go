@@ -1336,3 +1336,309 @@ func TestPaymentNotificationRecoversOrderPaidLongAfterExpiry(t *testing.T) {
 	require.Equal(t, OrderStatusCompleted, reloaded.Status)
 	require.Equal(t, "easypay-late-trade", reloaded.PaymentTradeNo)
 }
+func TestActualPaymentNotificationAppliesSettledBalance(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, actual        string
+		paid, credit, bonus float64
+		invalid             bool
+	}{
+		{"up", "10.01", 10.01, 22.02, 2, false}, {"down", "9.99", 9.99, 21.98, 2, false},
+		{"invalid", "invalid", 0, 0, 0, true}, {"missing", "", 0, 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newPaymentConfigServiceTestClient(t)
+			order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPending, time.Now())
+			order, err := client.PaymentOrder.UpdateOneID(order.ID).
+				SetOrderType(payment.OrderTypeBalance).ClearPlanID().ClearSubscriptionGroupID().ClearSubscriptionDays().
+				SetAmount(22).SetBonusAmount(2).SetPayAmount(10).SetProviderKey(payment.TypeEasyPay).ClearPaidAt().
+				SetPaymentTradeNo("trade").
+				SetProviderSnapshot(map[string]any{"actual_payment_credit": true, "original_pay_amount": "10.00", "recharge_multiplier": "2", "recharge_fee_rate": "0", "recharge_bonus_mode": "bonus", "recharge_bonus_percent": "10", "payment_info": map[string]any{"version": 1, "actual_amount": "10.01"}}).Save(ctx)
+			require.NoError(t, err)
+			redeemRepo := &paymentFulfillmentRedeemRepo{}
+			credited := 0.0
+			userRepo := &mockUserRepo{getByIDUser: &User{ID: order.UserID}}
+			userRepo.updateBalanceFn = func(_ context.Context, id int64, amount float64) error {
+				require.Equal(t, order.UserID, id)
+				credited += amount
+				return nil
+			}
+			svc := &PaymentService{entClient: client, redeemService: NewRedeemService(redeemRepo, userRepo, nil, nil, nil, client, nil, nil), userRepo: userRepo}
+			n := &payment.PaymentNotification{OrderID: order.OutTradeNo, TradeNo: "trade", Amount: 10, Status: payment.NotificationStatusSuccess,
+				Metadata: map[string]string{"easypay_order_confirmed": "true", "easypay_query_money": "10.00", "easypay_query_order": order.OutTradeNo, "actual_money": tc.actual}}
+			err = svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay)
+			current, getErr := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, getErr)
+			if tc.invalid {
+				require.Error(t, err)
+				require.Equal(t, OrderStatusPending, current.Status)
+				require.Zero(t, credited)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusCompleted, current.Status)
+			require.Equal(t, tc.paid, current.PayAmount)
+			require.Equal(t, tc.credit, current.Amount)
+			require.Equal(t, tc.bonus, current.BonusAmount)
+			require.NoError(t, svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+			current, getErr = client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, getErr)
+			require.Equal(t, tc.credit, current.Amount)
+			require.Equal(t, tc.credit, credited)
+			require.Len(t, redeemRepo.useCalls, 1)
+			require.Equal(t, tc.credit-tc.bonus, affiliateRebateBaseAmount(current))
+		})
+	}
+}
+func TestActualPaymentSettlementRespectsOrderSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		snapshot map[string]any
+		meta     map[string]string
+		valid    bool
+		pay      float64
+	}{
+		{"ordinary EasyPay", map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00", "payment_create_completed": true}, map[string]string{"easypay_order_confirmed": "true"}, true, 5},
+		{"disabled ignores extension", nil, map[string]string{"actual_money": "5.01"}, true, 5},
+		{"unconfirmed", map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00"}, map[string]string{"actual_money": "5.01"}, false, 0},
+		{"too large", map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00"}, map[string]string{"easypay_order_confirmed": "true", "actual_money": "15.00"}, false, 0},
+		{"fractional precision", map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00"}, map[string]string{"easypay_order_confirmed": "true", "actual_money": "5.001"}, false, 0},
+		{"equal", map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00"}, map[string]string{"easypay_order_confirmed": "true", "actual_money": "5.00"}, true, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			order := &dbent.PaymentOrder{OrderType: payment.OrderTypeBalance, Amount: 5, PayAmount: 5, ProviderSnapshot: tc.snapshot}
+			tc.meta["easypay_query_money"] = "5.00"
+			paid, credit, bonus, err := settleActualPayment(order, "trade", 5, payment.TypeEasyPay, tc.meta)
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, tc.pay, paid)
+				require.Equal(t, 5.0, credit)
+				require.Zero(t, bonus)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestActualPaymentRefundRequiresManualProcess(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusCompleted, time.Now())
+	order, err := client.PaymentOrder.UpdateOneID(order.ID).SetOrderType(payment.OrderTypeBalance).SetPayAmount(5.01).SetAmount(5.01).
+		SetProviderSnapshot(map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00"}).Save(ctx)
+	require.NoError(t, err)
+	svc := &PaymentService{entClient: client}
+	_, _, err = svc.PrepareRefund(ctx, order.ID, 5.01, "", true, true)
+	require.ErrorContains(t, err, "manual refund")
+	err = svc.RequestRefund(ctx, order.ID, order.UserID, "refund")
+	require.ErrorContains(t, err, "manual refund")
+	reloaded, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusCompleted, reloaded.Status)
+}
+func TestActualPaymentPreciseCreditQuote(t *testing.T) {
+	for _, tc := range []struct {
+		name, original, actual, multiplier, percent, mode string
+		fee, amount, bonus, expected, expectedBonus       float64
+	}{
+		{"fractional multiplier", "5.03", "9.99", "0.14", "0", "bonus", 0, .70, 0, 1.40, 0},
+		{"small original", "0.03", "0.10", "0.14", "0", "bonus", 0, 0, 0, .01, 0},
+		{"small final", "0.10", "0.03", "0.14", "0", "bonus", 0, .01, 0, 0, 0},
+		{"rounded upward fee", "5.10", "5.11", "1", "0", "bonus", 2, 5, 0, 5.00, 0},
+		{"bonus", "5.03", "9.99", "0.14", "50", "bonus", 0, 1.05, .35, 2.10, .70},
+		{"discount", "5.00", "5.01", "1", "20", "discount", 0, 6.25, 1.25, 6.26, 1.25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original, _ := strconv.ParseFloat(tc.original, 64)
+			o := &dbent.PaymentOrder{OrderType: payment.OrderTypeBalance, OutTradeNo: "actual-test", PayAmount: original, Amount: tc.amount, BonusAmount: tc.bonus, FeeRate: tc.fee, ProviderSnapshot: map[string]any{
+				"actual_payment_credit": true, "original_pay_amount": tc.original, "recharge_multiplier": tc.multiplier, "recharge_fee_rate": strconv.FormatFloat(tc.fee, 'f', -1, 64), "recharge_bonus_percent": tc.percent, "recharge_bonus_mode": tc.mode}}
+			_, credit, bonus, err := settleActualPayment(o, "trade", original, payment.TypeEasyPay, map[string]string{"easypay_order_confirmed": "true", "actual_money": tc.actual, "easypay_query_money": tc.original, "easypay_query_order": "actual-test"})
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, credit)
+			require.Equal(t, tc.expectedBonus, bonus)
+		})
+	}
+}
+
+func TestActualPaymentRejectsInexactOriginalAndForeignOrder(t *testing.T) {
+	o := &dbent.PaymentOrder{OrderType: payment.OrderTypeBalance, OutTradeNo: "actual-test", Amount: 5, PayAmount: 5, ProviderSnapshot: map[string]any{"actual_payment_credit": true, "original_pay_amount": "5.00", "payment_create_completed": true}}
+	for _, tc := range []struct {
+		name, queryOriginal, queryOrder string
+		callback                        float64
+	}{
+		{"wrong query", "5.01", "actual-test", 5},
+		{"wrong callback", "5.00", "actual-test", 5.01},
+		{"fractional query", "5.001", "actual-test", 5},
+		{"foreign query", "5.00", "sub2_12", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, err := settleActualPayment(o, "trade", tc.callback, payment.TypeEasyPay, map[string]string{"easypay_order_confirmed": "true", "easypay_query_money": tc.queryOriginal, "easypay_query_order": tc.queryOrder})
+			require.Error(t, err)
+		})
+	}
+}
+func TestActualPaymentCASRejectsConcurrentTradeBindingAndLegacyAlias(t *testing.T) {
+	for _, mode := range []string{"trade race", "legacy alias"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			client := newPaymentConfigServiceTestClient(t)
+			original := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPending, time.Now())
+			order, err := client.PaymentOrder.UpdateOneID(original.ID).SetOrderType(payment.OrderTypeBalance).
+				ClearPlanID().ClearSubscriptionGroupID().ClearSubscriptionDays().ClearPaidAt().SetAmount(5).SetPayAmount(5).
+				SetProviderKey(payment.TypeEasyPay).SetPaymentTradeNo("").SetProviderSnapshot(map[string]any{
+				"actual_payment_credit": true, "original_pay_amount": "5.00", "recharge_multiplier": "1", "recharge_fee_rate": "0", "recharge_bonus_percent": "0", "recharge_bonus_mode": "bonus",
+			}).Save(ctx)
+			require.NoError(t, err)
+			target := order.OutTradeNo
+			if mode == "legacy alias" {
+				target = "sub2_" + strconv.FormatInt(order.ID, 10)
+			} else {
+				client.PaymentOrder.Use(func(next dbent.Mutator) dbent.Mutator {
+					return dbent.MutateFunc(func(ctx context.Context, m dbent.Mutation) (dbent.Value, error) {
+						if pm, ok := m.(*dbent.PaymentOrderMutation); ok {
+							if status, set := pm.Status(); set && status == OrderStatusPaid {
+								_, err := client.PaymentOrder.UpdateOneID(order.ID).SetPaymentTradeNo("other-trade").Save(ctx)
+								if err != nil {
+									return nil, err
+								}
+							}
+						}
+						return next.Mutate(ctx, m)
+					})
+				})
+			}
+			svc := &PaymentService{entClient: client}
+			err = svc.HandlePaymentNotification(ctx, &payment.PaymentNotification{
+				OrderID: target, TradeNo: "trade", Amount: 5, Status: payment.NotificationStatusSuccess, Metadata: map[string]string{
+					"easypay_order_confirmed": "true", "easypay_query_money": "5.00", "easypay_query_order": target, "actual_money": "5.01",
+				},
+			}, payment.TypeEasyPay)
+			require.Error(t, err)
+			current, err := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusPending, current.Status)
+			require.Equal(t, 5.0, current.PayAmount)
+			require.Nil(t, current.PaidAt)
+			if mode == "trade race" {
+				require.Equal(t, "other-trade", current.PaymentTradeNo)
+			}
+		})
+	}
+}
+
+func TestActualPaymentPreciseCreditThroughCreationAndFulfillment(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, actual                                                          string
+		input, multiplier, fee, percent, expectedPay, expectedCredit, expectedBonus float64
+	}{
+		{"fractional multiplier", "bonus", "9.99", 5.03, .14, 0, 0, 9.99, 1.40, 0},
+		{"small initial credit", "bonus", "0.10", .03, .14, 0, 0, .10, .01, 0},
+		{"zero final credit", "bonus", "0.03", .10, .14, 0, 0, .03, 0, 0},
+		{"upward rounded fee", "bonus", "5.11", 5, 1, 2, 0, 5.11, 5, 0},
+		{"gift", "bonus", "9.99", 5.03, .14, 0, 50, 9.99, 2.10, .70},
+		{"gift previously rounded to zero", "bonus", "0.10", .03, .14, 0, 100, .10, .02, .01},
+		{"discount", "discount", "5.01", 6.25, 1, 0, 20, 5.01, 6.26, 1.25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := newPaymentConfigServiceTestClient(t)
+			user, err := client.User.Create().SetEmail("actual-quote@example.com").SetPasswordHash("hash").SetUsername("actual-quote").Save(ctx)
+			require.NoError(t, err)
+			cfg := &PaymentConfig{ActualPaymentCredit: true, BalanceRechargeMultiplier: tc.multiplier, RechargeBonusMode: tc.mode}
+			if tc.percent > 0 {
+				cfg.RechargeBonusTiers = []RechargeBonusTier{{MinAmount: .01, BonusPercent: tc.percent}}
+			}
+			quote := quoteRechargeBonus(cfg, tc.input, payment.DefaultPaymentCurrency)
+			original, gross, err := calculateCreateOrderPayAmount(quote.PayBase, tc.fee, payment.DefaultPaymentCurrency)
+			require.NoError(t, err)
+			credited := 0.0
+			redeemRepo := &paymentFulfillmentRedeemRepo{}
+			userRepo := &mockUserRepo{getByIDUser: &User{ID: user.ID}}
+			userRepo.updateBalanceFn = func(_ context.Context, id int64, amount float64) error {
+				require.Equal(t, user.ID, id)
+				credited += amount
+				return nil
+			}
+			svc := &PaymentService{entClient: client, redeemService: NewRedeemService(redeemRepo, userRepo, nil, nil, nil, client, nil, nil), userRepo: userRepo}
+			req := CreateOrderRequest{UserID: user.ID, Amount: tc.input, OrderType: payment.OrderTypeBalance, PaymentType: payment.TypeAlipay}
+			sel := &payment.InstanceSelection{InstanceID: "11", ProviderKey: payment.TypeEasyPay}
+			order, err := svc.createOrderInTx(ctx, req, &User{ID: user.ID, Email: user.Email, Username: user.Username}, nil, cfg,
+				quote.Credited, quote.PayBase, tc.fee, gross, quote.Bonus, sel)
+			require.NoError(t, err)
+			// Deliberately change the global rates. Settlement must use only the stored quote.
+			cfg.ActualPaymentCredit, cfg.BalanceRechargeMultiplier, cfg.RechargeBonusMode = false, 999, "discount"
+			n := &payment.PaymentNotification{OrderID: order.OutTradeNo, TradeNo: "actual-quote-trade", Amount: gross, Status: payment.NotificationStatusSuccess,
+				Metadata: map[string]string{"easypay_order_confirmed": "true", "easypay_query_money": original, "easypay_query_order": order.OutTradeNo, "actual_money": tc.actual}}
+			require.NoError(t, svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+			require.NoError(t, svc.HandlePaymentNotification(ctx, n, payment.TypeEasyPay))
+			current, err := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusCompleted, current.Status)
+			require.Equal(t, tc.expectedPay, current.PayAmount)
+			require.Equal(t, tc.expectedCredit, current.Amount)
+			require.Equal(t, tc.expectedBonus, current.BonusAmount)
+			require.Equal(t, tc.expectedCredit, credited)
+			if tc.expectedCredit > 0 {
+				require.Len(t, redeemRepo.useCalls, 1)
+			} else {
+				require.Empty(t, redeemRepo.useCalls)
+			}
+			details := PaymentOrderSettlement(current)
+			require.Equal(t, gross, *details.OriginalPayAmount)
+			require.NotNil(t, details.SettledBaseAmount)
+			require.NotNil(t, details.SettledFeeAmount)
+			if tc.fee > 0 {
+				require.Equal(t, 5.0, *details.SettledBaseAmount)
+				require.Equal(t, .11, *details.SettledFeeAmount)
+			}
+			require.True(t, details.ManualRefundRequired)
+			resp := buildCreateOrderResponse(current, req, gross, sel, &payment.CreatePaymentResponse{QRCode: "stale-qr", PayURL: "stale-url"}, payment.CreatePaymentResultOrderCreated)
+			require.Equal(t, OrderStatusCompleted, resp.Status)
+			require.Equal(t, tc.expectedPay, resp.PayAmount)
+			require.Equal(t, gross, *resp.OriginalPayAmount)
+			require.Empty(t, resp.QRCode)
+			require.Empty(t, resp.PayURL)
+		})
+	}
+}
+
+func TestActualPaymentLegacyOrderFallbackCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, externalID string
+		shouldCredit     bool
+	}{
+		{"old order without external id", "", true},
+		{"new disabled order with distinct external id", "sub2_existing_external_id", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client := newPaymentConfigServiceTestClient(t)
+			fixture := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPending, time.Now())
+			order, err := client.PaymentOrder.UpdateOneID(fixture.ID).SetOrderType(payment.OrderTypeBalance).
+				ClearPlanID().ClearSubscriptionGroupID().ClearSubscriptionDays().ClearPaidAt().ClearProviderSnapshot().
+				SetOutTradeNo(tc.externalID).SetProviderKey(payment.TypeAlipay).SetPaymentTradeNo("").SetAmount(5).SetPayAmount(5).Save(ctx)
+			require.NoError(t, err)
+			credited := 0.0
+			userRepo := &mockUserRepo{getByIDUser: &User{ID: order.UserID}}
+			userRepo.updateBalanceFn = func(_ context.Context, _ int64, amount float64) error { credited += amount; return nil }
+			svc := &PaymentService{entClient: client, redeemService: NewRedeemService(&paymentFulfillmentRedeemRepo{}, userRepo, nil, nil, nil, client, nil, nil), userRepo: userRepo}
+			n := &payment.PaymentNotification{OrderID: "sub2_" + strconv.FormatInt(order.ID, 10), TradeNo: "legacy-trade", Amount: 5, Status: payment.NotificationStatusSuccess, Metadata: map[string]string{"actual_money": "5.01"}}
+			err = svc.HandlePaymentNotification(ctx, n, payment.TypeAlipay)
+			if tc.shouldCredit {
+				require.NoError(t, err)
+				require.Equal(t, 5.0, credited)
+			} else {
+				require.ErrorIs(t, err, ErrOrderNotFound)
+				require.Zero(t, credited)
+				n.OrderID = order.OutTradeNo
+				require.NoError(t, svc.HandlePaymentNotification(ctx, n, payment.TypeAlipay))
+				require.Equal(t, 5.0, credited)
+			}
+			current, err := client.PaymentOrder.Get(ctx, order.ID)
+			require.NoError(t, err)
+			require.Equal(t, OrderStatusCompleted, current.Status)
+			require.Equal(t, 5.0, current.PayAmount)
+		})
+	}
+}

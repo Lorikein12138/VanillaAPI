@@ -108,6 +108,10 @@ export interface PaymentInfo {
 }
 
 export interface PaymentOrder {
+  settled_base_amount?: number
+  settled_fee_amount?: number
+  original_pay_amount?: number
+  manual_refund_required?: boolean
   id: number
   user_id: number
   amount: number
@@ -229,6 +233,11 @@ export interface WechatJSAPIPayload {
 }
 
 export interface CreateOrderResult {
+  status?: OrderStatus
+  settled_base_amount?: number
+  settled_fee_amount?: number
+  original_pay_amount?: number
+  manual_refund_required?: boolean
   order_id: number
   amount: number
   pay_url?: string

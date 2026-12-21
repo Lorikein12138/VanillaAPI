@@ -22,7 +22,8 @@
               <Icon name="x" size="sm" />
               <span>{{ t('payment.orders.cancel') }}</span>
             </button>
-            <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
+            <span v-if="row.manual_refund_required" class="text-xs text-gray-500">{{ t('payment.orders.manualRefundRequired') }}</span>
+            <button v-else-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
               <Icon name="dollar" size="sm" />
               <span>{{ t('payment.orders.requestRefund') }}</span>
             </button>
@@ -67,7 +68,7 @@
           <template v-if="refundFloatingAmount">
             <div class="mt-2 flex justify-between text-sm" data-test="refund-ordered-amount">
               <span>{{ t('payment.orders.orderedAmount') }}</span>
-              <span>{{ currencySymbol(refundTarget.currency) }}{{ refundTarget.pay_amount.toFixed(2) }}</span>
+              <span>{{ currencySymbol(refundTarget.currency) }}{{ orderedPaymentAmount(refundTarget).toFixed(2) }}</span>
             </div>
             <div class="mt-2 flex justify-between text-sm" data-test="refund-actual-amount">
               <span>{{ t(actualPaymentLabelKey(refundTarget.status)) }}</span>
@@ -105,7 +106,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
-import { actualPaymentLabelKey, getFloatingPaymentAmount } from '@/components/payment/paymentFlow'
+import { actualPaymentLabelKey, getOrderFloatingPaymentAmount, orderedPaymentAmount } from '@/components/payment/paymentFlow'
 import { currencySymbol } from '@/components/payment/currency'
 
 const { t } = useI18n()
@@ -119,7 +120,7 @@ const refundEligibleProviders = ref<Set<string>>(new Set())
 const currentFilter = ref('')
 const cancelTargetId = ref<number | null>(null)
 const refundTarget = ref<PaymentOrder | null>(null)
-const refundFloatingAmount = computed(() => getFloatingPaymentAmount(refundTarget.value?.pay_amount, refundTarget.value?.payment_info))
+const refundFloatingAmount = computed(() => getOrderFloatingPaymentAmount(refundTarget.value))
 const refundReason = ref('')
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 
