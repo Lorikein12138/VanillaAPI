@@ -85,7 +85,7 @@ func TestGeminiForwardInteractions_NonStreamSVGLayeringAnd8K(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
 
-	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, reqBody)
+	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, reqBody, nil)
 	require.NoError(t, err)
 	require.Equal(t, "v1_interaction_123", interactionID)
 	require.Equal(t, 1, stub.calls)
@@ -146,7 +146,7 @@ func TestGeminiForwardInteractions_StreamingRasterLayersSkipsThought(t *testing.
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
 
-	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "my-nb3", true, reqBody)
+	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "my-nb3", true, reqBody, nil)
 	require.NoError(t, err)
 	require.Equal(t, "v1_stream_1", interactionID)
 	require.Equal(t, "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global/interactions", stub.lastReq.URL.String())
@@ -180,7 +180,7 @@ func TestGeminiForwardInteractions_RejectsCodeAssistOAuth(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(`{"model":"gemini-nano-banana-3","input":"hi"}`))
 
-	_, _, err := svc.ForwardInteractions(context.Background(), c, codeAssist, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"hi"}`))
+	_, _, err := svc.ForwardInteractions(context.Background(), c, codeAssist, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"hi"}`), nil)
 	require.Error(t, err)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
@@ -250,7 +250,7 @@ func TestGeminiForwardInteractions_StreamingIncrementalDeltasSkipThoughtAndPrese
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
 
-	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", true, reqBody)
+	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", true, reqBody, nil)
 	require.NoError(t, err)
 	require.Equal(t, 3, result.ImageCount)
 	require.Equal(t, ImageBillingSize8K, result.ImageSize)
@@ -305,7 +305,7 @@ func TestGeminiForwardInteractions_CustomErrorCodePolicyFailoverAndMask(t *testi
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", nil)
 
-		_, _, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"hi"}`))
+		_, _, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"hi"}`), nil)
 		var failoverErr *UpstreamFailoverError
 		require.ErrorAs(t, err, &failoverErr)
 		require.Equal(t, http.StatusBadRequest, failoverErr.StatusCode)
@@ -339,7 +339,7 @@ func TestGeminiForwardInteractions_CustomErrorCodePolicyFailoverAndMask(t *testi
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", nil)
 
-		_, _, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"hi"}`))
+		_, _, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"hi"}`), nil)
 		require.Error(t, err)
 		var failoverErr *UpstreamFailoverError
 		require.NotErrorAs(t, err, &failoverErr)
@@ -369,7 +369,7 @@ func TestGeminiForwardInteractions_ImageGenerationDisabledGroupRejects(t *testin
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", nil)
 	withGeminiImageGateAPIKey(c, imageDisabledGroup())
 
-	_, _, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"logo"}`))
+	_, _, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, []byte(`{"model":"gemini-nano-banana-3","input":"logo"}`), nil)
 	require.Error(t, err)
 	require.Zero(t, stub.calls)
 	requireGeminiImagePermissionError(t, rec, "INVALID_ARGUMENT")
@@ -415,7 +415,7 @@ func TestGeminiForwardInteractions_ResponseFormat8KBillingAndCamelCaseUsage(t *t
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
 
-	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, reqBody)
+	result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, reqBody, nil)
 	require.NoError(t, err)
 	require.Equal(t, "v1_rf_8k", interactionID)
 	require.Equal(t, 1, result.ImageCount)
@@ -457,7 +457,7 @@ func TestGeminiForwardInteractions_FailedStreamAndTextOnlyDoNotPhantomChargeImag
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
 
-		result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", true, reqBody)
+		result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", true, reqBody, nil)
 		require.NoError(t, err)
 		require.Empty(t, interactionID, "failed interaction must not be bound for continuation")
 		require.Zero(t, result.ImageCount, "failed stream with 0 images must not trigger 1-image fallback")
@@ -500,7 +500,7 @@ func TestGeminiForwardInteractions_FailedStreamAndTextOnlyDoNotPhantomChargeImag
 		c, _ := gin.CreateTestContext(rec)
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
 
-		result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, reqBody)
+		result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", false, reqBody, nil)
 		require.NoError(t, err)
 		require.Equal(t, "v1_text_only", interactionID)
 		require.Zero(t, result.ImageCount)
@@ -535,13 +535,54 @@ func TestGeminiForwardInteractions_RequiresCompletedImageOutput(t *testing.T) {
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
-			result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", tc.stream, reqBody)
+			result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", tc.stream, reqBody, nil)
 			require.NoError(t, err)
 			require.Zero(t, result.ImageCount)
 			require.False(t, result.ImageEndpoint)
 			if tc.name != "completed_without_output" && tc.name != "preview_then_text" {
 				require.Empty(t, interactionID)
 			}
+		})
+	}
+}
+
+func TestGeminiForwardInteractions_ExplicitEmptyTerminalSnapshotOverridesImageDeltas(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name           string
+		terminalFields string
+		wantImages     int
+	}{
+		{"empty_outputs", `,"outputs":[]`, 0},
+		{"empty_model_step_outputs", `,"steps":[{"type":"model_output","outputs":[]}]`, 0},
+		{"empty_model_step_content", `,"steps":[{"type":"model_output","content":[]}]`, 0},
+		{"empty_top_level_with_nonempty_steps", `,"outputs":[],"steps":[{"type":"model_output","outputs":[{"type":"image","data":"` + geminiTestPNG + `"}]}]`, 0},
+		{"omitted_outputs", "", 1},
+		{"thought_only_snapshot", `,"steps":[{"type":"thought","outputs":[{"type":"image","data":"` + geminiTestPNG + `"}]}]`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := strings.Join([]string{
+				`data: {"event_type":"interaction.created","interaction":{"id":"int-1","status":"in_progress"}}`,
+				`data: {"event_type":"step.start","index":0,"step":{"type":"thought"}}`,
+				`data: {"event_type":"step.delta","index":0,"delta":{"type":"image","data":"` + geminiTestPNG + `"}}`,
+				`data: {"event_type":"step.start","index":1,"step":{"type":"model_output"}}`,
+				`data: {"event_type":"step.delta","index":1,"delta":{"type":"image","data":"` + geminiTestPNG + `"}}`,
+				`data: {"event_type":"interaction.completed","interaction":{"id":"int-1","status":"completed"` + tc.terminalFields + `}}`,
+			}, "\n\n") + "\n\n"
+			stub := &interactionsHTTPStub{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body:       io.NopCloser(strings.NewReader(payload)),
+			}}
+			svc := &GeminiMessagesCompatService{cfg: &config.Config{}, httpUpstream: stub}
+			account := &Account{ID: 51, Platform: PlatformGemini, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "k"}}
+			body := []byte(`{"model":"gemini-nano-banana-3","input":"hello","stream":true}`)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(body)))
+			result, id, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", true, body, nil)
+			require.NoError(t, err)
+			require.Equal(t, "int-1", id)
+			require.Equal(t, tc.wantImages, result.ImageCount)
 		})
 	}
 }

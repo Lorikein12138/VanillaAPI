@@ -16,15 +16,17 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/internal/testutil"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
 type interactionsHandlerUpstream struct {
 	service.HTTPUpstream
-	mu         sync.Mutex
-	accountIDs []int64
-	respBody   string
-	statusCode int
+	mu          sync.Mutex
+	accountIDs  []int64
+	respBody    string
+	statusCode  int
+	contentType string
 }
 
 func (u *interactionsHandlerUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
@@ -35,13 +37,17 @@ func (u *interactionsHandlerUpstream) Do(req *http.Request, _ string, accountID 
 	u.accountIDs = append(u.accountIDs, accountID)
 	body := u.respBody
 	status := u.statusCode
+	contentType := u.contentType
 	u.mu.Unlock()
 	if status == 0 {
 		status = http.StatusOK
 	}
+	if contentType == "" {
+		contentType = "application/json"
+	}
 	return &http.Response{
 		StatusCode: status,
-		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Header:     http.Header{"Content-Type": []string{contentType}},
 		Body:       io.NopCloser(strings.NewReader(body)),
 	}, nil
 }
@@ -182,9 +188,11 @@ func TestGeminiV1BetaInteractions_ImageBillingSurvivesDropOverflow(t *testing.T)
 
 type interactionOwnershipCache struct {
 	testutil.StubGatewayCache
-	bindings     map[string]int64
-	readErr      error
-	ownershipTTL time.Duration
+	bindings       map[string]int64
+	readErr        error
+	ownershipTTL   time.Duration
+	ownerBindErr   error
+	ownerBindCalls int
 }
 
 func (c *interactionOwnershipCache) GetSessionAccountID(_ context.Context, groupID int64, key string) (int64, error) {
@@ -209,10 +217,87 @@ func (c *interactionOwnershipCache) CompareAndBindSessionAccountID(_ context.Con
 		return false, nil
 	}
 	if strings.Contains(key, ":owner:") {
+		c.ownerBindCalls++
+		if c.ownerBindErr != nil {
+			return false, c.ownerBindErr
+		}
 		c.ownershipTTL = ttl
 	}
 	c.bindings[cacheKey] = accountID
 	return true, nil
+}
+
+type interactionTerminalProbeWriter struct {
+	gin.ResponseWriter
+	beforeWrite func(string)
+}
+
+func (w *interactionTerminalProbeWriter) Write(p []byte) (int, error) {
+	w.beforeWrite(string(p))
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *interactionTerminalProbeWriter) WriteString(s string) (int, error) {
+	w.beforeWrite(s)
+	return w.ResponseWriter.WriteString(s)
+}
+
+func TestGeminiV1BetaInteractions_BindsOwnerBeforeTerminalDelivery(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, cacheFails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("stream=%t/cache_fails=%t", stream, cacheFails), func(t *testing.T) {
+				cache := &interactionOwnershipCache{bindings: map[string]int64{}}
+				if cacheFails {
+					cache.ownerBindErr = errors.New("cache write failed")
+				}
+				env := newCachedBillingEnvWithGatewayCache(t, nil, cache, 500, 901)
+				env.group.AllowImageGeneration = true
+				completed := `{"id":"owned-id","status":"completed","outputs":[{"type":"image","mime_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}],"usage":{"total_input_tokens":40,"total_output_tokens":2500}}`
+				upstream := &interactionsHandlerUpstream{respBody: completed}
+				if stream {
+					upstream.contentType = "text/event-stream"
+					upstream.respBody = `data: {"event_type":"interaction.created","interaction":{"id":"owned-id","status":"in_progress"}}` + "\n\n" +
+						`data: {"event_type":"interaction.completed","interaction":` + completed + `}` + "\n\n"
+				}
+				env.h.geminiCompatService = service.NewGeminiMessagesCompatService(
+					&cachedBillingAccountRepo{accounts: env.accounts}, nil, nil, nil, nil, nil, upstream, nil, &config.Config{},
+				)
+				terminalWrites := 0
+				rec := env.serve(http.MethodPost, "/v1beta/interactions",
+					fmt.Sprintf(`{"model":"gemini-nano-banana-3","input":"logo","stream":%t,"response_format":{"type":"image","image_size":"8K"}}`, stream), nil,
+					func(c *gin.Context) {
+						c.Writer = &interactionTerminalProbeWriter{ResponseWriter: c.Writer, beforeWrite: func(chunk string) {
+							if strings.Contains(chunk, `"status":"in_progress"`) {
+								_, err := env.h.gatewayService.GetGeminiInteractionOwner(c.Request.Context(), env.apiKey, "owned-id")
+								require.ErrorIs(t, err, service.ErrStickySessionNotFound)
+							}
+							if strings.Contains(chunk, `"status":"completed"`) {
+								terminalWrites++
+								require.Equal(t, 1, cache.ownerBindCalls, "ownership binding attempted before delivery")
+								owner, err := env.h.gatewayService.GetGeminiInteractionOwner(c.Request.Context(), env.apiKey, "owned-id")
+								if cacheFails {
+									require.ErrorIs(t, err, service.ErrStickySessionNotFound)
+								} else {
+									require.NoError(t, err)
+									require.EqualValues(t, 901, owner)
+								}
+							}
+						}}
+						env.h.GeminiV1BetaInteractions(c)
+					})
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Equal(t, 1, terminalWrites)
+				require.Equal(t, 1, cache.ownerBindCalls)
+				require.Equal(t, []int64{901}, upstream.calledAccounts(), "cache write failure must not replay the upstream request")
+				require.InDelta(t, 0.3402, env.waitForUsage(t, 1)[0], 1e-6)
+				if cacheFails {
+					rec := env.serve(http.MethodPost, "/v1beta/interactions", `{"model":"gemini-nano-banana-3","input":"continue","previous_interaction_id":"owned-id"}`, nil, env.h.GeminiV1BetaInteractions)
+					require.Equal(t, http.StatusBadRequest, rec.Code)
+					require.Equal(t, []int64{901}, upstream.calledAccounts())
+				}
+			})
+		}
+	}
 }
 
 func TestGeminiV1BetaInteractions_ContinuationRequiresOwnershipAndPinnedAccount(t *testing.T) {

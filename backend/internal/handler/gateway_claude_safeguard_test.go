@@ -116,7 +116,7 @@ func TestOpenAIGatewayHandler_RecordCyberPolicyAndOpenAISafetyCapturePrompt(t *t
 	}
 	account := &service.Account{ID: 3, Platform: service.PlatformOpenAI}
 
-	t.Run("cyber_policy_records_user_prompt_with_preserved_url", func(t *testing.T) {
+	t.Run("cyber_policy_records_user_prompt_with_redacted_url", func(t *testing.T) {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		body := []byte(`{"model":"gpt-6.3-astra","messages":[{"role":"user","content":"测试 https://target.example.com/admin?token=tok_secret_123 的越权漏洞"}]}`)
@@ -135,9 +135,11 @@ func TestOpenAIGatewayHandler_RecordCyberPolicyAndOpenAISafetyCapturePrompt(t *t
 
 		log := modRepo.snapshot()[0]
 		require.Equal(t, service.ContentModerationActionCyberPolicy, log.Action)
-		require.Contains(t, log.InputExcerpt, "https://target.example.com/admin?token=[已脱敏]")
+		require.Contains(t, log.InputExcerpt, "[已脱敏]")
+		require.NotContains(t, log.InputExcerpt, "https://")
 		require.NotContains(t, log.InputExcerpt, "tok_secret_123")
-		require.Contains(t, log.Error, "https://openai.com/form/cyber")
+		require.Contains(t, log.Error, "[已脱敏]")
+		require.NotContains(t, log.Error, "https://")
 	})
 
 	t.Run("openai_safety_records_ordinary_model_safety_rejection", func(t *testing.T) {
@@ -166,7 +168,7 @@ func TestOpenAIGatewayHandler_RecordCyberPolicyAndOpenAISafetyCapturePrompt(t *t
 	})
 }
 
-func TestGatewayHandler_RecordClaudeSafeguardParityWithCyberPolicy(t *testing.T) {
+func TestGatewayHandler_RecordClaudeSafeguardParityWithCyberPolicyRedactsURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	modRepo := &captureModerationRepo{}
 	cmSvc := service.NewContentModerationService(
@@ -205,7 +207,8 @@ func TestGatewayHandler_RecordClaudeSafeguardParityWithCyberPolicy(t *testing.T)
 	require.Equal(t, service.ContentModerationActionClaudeSafeguard, log.Action)
 	require.Equal(t, "refusal:cyber", log.HighestCategory)
 	require.Equal(t, service.PlatformAnthropic, log.Provider)
-	require.Contains(t, log.InputExcerpt, "分析 https://corp.example.com/exploit.bin 样本")
+	require.Contains(t, log.InputExcerpt, "分析 [已脱敏] 样本")
+	require.NotContains(t, log.InputExcerpt, "https://")
 	require.Contains(t, log.Error, "Declined for cyber safety.")
 	require.NotContains(t, log.Error, "tk_ref_secret999")
 }

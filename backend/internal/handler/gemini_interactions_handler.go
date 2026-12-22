@@ -345,7 +345,14 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 		if fs.SwitchCount > 0 {
 			requestCtx = service.WithAccountSwitchCount(requestCtx, fs.SwitchCount, h.metadataBridgeEnabled())
 		}
-		result, interactionID, err := h.geminiCompatService.ForwardInteractions(requestCtx, c, account, modelName, stream, body)
+		result, _, err := h.geminiCompatService.ForwardInteractions(requestCtx, c, account, modelName, stream, body, func(interactionID string) {
+			bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
+			defer cancelBind()
+			bound, err := h.gatewayService.BindGeminiInteractionOwner(bindCtx, apiKey, interactionID, account.ID)
+			if err != nil || !bound {
+				reqLog.Warn("gemini.interactions.owner_bind_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+			}
+		})
 		if accountReleaseFunc != nil {
 			accountReleaseFunc()
 		}
@@ -429,14 +436,6 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 			}
 			_ = h.gatewayService.BindStickySessionUnlessRebound(bindCtx, apiKey.GroupID, sessionKey, account.ID, replaceable)
 			cancelBind()
-		}
-		if interactionID != "" {
-			bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
-			bound, err := h.gatewayService.BindGeminiInteractionOwner(bindCtx, apiKey, interactionID, account.ID)
-			cancelBind()
-			if err != nil || !bound {
-				reqLog.Warn("gemini.interactions.owner_bind_failed", zap.Int64("account_id", account.ID), zap.Error(err))
-			}
 		}
 		return
 	}
