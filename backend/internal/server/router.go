@@ -10,6 +10,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamrefusal"
+	"github.com/Wei-Shaw/sub2api/internal/server/drain"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/server/routes"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -61,6 +62,7 @@ func SetupRouter(
 
 	// 应用中间件
 	r.Use(web.DefaultNoIndex())
+	r.Use(drain.TrackWebSocketSessions())
 	r.Use(middleware2.RequestLogger())
 	if refusal != nil {
 		r.Use(func(c *gin.Context) {

@@ -17,6 +17,7 @@ const (
 	accountTempUnschedulableProtectionMigration = "253_account_temp_unschedulable_protection.sql"
 	accountTempUnschedulableRevisionMigration   = "254_account_temp_unschedulable_revision.sql"
 	groupLifecycleMigration                     = "255_group_lifecycle_cleanup.sql"
+	baselineV0232ImagePrice8KMigration          = "253_group_image_price_8k.sql"
 	baselineV0228OllamaCloudMonitorMigration    = "243_ollama_cloud_channel_monitor_provider.sql"
 	extendedMediaResolutionPricingMigration     = "256_group_extended_media_resolution_pricing.sql"
 	groupModelTypeMigration                     = "257_group_model_type.sql"
@@ -29,7 +30,7 @@ const (
 	modelPlazaOriginalPriceSourceMigration      = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                      = "265_support_tickets.sql"
 	videoRequestPriceTiersMigration             = "266_video_request_price_tiers.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 15
+	currentMigrationCount                       = baselineV0223MigrationCount + 16
 )
 
 func isAccountTempUnschedulableMigration(name string) bool {
@@ -43,6 +44,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 	require.Equal(t, []string{
 		baselineV0223UltrafastMultiplierMigration,
 		accountTempUnschedulableProtectionMigration,
+		baselineV0232ImagePrice8KMigration,
 		accountTempUnschedulableRevisionMigration,
 		groupLifecycleMigration,
 		extendedMediaResolutionPricingMigration,
@@ -56,7 +58,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		modelPlazaOriginalPriceSourceMigration,
 		supportTicketMigration,
 		videoRequestPriceTiersMigration,
-	}, names[len(names)-15:])
+	}, names[len(names)-16:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -79,4 +81,14 @@ func TestBaselineV0228MigrationIdentity(t *testing.T) {
 		"243_gemini_cached_contents.sql",
 		baselineV0228OllamaCloudMonitorMigration,
 	}, names)
+}
+
+func TestBaselineV0232MigrationIdentity(t *testing.T) {
+	content, err := FS.ReadFile(baselineV0232ImagePrice8KMigration)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	require.Equal(t, "50556891b462e123d40c02d5f1cacc41de52ad07e17b1732cd8834e2b2ea5cec", hex.EncodeToString(sum[:]))
+	names, err := fs.Glob(FS, "253_*.sql")
+	require.NoError(t, err)
+	require.Equal(t, []string{accountTempUnschedulableProtectionMigration, baselineV0232ImagePrice8KMigration}, names)
 }

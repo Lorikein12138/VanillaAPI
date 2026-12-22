@@ -1021,36 +1021,42 @@ func (s *Store) commit(owner OwnerHash, data []byte, filename string, reserved, 
 // immediately, while owner and global memory quotas are refunded only after the
 // last active lease is released.
 func (s *Store) Acquire(owner OwnerHash, hasOwner bool, id string) ([]byte, func(), bool) {
-	return s.acquire(owner, hasOwner, id, 0)
+	data, _, release, ok := s.AcquireWithFilename(owner, hasOwner, id)
+	return data, release, ok
 }
 
-// AcquireForAstra only leases dual-purpose MP4 uploads made by the same OpenAI group.
 func (s *Store) AcquireForAstra(owner OwnerHash, hasOwner bool, id string, groupID int64) ([]byte, func(), bool) {
 	if groupID <= 0 {
 		return nil, nil, false
 	}
-	return s.acquire(owner, hasOwner, id, groupID)
+	data, _, release, ok := s.acquire(owner, hasOwner, id, groupID)
+	return data, release, ok
 }
 
-func (s *Store) acquire(owner OwnerHash, hasOwner bool, id string, astraGroupID int64) ([]byte, func(), bool) {
+func (s *Store) AcquireWithFilename(owner OwnerHash, hasOwner bool, id string) ([]byte, string, func(), bool) {
+	return s.acquire(owner, hasOwner, id, 0)
+}
+
+func (s *Store) acquire(owner OwnerHash, hasOwner bool, id string, astraGroupID int64) ([]byte, string, func(), bool) {
 	if s == nil || !hasOwner || !IsStoreFileID(id) {
-		return nil, nil, false
+		return nil, "", nil, false
 	}
 	s.mu.Lock()
 	entry := s.files[id]
 	if entry == nil || !entry.owner.matches(owner) || (astraGroupID != 0 && astraGroupID != entry.astraGroupID) {
 		s.mu.Unlock()
-		return nil, nil, false
+		return nil, "", nil, false
 	}
 	if !s.now().Before(entry.expires) {
 		s.removeLocked(id)
 		s.mu.Unlock()
-		return nil, nil, false
+		return nil, "", nil, false
 	}
 	entry.refs++
 	data := entry.data
+	filename := entry.filename
 	s.mu.Unlock()
-	return data, sync.OnceFunc(func() {
+	return data, filename, sync.OnceFunc(func() {
 		s.releaseLease(entry)
 	}), true
 }

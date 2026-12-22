@@ -714,7 +714,7 @@ func TestGatewayMessagesStickyWritebackAcrossFallbackGroups(t *testing.T) {
 			require.NotNil(t, samples[0].LatestSampleAt)
 			require.False(t, samples[0].LatestSampleAt.Before(started))
 			require.Empty(t, settings.AdaptiveAccountScores(originID, []service.Account{member}).Items[0].V1)
-			require.Equal(t, xID, first.accountID, "origin group acquired its own binding")
+			require.Zero(t, first.accountID, "unserved origin group rolls back its tentative binding")
 			require.Equal(t, tt.want, second.accountID)
 			require.Len(t, second.calls, tt.writes)
 			for _, call := range second.calls {

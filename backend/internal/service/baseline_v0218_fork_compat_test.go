@@ -39,8 +39,8 @@ func TestBaselineV0218SharedAccountSnapshotConcurrentReaders(t *testing.T) {
 			if mapping["claude-sonnet"] != "sonnet-upstream" || mapping["claude-opus"] != "opus-upstream" {
 				errCh <- "shared snapshot returned an incomplete mapping"
 			}
-			if replica.modelMappingCache.Load() != nil {
-				errCh <- "shared fast path populated the ordinary atomic cache"
+			if replica.modelMappingCache != nil {
+				errCh <- "shared fast path populated the ordinary cache"
 			}
 		}()
 	}
@@ -49,30 +49,30 @@ func TestBaselineV0218SharedAccountSnapshotConcurrentReaders(t *testing.T) {
 	for err := range errCh {
 		require.Empty(t, err)
 	}
-	require.Nil(t, master.modelMappingCache.Load(), "the shared master must keep its ordinary atomic cache zero")
+	require.Nil(t, master.modelMappingCache, "the shared master must keep its ordinary cache zero")
 }
 
-func TestBaselineV0218PreparedMasterResetsPreviouslyUsedAtomicCache(t *testing.T) {
+func TestBaselineV0218PreparedMasterResetsPreviouslyUsedCache(t *testing.T) {
 	master := &Account{
 		Platform:    PlatformAnthropic,
 		Credentials: map[string]any{"model_mapping": map[string]any{"claude-sonnet": "sonnet-a"}},
 	}
 	require.Equal(t, "sonnet-a", master.GetModelMapping()["claude-sonnet"])
-	require.NotNil(t, master.modelMappingCache.Load(), "precondition: ordinary cache was used before preparation")
+	require.NotNil(t, master.modelMappingCache, "precondition: ordinary cache was used before preparation")
 
 	master.PrepareSharedSnapshot()
-	require.NotNil(t, master.modelMappingSharedSnapshot)
-	require.Nil(t, master.modelMappingCache.Load(), "preparation must reset the already-used atomic.Value")
+	require.NotNil(t, master.preparedMapping)
+	require.Nil(t, master.modelMappingCache, "preparation must reset the ordinary cache pointer")
 
 	replica := *master
 	require.Equal(t, "sonnet-a", replica.GetModelMapping()["claude-sonnet"])
-	require.Nil(t, replica.modelMappingCache.Load(), "the shared fast path must leave the copied atomic.Value zero")
+	require.Nil(t, replica.modelMappingCache, "the shared fast path must leave the copied cache pointer zero")
 
 	replica.Credentials = map[string]any{"model_mapping": map[string]any{"claude-sonnet": "sonnet-b"}}
 	require.Equal(t, "sonnet-b", replica.GetModelMapping()["claude-sonnet"], "changed credentials must use the ordinary signature path")
-	require.NotNil(t, replica.modelMappingCache.Load(), "the invalidated request copy may own a normal cache")
-	require.Nil(t, master.modelMappingCache.Load(), "the request copy must not mutate its shared master")
-	require.Equal(t, "sonnet-a", master.modelMappingSharedSnapshot.mapping["claude-sonnet"])
+	require.NotNil(t, replica.modelMappingCache, "the invalidated request copy may own a normal cache")
+	require.Nil(t, master.modelMappingCache, "the request copy must not mutate its shared master")
+	require.Equal(t, "sonnet-a", master.preparedMapping.values["claude-sonnet"])
 }
 
 func TestBaselineV0218OrdinaryAccountMappingUpdatesRemainVisible(t *testing.T) {
@@ -96,12 +96,12 @@ func TestBaselineV0218SharedReplicaInvalidatesOnRuntimeMappingVersion(t *testing
 	master.PrepareSharedSnapshot()
 	replica := *master
 	require.Equal(t, "claude-sonnet-4-5", replica.GetMappedModel("claude-sonnet-4-5"))
-	require.Nil(t, replica.modelMappingCache.Load(), "initial shared read must use the prepared version")
+	require.Nil(t, replica.modelMappingCache, "initial shared read must use the prepared version")
 
 	xai.SetRuntimeModelMappingOptions(xai.ModelMappingOptions{DefaultText: "grok-build-0.1", EnableCrossClientMap: true})
 	require.Equal(t, "grok-build-0.1", replica.GetMappedModel("claude-sonnet-4-5"), "runtime version change must invalidate the shared snapshot")
-	require.NotNil(t, replica.modelMappingCache.Load(), "the invalidated request copy must use the regular cache")
-	require.Nil(t, master.modelMappingCache.Load(), "the request-local fallback must not populate the master")
+	require.NotNil(t, replica.modelMappingCache, "the invalidated request copy must use the regular cache")
+	require.Nil(t, master.modelMappingCache, "the request-local fallback must not populate the master")
 }
 
 func TestBaselineV0218GeminiThoughtTextAndPartialUsageAreSingleObservedResult(t *testing.T) {

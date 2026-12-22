@@ -36,7 +36,7 @@ VanillaAPI 是一个 AI API 网关平台，用于分发和管理 AI 产品订阅
 - **智能调度** - 智能账号选择，支持粘性会话
 - **并发控制** - 用户级和账号级并发限制
 - **速率限制** - 可配置的请求和 Token 速率限制
-- **内置支付系统** - 支持 EasyPay 易支付、支付宝官方、微信官方、Stripe，用户自助充值，无需独立部署支付服务（[配置指南](https://github.com/Wei-Shaw/sub2api/blob/v0.2.30/docs/PAYMENT_CN.md)）
+- **内置支付系统** - 支持 EasyPay 易支付、支付宝官方、微信官方、Stripe，用户自助充值，无需独立部署支付服务（[配置指南](https://github.com/Wei-Shaw/sub2api/blob/v0.2.32/docs/PAYMENT_CN.md)）
 - **管理后台** - Web 界面进行监控和管理
 - **外部系统集成** - 支持通过 iframe 嵌入外部系统（如工单等），扩展管理后台功能
 
@@ -639,7 +639,7 @@ VanillaAPI 支持使用 TypeSafe API Key 账户，通过 Jev 原生、非流式�
 - 平台：`typesafe`；账号类型：API Key
 - 默认上游：`https://api.typesafe.ai`
 - 对外端点：`POST /v1/systemone`
-- 模型：`jev-latest`，TypeSafe 分组的 `/v1/models` 也会返回该模型
+- 模型：TypeSafe 账号公开 `credentials.model_mapping` 的模型键，空映射默认使用 `jev-latest`。Ollama Cloud 账号也支持在模型映射或 `extra.allowed_models` 中声明 System One 模型。
 - 问题类型：`noul`、`choice`、`score`
 
 请求和成功响应保持 System One 原生 JSON 结构。该端点不兼容 Chat Completions、Responses、Anthropic Messages 或流式客户端。
@@ -653,7 +653,7 @@ curl https://your-vanillaapi.example.com/v1/systemone \
   --data '{"model":"jev-latest","state":"待评估文本","questions":{"safety":{"type":"noul","instructions":"评估文本是否不安全"}}}'
 ```
 
-`jev-latest` 内置价格为输入 `$0.042/百万 tokens`、输出 `$0`，渠道定价可以覆盖。凭据、欠费、权限、限流、过载、服务端和网络错误（`401`、`402`、`403`、`429`、`529`、`5xx`、传输错误）沿用现有账号错误策略（含自定义错误码与临时不可调度规则）并切换账号；请求错误（`400`、`413`、`422`）不会切换账号重试，也不会改变账号状态。TypeSafe 分组（以及路由到 TypeSafe 的 Composite 请求）调用 Messages、Chat Completions、Responses、count_tokens 时返回 `404`。
+`jev-latest`、版本化 `jev-*` 模型和 `jev-preview` 的内置价格为输入 `$0.042/百万 tokens`，Clef 和 Clef-2 为 `$0.24/百万 tokens`，输出免费。基础价目表、分组或渠道定价可以覆盖，缺少可用定价的模型在转发前返回 HTTP `400`。凭据、欠费、权限、限流、过载、服务端和网络错误（`401`、`402`、`403`、`429`、`529`、`5xx`、传输错误）沿用现有账号错误策略（含自定义错误码与临时不可调度规则）并切换账号；请求错误（`400`、`413`、`422`）不会切换账号重试，也不会改变账号状态。TypeSafe 分组（以及路由到 TypeSafe 的 Composite 请求）调用 Messages、Chat Completions、Responses、count_tokens 时返回 `404`。
 
 ---
 

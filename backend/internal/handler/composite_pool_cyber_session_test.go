@@ -142,21 +142,15 @@ func TestClaudeCodeOnlyFallbackBlocksCyberSessionBeforeOpenAIDelegation(t *testi
 			}
 
 			require.Empty(t, openAIUpstream.snapshot())
-			require.Equal(t, int32(1), atomic.LoadInt32(&concurrencyCache.releaseAccountCalled), rec.Body.String())
+			require.Zero(t, atomic.LoadInt32(&concurrencyCache.releaseAccountCalled), rec.Body.String())
 			require.Equal(t, int32(1), atomic.LoadInt32(&concurrencyCache.releaseUserCalled))
-			if tc.group == ordinary {
-				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-				require.Len(t, anthropicUpstream.snapshot(), 1)
-				require.Zero(t, OpsErrorLogQueueLength())
-				return
-			}
 			require.Empty(t, anthropicUpstream.snapshot())
 			effectiveGroup, ok := c.Request.Context().Value(ctxkey.Group).(*service.Group)
 			require.True(t, ok)
-			require.Equal(t, fallbackID, effectiveGroup.ID)
+			require.Equal(t, tc.group.ID, effectiveGroup.ID)
 			require.Equal(t, int64(1), OpsErrorLogQueueLength())
 			job := <-opsErrorLogQueue
-			require.Equal(t, &primaryID, job.entry.GroupID)
+			require.Equal(t, &tc.group.ID, job.entry.GroupID)
 			require.Equal(t, &apiKey.ID, job.entry.APIKeyID)
 			require.Equal(t, "cyber_policy_session_blocked", job.entry.ErrorType)
 

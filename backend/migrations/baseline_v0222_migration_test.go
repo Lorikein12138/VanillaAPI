@@ -59,7 +59,7 @@ func TestBaselineV0222MigrationIdentity(t *testing.T) {
 	actual, err := fs.Glob(FS, "*.sql")
 	require.NoError(t, err)
 	actual = slices.DeleteFunc(actual, func(name string) bool {
-		return name == baselineV0223UltrafastMultiplierMigration || name == baselineV0228OllamaCloudMonitorMigration ||
+		return name == baselineV0232ImagePrice8KMigration || name == baselineV0223UltrafastMultiplierMigration || name == baselineV0228OllamaCloudMonitorMigration ||
 			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration || name == groupDisplayPlatformIconsMigration ||
 			name == referenceImagePricingMigration || name == audioDurationPricingMigration || name == audioGenerationTasksMigration || name == channelOriginalCurrencyMigration || name == modelPlazaOriginalPriceSourceMigration || name == supportTicketMigration || name == videoRequestPriceTiersMigration ||
 			isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration

@@ -113,6 +113,10 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if isEmbeddedAssetPath(cleanPath) {
+			serveMissingAsset(c)
+			return
+		}
 		if staticAssetPath(requestPath) {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
@@ -328,6 +332,12 @@ func ServeEmbeddedFrontend() gin.HandlerFunc {
 		}
 	}
 	return server.Middleware()
+}
+
+func serveMissingAsset(c *gin.Context) {
+	c.Header("Cache-Control", missingAssetCacheControl)
+	c.String(http.StatusNotFound, "asset not found")
+	c.Abort()
 }
 
 // tryServeOverrideFile is a standalone version of tryServeOverride for legacy usage.

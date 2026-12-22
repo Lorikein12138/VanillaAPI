@@ -104,6 +104,34 @@ fi
 systemctl daemon-reload
 systemctl enable vanillaapi.service
 
+# Only signal a running supervisor with its own worker process. Legacy
+# installations and standalone processes use the ordinary systemd restart.
+can_reload() {
+    local pid="$1" status child parent
+    [[ "$pid" =~ ^[1-9][0-9]*$ && -d "/proc/$pid" ]] || return 1
+    runuser -u vanillaapi -- "$root/vanillaapi" -graceful-check >/dev/null 2>&1 || return 1
+    if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'SUB2API_NO_SUPERVISOR=1'; then
+        return 1
+    fi
+    for status in /proc/[0-9]*/status; do
+        parent=$(awk '/^PPid:/ {print $2}' "$status" 2>/dev/null || true)
+        [[ "$parent" == "$pid" ]] || continue
+        child="${status%/status}"
+        if tr '\0' '\n' < "$child/environ" 2>/dev/null | grep -qx 'SUB2API_WORKER=1'; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+main_pid=''
+if [[ "$command" == upgrade ]]; then
+    running_pid=$(systemctl show -p MainPID --value vanillaapi.service 2>/dev/null || true)
+    if can_reload "$running_pid"; then
+        main_pid="$running_pid"
+    fi
+fi
+
 # Only the service user writes in its writable tree. Stage and rename on
 # the same filesystem without stopping the running service to download.
 runuser -u vanillaapi -- bash -euc '
@@ -120,6 +148,10 @@ runuser -u vanillaapi -- bash -euc '
     fi
     mv -fT -- "$staging/vanillaapi" vanillaapi
 ' < "$tmp/vanillaapi"
-systemctl restart vanillaapi.service
+if [[ -n "$main_pid" ]] && [[ "$main_pid" == "$(systemctl show -p MainPID --value vanillaapi.service)" ]] && can_reload "$main_pid" && systemctl kill --kill-whom=main --signal=USR2 vanillaapi.service; then
+    echo "VanillaAPI $version graceful reload requested. Check the service logs for readiness."
+else
+    systemctl restart vanillaapi.service
+    echo "VanillaAPI $version started. Default setup URL: http://127.0.0.1:8080"
+fi
 systemctl is-active --quiet vanillaapi.service
-echo "VanillaAPI $version started. Default setup URL: http://127.0.0.1:8080"

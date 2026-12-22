@@ -1061,7 +1061,7 @@
             <div class="mb-1 font-medium">
               {{ t(imagePricingI18nKey(createForm.platform, "finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in createImageFinalPricePreview"
                 :key="item.label"
@@ -2671,7 +2671,7 @@
             <div class="mb-1 font-medium">
               {{ t(imagePricingI18nKey(editForm.platform, "finalPricePreview")) }}
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div
                 v-for="item in editImageFinalPricePreview"
                 :key="item.label"
@@ -5575,10 +5575,10 @@ type VideoPricingFormState = {
 };
 
 const imagePricingTiers = [
-  { key: "image_price_1k", label: "1K" },
-  { key: "image_price_2k", label: "2K" },
-  { key: "image_price_4k", label: "4K" },
-  { key: "image_price_8k", label: "8K" },
+  { key: "image_price_1k", label: "1K", optional: false },
+  { key: "image_price_2k", label: "2K", optional: false },
+  { key: "image_price_4k", label: "4K", optional: false },
+  { key: "image_price_8k", label: "8K", optional: true },
 ] as const;
 
 const videoPricingTiers = [
@@ -5633,16 +5633,21 @@ const buildImageFinalPricePreview = (form: ImagePricingFormState) => {
     ? normalizePreviewNumber(form.image_rate_multiplier, 1)
     : normalizePreviewNumber(form.rate_multiplier, 1);
   const multiplier = imageMultiplier;
-  return imagePricingTiers.map((tier) => {
+  return imagePricingTiers.flatMap((tier) => {
     const basePrice =
       parsePreviewPrice(form[tier.key]) ??
       getDefaultImagePreviewPrice(form.platform, tier.key);
-    return {
-      label: tier.label,
-      value: basePrice !== null
-        ? formatImagePricePreview(basePrice * multiplier)
-        : t("admin.groups.imagePricing.notConfigured"),
-    };
+    if (tier.optional && basePrice === null) {
+      return [];
+    }
+    return [
+      {
+        label: tier.label,
+        value: basePrice !== null
+          ? formatImagePricePreview(basePrice * multiplier)
+          : t("admin.groups.imagePricing.notConfigured"),
+      },
+    ];
   });
 };
 

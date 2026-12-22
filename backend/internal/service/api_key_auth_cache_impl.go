@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 30 // v30: video request price tiers
+const apiKeyAuthSnapshotVersion = 31 // v31: upstream image price 8K and video request price tiers
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int

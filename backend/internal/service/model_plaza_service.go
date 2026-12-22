@@ -421,9 +421,11 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 }
 
 // plazaImageDisplayPricing 为图片计费模型合成展示定价，使档位价与实收口径一致：
-// 各分辨率单价优先取分组图片价，其次为渠道同档位价和渠道默认按次价。
-// 分组未配任何图片价、或定价非图片模式时原样返回。返回克隆，不修改入参
-// （渠道定价指针指向缓存共享数据）。
+//   - 1K/2K/4K 单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价；
+//   - 8K 仅在分组图片价或渠道 8K 档位价显式配置时展示（不回落到渠道默认按次价）；
+//   - 无价的档不展示；分组未配任何图片价或定价非图片模式时原样返回。
+//
+// 返回克隆，不修改入参（渠道定价指针指向缓存共享数据）。
 func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPricing {
 	if p == nil || g == nil || p.BillingMode != BillingModeImage {
 		return p
@@ -431,33 +433,40 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil {
 		return p
 	}
-	channelTierPrice := func(label string) *float64 {
+	channelExplicitTierPrice := func(label string) *float64 {
 		for i := range p.Intervals {
 			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
 				return p.Intervals[i].PerRequestPrice
 			}
 		}
-		// Only advertise an 8K tier when it has a configured price.
-		if label == ImageBillingSize8K {
-			return nil
+		return nil
+	}
+	channelTierPrice := func(label string) *float64 {
+		if explicit := channelExplicitTierPrice(label); explicit != nil {
+			return explicit
 		}
 		return p.PerRequestPrice
 	}
 	tiers := []struct {
-		label      string
-		groupPrice *float64
+		label            string
+		groupPrice       *float64
+		fallbackToPerReq bool
 	}{
-		{"1K", g.ImagePrice1K},
-		{"2K", g.ImagePrice2K},
-		{"4K", g.ImagePrice4K},
-		{"8K", g.ImagePrice8K},
+		{"1K", g.ImagePrice1K, true},
+		{"2K", g.ImagePrice2K, true},
+		{"4K", g.ImagePrice4K, true},
+		{"8K", g.ImagePrice8K, false},
 	}
 	clone := *p
 	clone.Intervals = make([]PricingInterval, 0, len(tiers))
 	for i, t := range tiers {
 		price := t.groupPrice
 		if price == nil {
-			price = channelTierPrice(t.label)
+			if t.fallbackToPerReq {
+				price = channelTierPrice(t.label)
+			} else {
+				price = channelExplicitTierPrice(t.label)
+			}
 		}
 		if price == nil {
 			continue

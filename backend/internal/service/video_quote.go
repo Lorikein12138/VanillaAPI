@@ -50,7 +50,10 @@ func parseVideoQuoteSpec(endpoint GrokMediaEndpoint, contentType string, body []
 			if err := decode.Decode(&raw); err != nil {
 				return VideoPricingInput{}, err
 			}
-			name := key.(string)
+			name, ok := key.(string)
+			if !ok {
+				return VideoPricingInput{}, fmt.Errorf("video body field must be a string")
+			}
 			value := string(raw)
 			if name == "resolution" || name == "model" {
 				var str string
@@ -401,7 +404,7 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 		return nil, nil
 	}
 	ctx = WithResolvedTargetPlatform(ctx, account.Platform)
-	var gid *int64 = key.GroupID
+	gid := key.GroupID
 	var channel *Channel
 	var err error
 	if gid != nil && s.channelService != nil {

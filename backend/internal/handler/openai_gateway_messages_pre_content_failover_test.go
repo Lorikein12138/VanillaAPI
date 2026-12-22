@@ -93,6 +93,15 @@ type preContentFailoverScenario struct {
 	requestBody    string
 	channelMapping map[string]string
 	dispatchConfig service.OpenAIMessagesDispatchModelConfig
+	targetPlatform string
+}
+
+type preContentFailoverAccountRepo struct {
+	*grokCredentialHandlerRepo
+}
+
+func (r *preContentFailoverAccountRepo) ListModelAvailabilityCandidates(context.Context, *int64, []string, bool) ([]service.Account, error) {
+	return r.accounts, nil
 }
 
 func preContentAccounts(count int) []service.Account {
@@ -124,7 +133,7 @@ func serveMessagesScenario(t *testing.T, sc preContentFailoverScenario) (*httpte
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	groupID := int64(9101)
-	repo := &grokCredentialHandlerRepo{accounts: sc.accounts, missingOnGet: map[int64]bool{}}
+	repo := &preContentFailoverAccountRepo{&grokCredentialHandlerRepo{accounts: sc.accounts, missingOnGet: map[int64]bool{}}}
 	upstream := &preContentFailoverUpstream{respond: sc.respond}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.MaxAccountSwitches = 3
@@ -160,11 +169,20 @@ func serveMessagesScenario(t *testing.T, sc preContentFailoverScenario) (*httpte
 			AllowMessagesDispatch: true, MessagesDispatchModelConfig: sc.dispatchConfig,
 		},
 	}
+	if sc.targetPlatform != "" {
+		apiKey.Group.Platform = service.PlatformComposite
+	}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware.ContextKeyAPIKey), apiKey)
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: apiKey.User.ID, Concurrency: 1})
 		service.BindErrorPassthroughService(c, sc.passthrough)
+		if sc.targetPlatform != "" {
+			ctx := service.WithCompositeRouteDecision(c.Request.Context(), service.CompositeRouteDecision{
+				Matched: true, TargetPlatform: sc.targetPlatform,
+			})
+			c.Request = c.Request.WithContext(ctx)
+		}
 		c.Next()
 	})
 	router.POST("/v1/messages", h.Messages)
@@ -222,6 +240,35 @@ func TestOpenAIMessagesDispatchSelectsAndForwardsMappedModel(t *testing.T) {
 			require.Equal(t, []int64{accounts[0].ID}, upstream.hits)
 			require.Equal(t, []string{tc.want}, upstream.models)
 			require.Contains(t, rec.Body.String(), "answer from second account")
+		})
+	}
+}
+
+func TestCompositeMessagesNoAvailableAccountsUsesConfiguredResponse(t *testing.T) {
+	status := http.StatusTooManyRequests
+	message := "当前模型暂无可用的上游账号。"
+	rules := []*model.ErrorPassthroughRule{{
+		Enabled: true, Keywords: []string{"composite_no_available_accounts"},
+		Platforms: []string{service.PlatformZhipu}, MatchMode: model.MatchModeAll,
+		ResponseCode: &status, CustomMessage: &message,
+	}}
+	responses := service.NewErrorPassthroughService(&errorPassthroughRepoStub{rules: rules}, nil)
+	for _, tt := range []struct {
+		name, platform, message string
+		status                  int
+	}{
+		{name: "matched target", platform: service.PlatformZhipu, message: message, status: status},
+		{name: "different target", platform: service.PlatformDeepseek, message: "Service temporarily unavailable", status: http.StatusServiceUnavailable},
+		{name: "ordinary group", message: "Service temporarily unavailable", status: http.StatusServiceUnavailable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, upstream := serveMessagesScenario(t, preContentFailoverScenario{
+				targetPlatform: tt.platform, passthrough: responses,
+				requestBody: `{"model":"glm-5.3","max_tokens":32,"messages":[{"role":"user","content":"hello"}]}`,
+			})
+			require.Zero(t, upstream.calls())
+			require.Equal(t, tt.status, rec.Code, rec.Body.String())
+			require.Equal(t, tt.message, gjson.GetBytes(rec.Body.Bytes(), "error.message").String())
 		})
 	}
 }

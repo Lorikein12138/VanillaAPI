@@ -773,6 +773,14 @@ const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagAdaptiveAccountScores = () => adminSettingsStore.gatewayAdaptiveSchedulingEnabled === true
 const flagBatchImageAccess = () => canUseBatchImage.value
 
+// 简易模式不显示管理员的个人区，两种布局仍使用相同的渠道入口和开关。
+function channelNavItems(): NavItem[] {
+  return [
+    { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, weight: 60, featureFlag: flagAvailableChannels },
+    { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, weight: 65, featureFlag: flagChannelMonitor },
+  ]
+}
+
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
 //
@@ -789,8 +797,7 @@ function buildSelfNavItems(withDashboard: boolean, publicOnly = false): NavItem[
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon, weight: 90 },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, weight: 55, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, weight: 85, hideInSimpleMode: true },
-    { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, weight: 60, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-    { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, weight: 65, featureFlag: flagChannelMonitor },
+    ...channelNavItems(),
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, weight: 80, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, weight: 95, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/tickets', label: t('tickets.myTickets'), icon: TicketIcon, weight: 74, featureFlag: makeSidebarFlag(FeatureFlags.supportTickets) },
@@ -825,8 +832,7 @@ const userNavItems = computed(() =>
 )
 
 // Personal navigation items (for admin's "My Account" section, without Dashboard).
-// Admins access 可用渠道 from this section just like regular users — there is no
-// separate admin entry, since the page is purely a user-facing view.
+// In simple mode the channel links move into the single admin menu.
 const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
 
 // Custom menu items filtered by visibility
@@ -849,6 +855,9 @@ const customMenuItemsForAdmin = computed(() => {
 
 // Admin navigation items
 const adminNavItems = computed((): NavItem[] => {
+  const monitor: NavItem = {
+    path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, weight: 80, featureFlag: flagChannelMonitor
+  }
   const baseItems: NavItem[] = [
     { path: '/admin/dashboard', label: t('nav.dashboard'), icon: DashboardIcon, weight: 100 },
     { path: '/admin/ops', label: t('nav.ops'), icon: OpsIcon, weight: 84, featureFlag: flagOpsMonitoring },
@@ -863,7 +872,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon, weight: 90, featureFlag: () => !authStore.isSimpleMode },
-        { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, weight: 80, featureFlag: () => !authStore.isSimpleMode && flagChannelMonitor() },
+        { ...monitor, featureFlag: () => !authStore.isSimpleMode && flagChannelMonitor() },
         { path: '/admin/channels/detection', label: t('channelDetection.adminTitle'), icon: DetectionIcon, weight: 70, featureFlag: () => adminSettingsStore.channelDetectionEnabled },
       ],
     },
@@ -925,6 +934,8 @@ const adminNavItems = computed((): NavItem[] => {
   // 简单模式下额外加入 API 密钥
   const shown = authStore.isSimpleMode ? visible.filter(item => !item.hideInSimpleMode) : visible
   if (authStore.isSimpleMode) {
+    if (flagChannelMonitor()) shown.push(monitor)
+    shown.push(...applyFeatureFlags(channelNavItems()))
     shown.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon, weight: 74 })
     if (flagMCP()) shown.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, weight: 73 })
   }

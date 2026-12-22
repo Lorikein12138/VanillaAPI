@@ -447,10 +447,16 @@ func (h *GatewayHandler) rejectCompositePoolCyberSessionBlocked(c *gin.Context, 
 // 事后记录（会话封禁、风控事件、forward 出错时的用量行），与 OpenAI handler 各入口
 // forward 之后的 recordCyberPolicyIfMarked 同口径。无 cyber 标记时为空操作。
 func (h *GatewayHandler) recordDelegatedCyberPolicyIfMarked(c *gin.Context, apiKey *service.APIKey, account *service.Account, subscription *service.UserSubscription, model string, forwardErrored bool, body []byte, channelFields service.ChannelUsageFields) {
-	if h == nil || h.openAIHandler == nil || service.GetOpsCyberPolicy(c) == nil {
+	if h == nil || h.openAIHandler == nil {
 		return
 	}
-	h.openAIHandler.recordCyberPolicyIfMarked(c, apiKey, account, subscription, model, forwardErrored, body, channelFields, service.HashUsageRequestPayload(body))
+	if service.GetOpsCyberPolicy(c) != nil {
+		h.openAIHandler.recordCyberPolicyIfMarked(c, apiKey, account, subscription, model, forwardErrored, body, channelFields, service.HashUsageRequestPayload(body))
+		return
+	}
+	if service.GetOpsOpenAISafety(c) != nil {
+		h.openAIHandler.recordOpenAISafetyIfMarked(c, apiKey, account, model, body)
+	}
 }
 
 // compositePoolDelegatedForwardErrorAlreadyCommunicated 按 attempt 实际走的转发链判定

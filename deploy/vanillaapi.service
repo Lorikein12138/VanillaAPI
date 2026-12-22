@@ -10,6 +10,7 @@ User=vanillaapi
 Group=vanillaapi
 WorkingDirectory=/opt/vanillaapi
 ExecStart=/opt/vanillaapi/vanillaapi
+ExecReload=/bin/kill -USR2 $MAINPID
 Restart=always
 RestartSec=5
 StandardOutput=journal

@@ -22,6 +22,7 @@ import (
 
 const (
 	baselineV0228OllamaCloudMonitorMigration = "243_ollama_cloud_channel_monitor_provider.sql"
+	baselineV0232ImagePrice8KMigration       = "253_group_image_price_8k.sql"
 	baselineV0228MigrationCount              = 316
 	extendedMediaResolutionMigration         = "256_group_extended_media_resolution_pricing.sql"
 	groupModelTypeMigration                  = "257_group_model_type.sql"
@@ -34,7 +35,7 @@ const (
 	modelPlazaOriginalPriceSourceMigration   = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                   = "265_support_tickets.sql"
 	videoRequestPriceTiersMigration          = "266_video_request_price_tiers.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 11
+	currentMigrationCount                    = baselineV0228MigrationCount + 12
 )
 
 type baselineV0228MigrationRecord struct {
@@ -113,7 +114,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, err)
 				prior := make(fstest.MapFS)
 				for _, name := range names {
-					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
+					if name != baselineV0232ImagePrice8KMigration && name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
 						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
@@ -289,4 +290,35 @@ func openBaselineV0228Postgres(t *testing.T, ctx context.Context) *sql.DB {
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT current_database()").Scan(&connected))
 	require.Equal(t, name, connected)
 	return db
+}
+
+func TestPostgresBaselineV0232MigrationPreservesExisting8KPrice(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db := openBaselineV0228Postgres(t, ctx)
+	names, err := fs.Glob(dbmigrations.FS, "*.sql")
+	require.NoError(t, err)
+	prior := make(fstest.MapFS)
+	for _, name := range names {
+		if name == baselineV0232ImagePrice8KMigration {
+			continue
+		}
+		content, err := dbmigrations.FS.ReadFile(name)
+		require.NoError(t, err)
+		prior[name] = &fstest.MapFile{Data: content}
+	}
+	require.NoError(t, applyMigrationsFS(ctx, db, prior))
+	_, err = db.ExecContext(ctx, "INSERT INTO groups(name, platform, image_price_8k) VALUES ('existing 8k rate','openai',0.3402)")
+	require.NoError(t, err)
+	require.NoError(t, ApplyMigrations(ctx, db))
+	var got float64
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT image_price_8k FROM groups WHERE name='existing 8k rate'").Scan(&got))
+	require.Equal(t, 0.3402, got)
+	var checksum string
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE filename=$1", baselineV0232ImagePrice8KMigration).Scan(&checksum))
+	content, err := dbmigrations.FS.ReadFile(baselineV0232ImagePrice8KMigration)
+	require.NoError(t, err)
+	sum := sha256.Sum256([]byte(strings.TrimSpace(string(content))))
+	require.Equal(t, hex.EncodeToString(sum[:]), checksum)
+	require.NoError(t, ApplyMigrations(ctx, db))
 }
