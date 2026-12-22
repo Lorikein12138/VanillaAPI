@@ -87,6 +87,20 @@ func (_c *SupportTicketMessageCreate) SetBody(v string) *SupportTicketMessageCre
 	return _c
 }
 
+// SetEditedAt sets the "edited_at" field.
+func (_c *SupportTicketMessageCreate) SetEditedAt(v time.Time) *SupportTicketMessageCreate {
+	_c.mutation.SetEditedAt(v)
+	return _c
+}
+
+// SetNillableEditedAt sets the "edited_at" field if the given value is not nil.
+func (_c *SupportTicketMessageCreate) SetNillableEditedAt(v *time.Time) *SupportTicketMessageCreate {
+	if v != nil {
+		_c.SetEditedAt(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *SupportTicketMessageCreate) SetCreatedAt(v time.Time) *SupportTicketMessageCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -275,6 +289,10 @@ func (_c *SupportTicketMessageCreate) createSpec() (*SupportTicketMessage, *sqlg
 	if value, ok := _c.mutation.Body(); ok {
 		_spec.SetField(supportticketmessage.FieldBody, field.TypeString, value)
 		_node.Body = value
+	}
+	if value, ok := _c.mutation.EditedAt(); ok {
+		_spec.SetField(supportticketmessage.FieldEditedAt, field.TypeTime, value)
+		_node.EditedAt = &value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(supportticketmessage.FieldCreatedAt, field.TypeTime, value)
@@ -497,6 +515,24 @@ func (u *SupportTicketMessageUpsert) UpdateBody() *SupportTicketMessageUpsert {
 	return u
 }
 
+// SetEditedAt sets the "edited_at" field.
+func (u *SupportTicketMessageUpsert) SetEditedAt(v time.Time) *SupportTicketMessageUpsert {
+	u.Set(supportticketmessage.FieldEditedAt, v)
+	return u
+}
+
+// UpdateEditedAt sets the "edited_at" field to the value that was provided on create.
+func (u *SupportTicketMessageUpsert) UpdateEditedAt() *SupportTicketMessageUpsert {
+	u.SetExcluded(supportticketmessage.FieldEditedAt)
+	return u
+}
+
+// ClearEditedAt clears the value of the "edited_at" field.
+func (u *SupportTicketMessageUpsert) ClearEditedAt() *SupportTicketMessageUpsert {
+	u.SetNull(supportticketmessage.FieldEditedAt)
+	return u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (u *SupportTicketMessageUpsert) SetCreatedAt(v time.Time) *SupportTicketMessageUpsert {
 	u.Set(supportticketmessage.FieldCreatedAt, v)
@@ -700,6 +736,27 @@ func (u *SupportTicketMessageUpsertOne) SetBody(v string) *SupportTicketMessageU
 func (u *SupportTicketMessageUpsertOne) UpdateBody() *SupportTicketMessageUpsertOne {
 	return u.Update(func(s *SupportTicketMessageUpsert) {
 		s.UpdateBody()
+	})
+}
+
+// SetEditedAt sets the "edited_at" field.
+func (u *SupportTicketMessageUpsertOne) SetEditedAt(v time.Time) *SupportTicketMessageUpsertOne {
+	return u.Update(func(s *SupportTicketMessageUpsert) {
+		s.SetEditedAt(v)
+	})
+}
+
+// UpdateEditedAt sets the "edited_at" field to the value that was provided on create.
+func (u *SupportTicketMessageUpsertOne) UpdateEditedAt() *SupportTicketMessageUpsertOne {
+	return u.Update(func(s *SupportTicketMessageUpsert) {
+		s.UpdateEditedAt()
+	})
+}
+
+// ClearEditedAt clears the value of the "edited_at" field.
+func (u *SupportTicketMessageUpsertOne) ClearEditedAt() *SupportTicketMessageUpsertOne {
+	return u.Update(func(s *SupportTicketMessageUpsert) {
+		s.ClearEditedAt()
 	})
 }
 
@@ -1072,6 +1129,27 @@ func (u *SupportTicketMessageUpsertBulk) SetBody(v string) *SupportTicketMessage
 func (u *SupportTicketMessageUpsertBulk) UpdateBody() *SupportTicketMessageUpsertBulk {
 	return u.Update(func(s *SupportTicketMessageUpsert) {
 		s.UpdateBody()
+	})
+}
+
+// SetEditedAt sets the "edited_at" field.
+func (u *SupportTicketMessageUpsertBulk) SetEditedAt(v time.Time) *SupportTicketMessageUpsertBulk {
+	return u.Update(func(s *SupportTicketMessageUpsert) {
+		s.SetEditedAt(v)
+	})
+}
+
+// UpdateEditedAt sets the "edited_at" field to the value that was provided on create.
+func (u *SupportTicketMessageUpsertBulk) UpdateEditedAt() *SupportTicketMessageUpsertBulk {
+	return u.Update(func(s *SupportTicketMessageUpsert) {
+		s.UpdateEditedAt()
+	})
+}
+
+// ClearEditedAt clears the value of the "edited_at" field.
+func (u *SupportTicketMessageUpsertBulk) ClearEditedAt() *SupportTicketMessageUpsertBulk {
+	return u.Update(func(s *SupportTicketMessageUpsert) {
+		s.ClearEditedAt()
 	})
 }
 

@@ -63,21 +63,24 @@
       <template v-else>
         <div class="space-y-3"><button type="button" :disabled="busy || loading" class="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-primary-700 dark:text-dark-400" @click="returnList"><Icon name="arrowLeft" size="sm" />{{ t('tickets.back') }}</button>
           <div class="flex flex-wrap items-start justify-between gap-3"><div><div class="mb-2 flex flex-wrap items-center gap-3"><span class="font-mono text-sm text-gray-500">#{{ detail.number }}</span><TicketStatusBadge :status="detail.status" /></div><h2 class="break-words font-serif text-3xl font-normal">{{ detail.subject }}</h2></div>
-            <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" :disabled="busy || loading" @click="open(detail.id)"><Icon name="refresh" size="sm" />{{ t('common.refresh') }}</button><button v-if="admin && !detail.assignee && detail.status !== 'closed'" :disabled="busy || loading || !currentUserId" class="btn btn-secondary" type="button" @click="update({ assignee_id: currentUserId })"><Icon name="userPlus" size="sm" />{{ t('tickets.claim') }}</button><button v-if="detail.status === 'resolved' || (admin && detail.status === 'closed')" :disabled="busy || loading" type="button" class="btn btn-secondary" @click="beginStatus('pending')">{{ t('tickets.reopen') }}</button><button v-if="detail.status !== 'closed'" :disabled="busy || loading" type="button" :class="detail.status === 'resolved' ? 'btn btn-primary' : 'btn btn-secondary'" @click="beginStatus('closed')">{{ t(detail.status === 'resolved' ? 'tickets.confirmSolved' : 'tickets.close') }}</button><button v-if="!admin && detail.status === 'closed'" class="btn btn-primary" type="button" @click="startCreate(detail)">{{ t('tickets.followUp') }}</button></div>
+            <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" :disabled="busy || loading" @click="open(detail.id)"><Icon name="refresh" size="sm" />{{ t('common.refresh') }}</button><button v-if="admin && !detail.assignee && detail.status !== 'closed'" :disabled="busy || loading || !currentUserId" class="btn btn-secondary" type="button" @click="update({ assignee_id: currentUserId })"><Icon name="userPlus" size="sm" />{{ t('tickets.claim') }}</button><button v-if="detail.status === 'resolved' || detail.status === 'closed'" :disabled="busy || loading" type="button" class="btn btn-secondary" @click="beginStatus('pending')">{{ t('tickets.reopen') }}</button><button v-if="detail.status !== 'closed'" :disabled="busy || loading" type="button" :class="detail.status === 'resolved' ? 'btn btn-primary' : 'btn btn-secondary'" @click="beginStatus('closed')">{{ t(detail.status === 'resolved' ? 'tickets.confirmSolved' : 'tickets.close') }}</button><button v-if="!admin" class="btn btn-secondary" type="button" :disabled="busy || loading" @click="beginEdit()">{{ t('tickets.editSubject') }}</button></div>
           </div>
         </div>
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
           <section class="card order-2 min-w-0 overflow-hidden lg:order-1">
             <header class="flex items-center gap-2 border-b px-5 py-4"><Icon name="chat" size="md" class="text-gray-500" /><h3 class="font-medium">{{ t('tickets.conversation') }}</h3><span class="text-xs text-gray-500">{{ detail.messages.length }}</span><button v-if="detail.has_older_messages" type="button" class="ml-auto text-xs text-primary-600 disabled:opacity-50" :disabled="loading || busy" @click="loadOlder">{{ t('tickets.loadOlder') }}</button></header>
             <div class="space-y-5 p-4 sm:p-6">
-              <article v-for="message in detail.messages" :key="message.id" class="flex items-start gap-3">
+              <article v-for="message in detail.messages" :key="message.id" class="flex items-start gap-3" :class="{ 'justify-center': message.author_role === 'system' }">
+                <div v-if="message.author_role === 'system'" class="max-w-full rounded-2xl bg-gray-100 px-3 py-1.5 text-center text-xs text-gray-600 dark:bg-dark-700 dark:text-dark-200" data-testid="ticket-system-event"><p class="break-words whitespace-pre-wrap">{{ formatSystemMessage(message.body) }}</p><time class="block text-gray-500 dark:text-dark-300">{{ formatDate(message.created_at) }}</time></div>
+                <template v-else>
                 <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold" :class="message.author_role === 'admin' ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300' : 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-dark-100'">{{ message.author.name.slice(0,2).toUpperCase() }}</div>
-                <div class="min-w-0 grow"><div class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1"><span class="text-sm font-medium">{{ message.author.name }}</span><span v-if="newMessageAfterSequence !== null && message.sequence > newMessageAfterSequence && !message.authored_by_viewer" class="rounded bg-primary-50 px-1.5 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">{{ t('tickets.newMessage') }}</span><span v-if="message.author_role === 'admin'" class="rounded bg-primary-50 px-1.5 py-0.5 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ t('tickets.assignee') }}</span><span class="ml-auto text-xs text-gray-500">{{ formatDate(message.created_at) }}</span></div>
+                <div class="min-w-0 grow"><div class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1"><span class="text-sm font-medium">{{ message.author.name }}</span><span v-if="newMessageAfterSequence !== null && message.sequence > newMessageAfterSequence && !message.authored_by_viewer" class="rounded bg-primary-50 px-1.5 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-900/40 dark:text-primary-300">{{ t('tickets.newMessage') }}</span><span v-if="message.author_role === 'admin'" class="rounded bg-primary-50 px-1.5 py-0.5 text-xs text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">{{ t('tickets.assignee') }}</span><span class="ml-auto text-xs text-gray-500">{{ formatDate(message.created_at) }}</span><button v-if="!admin && message.author_role === 'user' && message.authored_by_viewer && message.visibility === 'public'" type="button" class="text-xs text-primary-600 hover:underline dark:text-primary-400" :disabled="busy || loading" @click="beginEdit(message)">{{ t('tickets.editMessage') }}</button></div>
                 <div class="rounded-xl border p-4" :class="message.visibility === 'internal' ? 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-900/20' : 'bg-gray-50/80 dark:bg-dark-800/60'">
                   <p v-if="message.visibility === 'internal'" class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300"><Icon name="eyeOff" size="sm" />{{ t('tickets.internalNote') }}</p>
-                  <div class="ticket-markdown break-words text-sm leading-7" v-html="renderMessage(message.body)" />
+                  <div class="ticket-markdown break-words text-sm leading-7" v-html="renderMessage(message.body)" /><p v-if="message.edited_at" class="mt-2 text-xs text-gray-500 dark:text-dark-300">{{ t('tickets.edited') }} · {{ formatDate(message.edited_at) }}</p>
                   <button v-for="file in message.attachments" :key="file.id" class="mt-2 flex max-w-full items-center gap-2 rounded-md border bg-white px-3 py-2 text-xs dark:bg-dark-800" type="button" @click="download(file.id, file.filename)"><Icon name="document" size="sm" /><span class="truncate">{{ file.filename }}</span><span class="text-gray-500">{{ Math.ceil(file.size / 1024) }} KB</span></button>
                 </div></div>
+                </template>
               </article>
             </div>
             <div v-if="detail.status === 'closed'" class="border-t p-5 text-center text-sm text-gray-500">{{ t('tickets.closedHint') }}</div>
@@ -94,11 +97,12 @@
               <div class="space-y-4 p-5 text-sm">
                 <template v-if="admin"><div><label class="input-label" for="ticket-status">{{ t('tickets.status') }}</label><Select id="ticket-status" v-model="attributes.status" :options="propertyStatuses" /></div><div><label class="input-label" for="ticket-priority">{{ t('tickets.priority') }}</label><Select id="ticket-priority" v-model="attributes.priority" :options="priorityOptions" /></div><div><label class="input-label" for="ticket-category">{{ t('tickets.category') }}</label><Select id="ticket-category" v-model="attributes.category_id" :options="propertyCategories" /></div><div><label class="input-label" for="ticket-assignee">{{ t('tickets.assignee') }}</label><Select id="ticket-assignee" v-model="attributes.assignee_id" :options="assigneeOptions" /></div><button class="btn btn-secondary w-full" :disabled="busy || loading || !propertiesChanged" type="button" @click="saveProperties">{{ t('tickets.saveProperties') }}</button><div class="border-t pt-4"><p class="mb-2 text-xs text-gray-500">{{ t('tickets.user') }}</p><p class="font-medium">{{ detail.user.name }}</p><p class="break-all text-xs text-gray-500">{{ detail.user.email }}</p></div></template>
                 <div v-else class="flex items-center justify-between gap-2"><span class="text-gray-500">{{ t('tickets.category') }}</span><span>{{ detail.category.name }}</span></div>
+                <div v-if="!admin && detail.priority" class="flex items-center justify-between gap-2"><span class="text-gray-500">{{ t('tickets.priority') }}</span><span :class="priorityTone(detail.priority)" class="font-medium">{{ t('tickets.priorities.' + detail.priority) }}</span></div>
                 <div class="flex items-start justify-between gap-2"><span class="text-gray-500">{{ t('tickets.created') }}</span><span class="text-right">{{ formatDate(detail.created_at) }}</span></div><div class="flex items-start justify-between gap-2"><span class="text-gray-500">{{ t('tickets.updated') }}</span><span class="text-right">{{ formatDate(detail.updated_at) }}</span></div>
               </div>
             </details>
             <details class="card" :open="wideScreen"><summary class="cursor-pointer border-b px-5 py-4 font-medium">{{ t('tickets.related') }}</summary><div class="space-y-3 p-5 text-sm"><p v-if="!detail.references.length" class="text-gray-500">{{ t('tickets.noRelated') }}</p><div v-for="record in detail.references" :key="record.type + record.id" class="space-y-1 rounded-lg border p-3"><div class="flex items-center gap-2 text-xs text-gray-500"><Icon name="link" size="xs" />{{ t('tickets.references.' + record.type) }}</div><p class="break-all font-medium">{{ record.label }}</p><p class="break-words text-xs text-gray-500">{{ record.summary }}</p></div></div></details>
-            <details v-if="admin && detail.events?.length" class="card"><summary class="cursor-pointer px-5 py-4 font-medium">{{ t('tickets.history') }}</summary><div class="space-y-3 px-5 pb-5"><div v-for="event in detail.events" :key="event.id" class="border-l-2 pl-3 text-xs"><p>{{ event.label }}</p><p class="mt-1 text-gray-500">{{ event.actor?.name }} · {{ formatDate(event.created_at) }}</p></div></div></details>
+            <details v-if="admin && detail.events?.length" class="card"><summary class="cursor-pointer px-5 py-4 font-medium">{{ t('tickets.history') }}</summary><div class="space-y-3 px-5 pb-5"><div v-for="event in detail.events" :key="event.id" class="border-l-2 pl-3 text-xs"><p class="break-words whitespace-pre-wrap">{{ formatEvent(event.type, event.label) }}</p><p class="mt-1 text-gray-500">{{ event.actor?.name === 'System' ? t('tickets.system') : event.actor?.name }} · {{ formatDate(event.created_at) }}</p></div></div></details>
           </aside>
         </div>
       </template>
@@ -108,6 +112,7 @@
           <p class="text-sm text-gray-500">{{ t('tickets.newDescription') }}</p>
           <div v-if="admin"><label class="input-label" for="ticket-user">{{ t('tickets.createFor') }}</label><Select id="ticket-user" v-model="draft.user_id" :disabled="busy || loading" searchable remote :options="userOptions" :search-placeholder="t('tickets.findUser')" @search="searchUsers" /></div>
           <div><label class="input-label" for="ticket-create-category">{{ t('tickets.category') }}</label><Select id="ticket-create-category" v-model="draft.category_id" :options="activeCategories" :placeholder="t('tickets.selectCategory')" /><p v-if="categoryDescription" class="mt-2 text-xs text-gray-500">{{ categoryDescription }}</p></div>
+          <div><label class="input-label" for="ticket-create-priority">{{ t('tickets.priority') }}</label><Select id="ticket-create-priority" v-model="draft.priority" :options="createPriorityOptions" /></div>
           <div><label class="input-label" for="ticket-subject">{{ t('tickets.subject') }}</label><input id="ticket-subject" v-model="draft.subject" class="input w-full" maxlength="180" required :placeholder="t('tickets.subjectPlaceholder')" /></div>
           <div><label class="input-label" for="ticket-body">{{ t('tickets.body') }}</label><textarea id="ticket-body" v-model="draft.body" class="input min-h-36 w-full resize-y" required :placeholder="t('tickets.bodyPlaceholder')" /></div>
           <div><label class="input-label">{{ t('tickets.related') }}</label><div class="grid gap-2 sm:grid-cols-2"><Select v-model="referenceType" :disabled="admin && !draft.user_id || busy" :options="referenceOptions" :aria-label="t('tickets.related')" @change="changeReference" /><Select v-if="referenceType && (!admin || draft.user_id)" v-model="referenceId" :disabled="busy || loading" :options="recordOptions" searchable remote :search-placeholder="t('tickets.recordSearch')" :placeholder="t('tickets.selectRecord')" :aria-label="t('tickets.selectRecord')" @search="searchRecords" /></div><p v-if="referenceUnavailable" role="alert" class="mt-1 text-sm text-amber-700 dark:text-amber-400">{{ t('tickets.referenceUnavailable') }}</p></div>
@@ -115,6 +120,15 @@
           <p class="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-200"><Icon name="exclamationTriangle" size="sm" class="shrink-0" />{{ t('tickets.safety') }}</p><p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
         </form>
         <template #footer><div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy || loading" @click="creating = false">{{ t('common.cancel') }}</button><button form="ticket-create-form" type="submit" class="btn btn-primary" :disabled="busy || loading || !draft.category_id || !draft.subject.trim() || !draft.body.trim() || (admin && !draft.user_id)">{{ t('tickets.new') }}</button></div></template>
+      </BaseDialog>
+      <BaseDialog :show="editing" :title="t(editMessageId ? 'tickets.editMessage' : 'tickets.editSubject')" width="wide" @close="editing = false">
+        <form class="space-y-3" @submit.prevent="submitEdit">
+          <label class="input-label" for="ticket-edit-text">{{ t(editMessageId ? 'tickets.body' : 'tickets.subject') }}</label>
+          <textarea v-if="editMessageId" id="ticket-edit-text" v-model="editText" class="input min-h-36 w-full resize-y" maxlength="20000" :disabled="busy || loading" required />
+          <input v-else id="ticket-edit-text" v-model="editText" class="input w-full" maxlength="200" :disabled="busy || loading" required />
+          <p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p>
+        </form>
+        <template #footer><div class="flex justify-end gap-2"><button type="button" class="btn btn-secondary" :disabled="busy || loading" @click="editing = false">{{ t('common.cancel') }}</button><button type="button" class="btn btn-primary" :disabled="busy || loading || !editText.trim()" @click="submitEdit">{{ t('common.save') }}</button></div></template>
       </BaseDialog>
       <BaseDialog :show="!!statusTarget" :title="t('tickets.status')" width="narrow" @close="statusTarget = null"><div class="space-y-2"><p class="text-sm">{{ t('tickets.status') }} <TicketStatusBadge v-if="statusTarget" :status="statusTarget" /></p><label class="input-label" for="ticket-reason">{{ t('tickets.reason') }}</label><textarea id="ticket-reason" v-model="reason" rows="3" class="input w-full" :placeholder="t('tickets.reasonPlaceholder')" /><p v-if="error" role="alert" class="text-sm text-red-600">{{ error }}</p></div><template #footer><div class="flex justify-end gap-2"><button class="btn btn-secondary" type="button" @click="statusTarget = null">{{ t('common.cancel') }}</button><button class="btn btn-primary" :disabled="busy || loading || !reason.trim()" type="button" @click="confirmStatus">{{ t('common.confirm') }}</button></div></template></BaseDialog>
     </template>
@@ -131,14 +145,14 @@ import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import TicketStatusBadge from './TicketStatusBadge.vue'
-import { useTicketApi, ticketStatuses, ticketPriorities, type TicketCategory, type TicketPerson, type TicketReference, type TicketReferenceType, type TicketStats, type TicketTemplate, type TicketQueue, type TicketStatus, type TicketPriority, type TicketVisibility, type TicketDetail } from '@/api/tickets'
+import { useTicketApi, ticketStatuses, ticketPriorities, type TicketCategory, type TicketPerson, type TicketReference, type TicketReferenceType, type TicketStats, type TicketTemplate, type TicketQueue, type TicketStatus, type TicketPriority, type TicketVisibility, type TicketMessage } from '@/api/tickets'
 import { useTicketWorkspace } from './useTicketWorkspace'
 
 const props = withDefaults(defineProps<{ admin?: boolean; currentUserId?: number; enabled?: boolean; initialId?: number; initialReference?: { type: TicketReferenceType; id: string } }>(), { admin: false, enabled: true })
 const { t, locale } = useI18n()
 const wideScreen = useMediaQuery('(min-width: 1024px)')
 const api = useTicketApi(props.admin)
-const { items, detail, newMessageAfterSequence, counts, total, filters, loading, busy, error, enabled, loadList, open, closeDetail, create, reply, update, loadOlder } = useTicketWorkspace(api, props.admin)
+const { items, detail, newMessageAfterSequence, counts, total, filters, loading, busy, error, enabled, loadList, open, closeDetail, create, reply, update, editSubject, editMessage, loadOlder } = useTicketWorkspace(api, props.admin)
 watch(() => props.enabled, value => { enabled.value = value }, { immediate: true })
 const search = ref('')
 const selectedIds = ref<number[]>([])
@@ -183,6 +197,7 @@ const days = ref(30)
 const periods = computed(() => [7,30,90].map(value => ({ value, label: t(value === 7 ? 'tickets.last7' : value === 30 ? 'tickets.last30' : 'tickets.last90') })))
 const statusOptions = computed(() => ticketStatuses.map(value => ({ value, label: t('tickets.statuses.' + value) })))
 const priorityOptions = computed(() => ticketPriorities.map(value => ({ value, label: t('tickets.priorities.' + value) })))
+const createPriorityOptions = computed(() => [{ value: '', label: t('tickets.defaultPriority') }, ...priorityOptions.value])
 const categoryOptions = computed(() => categories.value.map(item => ({ value: item.id, label: item.name })))
 const activeCategories = computed(() => categories.value.filter(item => item.enabled).map(item => ({ value: item.id, label: item.name })))
 const statusFilters = computed(() => [{ value: '', label: t('tickets.anyStatus') }, ...statusOptions.value])
@@ -211,6 +226,56 @@ function formatDuration(seconds: number) { if (seconds < 3600) return Math.round
 function priorityTone(value: TicketPriority = 'normal') { return {low: 'text-gray-500', normal: 'text-blue-600 dark:text-blue-400', high: 'text-amber-600 dark:text-amber-400', urgent: 'text-red-600 dark:text-red-400'}[value] }
 const messageRenderer = new Renderer()
 messageRenderer.html = ({ text }) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+function parseTransition(label: string) {
+  try {
+    const value: unknown = JSON.parse(label)
+    if (value && typeof value === 'object' && 'from' in value && 'to' in value) return value as { from: unknown; to: unknown }
+  } catch { /* Older events use plain text. */ }
+  return null
+}
+function formatStatusChange(label: string, type = 'status_changed') {
+  const match = /^([a-z_]+)\s*→\s*([a-z_]+)(?:\s*:\s*([\s\S]*))?(?:\s*\(message #\d+\))?$/.exec(label)
+  if (!match || !ticketStatuses.includes(match[1] as TicketStatus) || !ticketStatuses.includes(match[2] as TicketStatus)) return t('tickets.events.' + type)
+  const transition = t('tickets.eventTransition', { from: t('tickets.statuses.' + match[1]), to: t('tickets.statuses.' + match[2]) })
+  const reason = match[3] === 'Resolution confirmation period elapsed' ? t('tickets.autoCloseReason') : match[3]
+  return reason ? t('tickets.eventReason', { transition, reason }) : transition
+}
+function formatSubjectChange(label: string) {
+  const values = parseTransition(label)
+  if (!values || typeof values.from !== 'string' || typeof values.to !== 'string') return t('tickets.events.subject_changed')
+  return t('tickets.subjectChanged', { from: values.from, to: values.to })
+}
+function assigneeLabel(value: unknown) {
+  if (value && typeof value === 'object' && 'kind' in value) {
+    if (value.kind === 'unassigned') return t('tickets.unassigned')
+    if (value.kind === 'person' && 'name' in value && typeof value.name === 'string') return value.name
+  }
+  return t('tickets.assigneeUnavailable')
+}
+function formatPriorityChange(label: string) {
+  const [from, to] = label.split(' → ')
+  if (ticketPriorities.includes(from as TicketPriority) && ticketPriorities.includes(to as TicketPriority)) {
+    return t('tickets.priorityChanged', { from: t('tickets.priorities.' + from), to: t('tickets.priorities.' + to) })
+  }
+  return null
+}
+function formatSystemMessage(body: string) {
+  if (body.startsWith('subject_changed:')) return formatSubjectChange(body.slice('subject_changed:'.length))
+  return formatPriorityChange(body) ?? formatStatusChange(body)
+}
+function formatEvent(type: string, label: string) {
+  if (['status_changed', 'resolved', 'closed', 'reopened'].includes(type)) return formatStatusChange(label, type)
+  if (type === 'subject_changed') return formatSubjectChange(label)
+  if (type === 'assigned') {
+    const values = parseTransition(label)
+    if (values) return t('tickets.assignmentChanged', { from: assigneeLabel(values.from), to: assigneeLabel(values.to) })
+    return t('tickets.events.assigned')
+  }
+  if (type === 'priority_changed') return formatPriorityChange(label) ?? t('tickets.events.priority_changed')
+  if (type === 'category_changed') return t('tickets.categoryChanged', { change: label })
+  const types = ['created', 'replied', 'noted', 'overdue', 'message_edited', 'priority_changed']
+  return t(types.includes(type) ? 'tickets.events.' + type : 'tickets.eventRecorded')
+}
 function renderMessage(value: string) {
   return DOMPurify.sanitize(marked.parse(value, { async: false, breaks: true, renderer: messageRenderer }), { ALLOWED_TAGS: ['p','br','strong','em','s','ul','ol','li','blockquote','pre','code','a','h1','h2','h3'], ALLOWED_ATTR: ['href'], FORBID_TAGS: ['img'] })
 }
@@ -259,8 +324,22 @@ watch(() => detail.value?.id, () => {
   templateId.value = null
 })
 async function sendReply() { if (await reply(replyBody.value, replyFiles.value, visibility.value, visibility.value === 'public' ? replyStatus.value || undefined : undefined)) { replyBody.value = ''; replyFiles.value = []; replyStatus.value = ''; templateId.value = null } }
+const editing = ref(false)
+const editMessageId = ref<number | null>(null)
+const editText = ref('')
+function beginEdit(message?: TicketMessage) {
+  editMessageId.value = message?.id ?? null
+  editText.value = message?.body ?? detail.value?.subject ?? ''
+  editing.value = true
+}
+async function submitEdit() {
+  const saved = editMessageId.value
+    ? await editMessage(editMessageId.value, editText.value)
+    : await editSubject(editText.value.trim())
+  if (saved) editing.value = false
+}
 const creating = ref(false)
-const draft = reactive({ user_id: undefined as number | undefined, category_id: 0, subject: '', body: '' })
+const draft = reactive({ user_id: undefined as number | undefined, category_id: 0, priority: '' as TicketPriority | '', subject: '', body: '' })
 const createFiles = ref<File[]>([])
 const referenceType = ref<TicketReferenceType | ''>('')
 const referenceId = ref<string | null>(null)
@@ -269,12 +348,11 @@ watch(referenceId, value => { if (value) referenceUnavailable.value = false })
 const referenceOptions = computed(() => [{ value: '', label: t('tickets.noRecord') }, ...(['usage','order','group','api_key','ticket'] as TicketReferenceType[]).map(value => ({ value, label: t('tickets.references.' + value) }))])
 const recordOptions = computed(() => records.value.map(item => ({ value: item.id, label: item.label })))
 const categoryDescription = computed(() => categories.value.find(item => item.id === draft.category_id)?.description)
-function startCreate(previous?: TicketDetail) {
+function startCreate() {
   referenceUnavailable.value = false
   referenceGeneration++
-  Object.assign(draft, { user_id: undefined, category_id: previous?.category.id || 0, subject: '', body: '' })
+  Object.assign(draft, { user_id: undefined, category_id: 0, priority: '', subject: '', body: '' })
   createFiles.value = []; records.value = []; referenceType.value = ''; referenceId.value = null
-  if (previous) { referenceType.value = 'ticket'; referenceId.value = String(previous.id); records.value = [{ type: 'ticket', id: String(previous.id), label: previous.subject }] }
   creating.value = true
   if (props.admin) void searchUsers('')
 }
@@ -302,7 +380,7 @@ function changeReference() {
 }
 watch(() => draft.user_id, () => { referenceType.value = ''; changeReference() }, { flush: 'sync' })
 async function submitCreate() {
-  if (await create({ ...draft, body: draft.body.trim(), subject: draft.subject.trim(), references: referenceType.value && referenceId.value ? [{ type: referenceType.value, id: referenceId.value }] : [], files: createFiles.value })) creating.value = false
+  if (await create({ ...draft, priority: draft.priority || undefined, body: draft.body.trim(), subject: draft.subject.trim(), references: referenceType.value && referenceId.value ? [{ type: referenceType.value, id: referenceId.value }] : [], files: createFiles.value })) creating.value = false
 }
 async function download(id: number, filename: string) {
   if (!detail.value) return
@@ -310,7 +388,7 @@ async function download(id: number, filename: string) {
 }
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 async function refreshVisible() {
-  if (document.visibilityState !== 'visible' || busy.value || loading.value || creating.value || !enabled.value) return
+  if (document.visibilityState !== 'visible' || busy.value || loading.value || creating.value || editing.value || statusTarget.value || !enabled.value) return
   if (detail.value) {
     if (!replyBody.value.trim() && replyFiles.value.length === 0 && !propertiesChanged.value) await open(detail.value.id)
   } else await loadList()

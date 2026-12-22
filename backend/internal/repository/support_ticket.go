@@ -153,8 +153,8 @@ func ticketVersion(t ticketState, a domain.TicketActor) int64 {
 func persistTicket(ctx context.Context, tx *sql.Tx, t ticketState) error {
 	_, err := tx.ExecContext(ctx, `UPDATE support_tickets SET category_id=$2,category_name=$3,status=$4,priority=$5,assignee_id=$6,version=$7,
 	last_sequence=$8,attachment_bytes=$9,updated_at=$10,public_updated_at=$11,waiting_since=$12,last_public_reply_at=$13,
-	first_response_at=$14,first_resolved_at=$15,resolved_at=$16,closed_at=$17,public_version=$18,last_public_sequence=$19 WHERE id=$1`,
-		t.ID, t.CategoryID, t.CategoryName, t.Status, t.Priority, t.AssigneeID, t.Version, t.Sequence, t.AttachmentBytes, t.UpdatedAt, t.PublicUpdatedAt, t.WaitingSince, t.LastPublicReplyAt, t.FirstResponseAt, t.FirstResolvedAt, t.ResolvedAt, t.ClosedAt, t.PublicVersion, t.PublicSequence)
+	first_response_at=$14,first_resolved_at=$15,resolved_at=$16,closed_at=$17,public_version=$18,last_public_sequence=$19,subject=$20 WHERE id=$1`,
+		t.ID, t.CategoryID, t.CategoryName, t.Status, t.Priority, t.AssigneeID, t.Version, t.Sequence, t.AttachmentBytes, t.UpdatedAt, t.PublicUpdatedAt, t.WaitingSince, t.LastPublicReplyAt, t.FirstResponseAt, t.FirstResolvedAt, t.ResolvedAt, t.ClosedAt, t.PublicVersion, t.PublicSequence, t.Subject)
 	return err
 }
 func setTicketStatus(t *ticketState, next string, now time.Time) {

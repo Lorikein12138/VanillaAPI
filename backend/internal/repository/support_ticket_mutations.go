@@ -181,6 +181,12 @@ func (r *ticketRepository) Create(ctx context.Context, a domain.TicketActor, in 
 	if err != nil {
 		return empty, err
 	}
+	if in.Priority != "" {
+		if !domain.ValidTicketPriority(in.Priority) {
+			return empty, domain.ErrTicketInvalid
+		}
+		category.DefaultPriority = in.Priority
+	}
 	if category.DefaultAssigneeID != nil {
 		if _, err = ticketPerson(ctx, tx, *category.DefaultAssigneeID, true, true); errors.Is(err, domain.ErrTicketNotFound) {
 			category.DefaultAssigneeID = nil
@@ -432,6 +438,15 @@ func (r *ticketRepository) Update(ctx context.Context, a domain.TicketActor, id 
 	now := time.Now().UTC()
 	changed := false
 	publicChanged := false
+	if !a.Admin && t.Status == domain.TicketClosed && in.Status == domain.TicketPending {
+		var open int
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM support_tickets WHERE user_id=$1 AND status<>'closed'", t.UserID).Scan(&open); err != nil {
+			return empty, err
+		}
+		if open >= c.MaxOpenTickets {
+			return empty, domain.ErrTicketLimit
+		}
+	}
 	if in.Status != "" && in.Status != t.Status {
 		if err = applyTicketStatusUpdate(ctx, tx, c, &t, a, p, in.Status, strings.TrimSpace(in.Reason), now); err != nil {
 			return empty, err
@@ -448,7 +463,9 @@ func (r *ticketRepository) Update(ctx context.Context, a domain.TicketActor, id 
 			return empty, err
 		}
 		t.Priority = in.Priority
+		t.PublicUpdatedAt = now
 		changed = true
+		publicChanged = true
 	}
 	if in.CategoryID != 0 && in.CategoryID != t.CategoryID {
 		category, err := scanTicketCategory(tx.QueryRowContext(ctx, "SELECT "+ticketCategoryColumns+" FROM support_ticket_categories WHERE id=$1 AND enabled", in.CategoryID))
@@ -478,7 +495,11 @@ func (r *ticketRepository) Update(ctx context.Context, a domain.TicketActor, id 
 		}
 		if old != newID {
 			t.AssigneeID = in.AssigneeID
-			eventID, err := ticketEvent(ctx, tx, a, p, id, "assigned", fmt.Sprintf("%d → %d", old, newID), now)
+			label, err := ticketAssignmentLabel(ctx, tx, old, newID)
+			if err != nil {
+				return empty, err
+			}
+			eventID, err := ticketEvent(ctx, tx, a, p, id, "assigned", label, now)
 			if err != nil {
 				return empty, err
 			}

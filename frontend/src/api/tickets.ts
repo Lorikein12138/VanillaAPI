@@ -13,7 +13,7 @@ export interface TicketCategory { id: number; name: string; description: string;
 export interface TicketTemplate { id: number; name: string; body: string; category_id: number | null; enabled: boolean; sort_order: number }
 export interface TicketReference { type: TicketReferenceType; id: string; label: string; summary?: string }
 export interface TicketAttachment { id: number; filename: string; size: number; mime_type: string }
-export interface TicketMessage { id: number; sequence: number; author: TicketPerson; author_role: 'user' | 'admin' | 'system'; authored_by_viewer: boolean; body: string; visibility: TicketVisibility; created_at: string; attachments: TicketAttachment[] }
+export interface TicketMessage { id: number; sequence: number; author: TicketPerson; author_role: 'user' | 'admin' | 'system'; authored_by_viewer: boolean; body: string; visibility: TicketVisibility; created_at: string; edited_at?: string; attachments: TicketAttachment[] }
 export interface TicketSummary {
   id: number; number: string; subject: string; status: TicketStatus; priority?: TicketPriority;
   category: Pick<TicketCategory, 'id' | 'name'>; user: TicketPerson; assignee?: TicketPerson | null;
@@ -32,8 +32,9 @@ export interface TicketFilters {
 export interface TicketCounts { pending: number; unassigned: number; overdue: number; waiting_user: number; mine: number; resolved: number; closed: number; all: number }
 export interface TicketStats { total: number; first_response_seconds: number | null; resolution_seconds: number | null; final_close_seconds: number | null; reopen_rate: number }
 export interface TicketList { items: TicketSummary[]; total: number; counts: TicketCounts }
-export interface TicketCreate { category_id: number; subject: string; body: string; user_id?: number; references?: { type: TicketReferenceType; id: string }[]; files?: File[]; request_id?: string }
+export interface TicketCreate { category_id: number; subject: string; body: string; priority?: TicketPriority; user_id?: number; references?: { type: TicketReferenceType; id: string }[]; files?: File[]; request_id?: string }
 export interface TicketReply { body: string; visibility: TicketVisibility; version: number; files?: File[]; status?: TicketStatus; request_id?: string }
+export interface TicketEdit { version: number; text: string; request_id?: string }
 export interface TicketUpdate { version: number; status?: TicketStatus; priority?: TicketPriority; assignee_id?: number | null; category_id?: number; reason?: string }
 export interface TicketConfig {
   enabled: boolean; auto_close_enabled: boolean; auto_close_days: number;
@@ -48,6 +49,8 @@ export interface TicketApi {
   create(payload: TicketCreate): Promise<TicketDetail>
   reply(id: number, payload: TicketReply): Promise<TicketDetail>
   update(id: number, payload: TicketUpdate): Promise<TicketDetail>
+  editSubject(id: number, payload: TicketEdit): Promise<TicketDetail>
+  editMessage(id: number, messageId: number, payload: TicketEdit): Promise<TicketDetail>
   markRead(id: number, sequence: number): Promise<void>
   categories(): Promise<TicketCategory[]>
   assignees(): Promise<TicketPerson[]>
@@ -82,6 +85,8 @@ export function createTicketApi(admin: boolean): TicketApi {
     update: (id, payload) => admin
       ? apiClient.patch<TicketDetail>(`${base}/${id}`, payload).then(unwrap)
       : apiClient.post<TicketDetail>(`${base}/${id}/${payload.status === 'closed' ? 'close' : 'reopen'}`, { version: payload.version, status: payload.status, reason: payload.reason }).then(unwrap),
+    editSubject: (id, payload) => apiClient.patch<TicketDetail>(`${base}/${id}/subject`, payload).then(unwrap),
+    editMessage: (id, messageId, payload) => apiClient.patch<TicketDetail>(`${base}/${id}/messages/${messageId}`, payload).then(unwrap),
     markRead: (id, sequence) => apiClient.post(`${base}/${id}/read`, { sequence }).then(() => undefined),
     categories: () => apiClient.get<TicketCategory[]>(`${base}/categories`).then(unwrap),
     assignees: () => apiClient.get<TicketPerson[]>('/admin/tickets/assignees').then(unwrap),

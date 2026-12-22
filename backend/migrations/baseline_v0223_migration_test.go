@@ -33,7 +33,8 @@ const (
 	videoGenerationTasksMigration               = "267_video_generation_tasks.sql"
 	videoBillingMetadataMigration               = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration                 = "269_video_task_ownership.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 19
+	supportTicketMessageEditsMigration          = "270_support_ticket_message_edits.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 20
 )
 
 func isVideoTaskMigration(name string) bool {
@@ -68,7 +69,8 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		videoGenerationTasksMigration,
 		videoBillingMetadataMigration,
 		videoTaskOwnershipMigration,
-	}, names[len(names)-19:])
+		supportTicketMessageEditsMigration,
+	}, names[len(names)-20:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

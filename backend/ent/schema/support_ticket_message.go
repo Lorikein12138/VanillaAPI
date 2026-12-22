@@ -33,6 +33,7 @@ func (SupportTicketMessage) Fields() []ent.Field {
 		field.String("actor_scope").MaxLen(200),
 		field.String("visibility").MaxLen(16),
 		field.String("body").Sensitive().SchemaType(map[string]string{dialect.Postgres: "text"}),
+		field.Time("edited_at").Optional().Nillable().SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
 		field.Time("created_at").Default(time.Now).Annotations(entsql.DefaultExprs(map[string]string{dialect.Postgres: "now()", dialect.SQLite: "CURRENT_TIMESTAMP"})).SchemaType(map[string]string{dialect.Postgres: "timestamptz"}),
 	}
 }

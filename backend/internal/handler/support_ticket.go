@@ -319,9 +319,31 @@ func (h *TicketHandler) Register(group *gin.RouterGroup, admin bool) {
 		h.registerAdmin(r)
 		return
 	}
+	r.PATCH("/:id/subject", func(c *gin.Context) { h.edit(c, false) })
+	r.PATCH("/:id/messages/:message_id", func(c *gin.Context) { h.edit(c, true) })
 	for _, action := range []struct{ path, status string }{{"close", domain.TicketClosed}, {"reopen", domain.TicketPending}} {
 		r.POST("/:id/"+action.path, func(c *gin.Context) { h.update(c, false, action.status) })
 	}
+}
+
+func (h *TicketHandler) edit(c *gin.Context, message bool) {
+	id, ok := ticketID(c, "id")
+	if !ok {
+		return
+	}
+	var messageID int64
+	if message {
+		messageID, ok = ticketID(c, "message_id")
+		if !ok {
+			return
+		}
+	}
+	var in domain.TicketEdit
+	if !ticketBind(c, &in) {
+		return
+	}
+	v, err := h.tickets.Edit(c.Request.Context(), ticketActor(c, false), id, messageID, in)
+	ticketResult(c, v, err)
 }
 
 type nilValue struct{}

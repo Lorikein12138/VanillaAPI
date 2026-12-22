@@ -2106,7 +2106,7 @@ func init() {
 	// supportticketmessage.VisibilityValidator is a validator for the "visibility" field. It is called by the builders before save.
 	supportticketmessage.VisibilityValidator = supportticketmessageDescVisibility.Validators[0].(func(string) error)
 	// supportticketmessageDescCreatedAt is the schema descriptor for created_at field.
-	supportticketmessageDescCreatedAt := supportticketmessageFields[9].Descriptor()
+	supportticketmessageDescCreatedAt := supportticketmessageFields[10].Descriptor()
 	// supportticketmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
 	supportticketmessage.DefaultCreatedAt = supportticketmessageDescCreatedAt.Default.(func() time.Time)
 	supportticketnotificationjobFields := schema.SupportTicketNotificationJob{}.Fields()

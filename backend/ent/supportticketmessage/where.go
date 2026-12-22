@@ -100,6 +100,11 @@ func Body(v string) predicate.SupportTicketMessage {
 	return predicate.SupportTicketMessage(sql.FieldEQ(FieldBody, v))
 }
 
+// EditedAt applies equality check predicate on the "edited_at" field. It's identical to EditedAtEQ.
+func EditedAt(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldEQ(FieldEditedAt, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.SupportTicketMessage {
 	return predicate.SupportTicketMessage(sql.FieldEQ(FieldCreatedAt, v))
@@ -578,6 +583,56 @@ func BodyEqualFold(v string) predicate.SupportTicketMessage {
 // BodyContainsFold applies the ContainsFold predicate on the "body" field.
 func BodyContainsFold(v string) predicate.SupportTicketMessage {
 	return predicate.SupportTicketMessage(sql.FieldContainsFold(FieldBody, v))
+}
+
+// EditedAtEQ applies the EQ predicate on the "edited_at" field.
+func EditedAtEQ(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldEQ(FieldEditedAt, v))
+}
+
+// EditedAtNEQ applies the NEQ predicate on the "edited_at" field.
+func EditedAtNEQ(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldNEQ(FieldEditedAt, v))
+}
+
+// EditedAtIn applies the In predicate on the "edited_at" field.
+func EditedAtIn(vs ...time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldIn(FieldEditedAt, vs...))
+}
+
+// EditedAtNotIn applies the NotIn predicate on the "edited_at" field.
+func EditedAtNotIn(vs ...time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldNotIn(FieldEditedAt, vs...))
+}
+
+// EditedAtGT applies the GT predicate on the "edited_at" field.
+func EditedAtGT(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldGT(FieldEditedAt, v))
+}
+
+// EditedAtGTE applies the GTE predicate on the "edited_at" field.
+func EditedAtGTE(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldGTE(FieldEditedAt, v))
+}
+
+// EditedAtLT applies the LT predicate on the "edited_at" field.
+func EditedAtLT(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldLT(FieldEditedAt, v))
+}
+
+// EditedAtLTE applies the LTE predicate on the "edited_at" field.
+func EditedAtLTE(v time.Time) predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldLTE(FieldEditedAt, v))
+}
+
+// EditedAtIsNil applies the IsNil predicate on the "edited_at" field.
+func EditedAtIsNil() predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldIsNull(FieldEditedAt))
+}
+
+// EditedAtNotNil applies the NotNil predicate on the "edited_at" field.
+func EditedAtNotNil() predicate.SupportTicketMessage {
+	return predicate.SupportTicketMessage(sql.FieldNotNull(FieldEditedAt))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

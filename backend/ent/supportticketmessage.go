@@ -36,6 +36,8 @@ type SupportTicketMessage struct {
 	Visibility string `json:"visibility,omitempty"`
 	// Body holds the value of the "body" field.
 	Body string `json:"-"`
+	// EditedAt holds the value of the "edited_at" field.
+	EditedAt *time.Time `json:"edited_at,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -84,7 +86,7 @@ func (*SupportTicketMessage) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case supportticketmessage.FieldAuthorRole, supportticketmessage.FieldAuthorName, supportticketmessage.FieldActorScope, supportticketmessage.FieldVisibility, supportticketmessage.FieldBody:
 			values[i] = new(sql.NullString)
-		case supportticketmessage.FieldCreatedAt:
+		case supportticketmessage.FieldEditedAt, supportticketmessage.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -161,6 +163,13 @@ func (_m *SupportTicketMessage) assignValues(columns []string, values []any) err
 				return fmt.Errorf("unexpected type %T for field body", values[i])
 			} else if value.Valid {
 				_m.Body = value.String
+			}
+		case supportticketmessage.FieldEditedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field edited_at", values[i])
+			} else if value.Valid {
+				_m.EditedAt = new(time.Time)
+				*_m.EditedAt = value.Time
 			}
 		case supportticketmessage.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -241,6 +250,11 @@ func (_m *SupportTicketMessage) String() string {
 	builder.WriteString(_m.Visibility)
 	builder.WriteString(", ")
 	builder.WriteString("body=<sensitive>")
+	builder.WriteString(", ")
+	if v := _m.EditedAt; v != nil {
+		builder.WriteString("edited_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

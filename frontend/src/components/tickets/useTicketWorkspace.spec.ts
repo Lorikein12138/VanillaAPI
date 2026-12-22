@@ -11,6 +11,8 @@ function setup(admin = false) {
     create: vi.fn().mockResolvedValue(detail),
     reply: vi.fn().mockResolvedValue(detail),
     update: vi.fn().mockResolvedValue(detail),
+    editSubject: vi.fn().mockResolvedValue(detail),
+    editMessage: vi.fn().mockResolvedValue(detail),
   } as unknown as TicketApi
   return { api, state: useTicketWorkspace(api, admin) }
 }
@@ -146,5 +148,34 @@ describe('ticket workspace', () => {
     expect(await state.reply('message', [], 'public')).toBe(false)
     expect(api.create).not.toHaveBeenCalled()
     expect(api.reply).not.toHaveBeenCalled()
+  })
+  it('reopens a closed ticket for its owner', async () => {
+    const { api, state } = setup()
+    vi.mocked(api.get).mockResolvedValueOnce({ ...detail, status: 'closed' })
+    await state.open(detail.id)
+    expect(await state.update({ status: 'pending', reason: 'Still failing' })).toBe(true)
+    expect(api.update).toHaveBeenCalledWith(detail.id, expect.objectContaining({ status: 'pending', reason: 'Still failing' }))
+  })
+
+  it('allows owner edits while closed and reuses the request ID on retry', async () => {
+    const { api, state } = setup()
+    const own = { id: 1, author_role: 'user', visibility: 'public', authored_by_viewer: true }
+    const closed = { ...detail, status: 'closed', messages: [
+      own, { ...own, id: 2, author_role: 'admin' }, { ...own, id: 3, authored_by_viewer: false }, { ...own, id: 4, author_role: 'system' }
+    ] } as TicketDetail
+    vi.mocked(api.get).mockResolvedValueOnce(closed)
+    await state.open(detail.id)
+    expect(await state.editMessage(2, 'edited')).toBe(false)
+    expect(await state.editMessage(3, 'edited')).toBe(false)
+    expect(await state.editMessage(4, 'edited')).toBe(false)
+    vi.mocked(api.editMessage).mockRejectedValueOnce(new Error('uncertain response'))
+    expect(await state.editMessage(1, 'edited')).toBe(false)
+    vi.mocked(api.editMessage).mockResolvedValueOnce(closed)
+    expect(await state.editMessage(1, 'edited')).toBe(true)
+    const calls = vi.mocked(api.editMessage).mock.calls
+    expect(calls[0][2].request_id).toEqual(calls[1][2].request_id)
+    expect(calls[1][2]).toMatchObject({ version: 1, text: 'edited' })
+    expect(await state.editSubject('New title')).toBe(true)
+    expect(api.editSubject).toHaveBeenCalledWith(1, expect.objectContaining({ version: 1, text: 'New title' }))
   })
 })

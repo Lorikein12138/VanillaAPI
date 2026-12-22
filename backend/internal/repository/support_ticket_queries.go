@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
@@ -38,13 +39,13 @@ func scanTicketSummary(row ticketScanner, admin bool) (domain.TicketSummary, int
 	if err != nil {
 		return s, read, ticketLookupError(err)
 	}
+	s.Priority = priority
 	if admin {
 		var person *domain.TicketPerson
 		if assigneeID != nil {
 			person = &domain.TicketPerson{ID: *assigneeID, Name: assigneeName, Email: assigneeEmail}
 		}
 		s.Assignee = &person
-		s.Priority = priority
 		s.Overdue = &overdue
 	} else {
 		s.WaitingSince = nil
@@ -146,8 +147,8 @@ func (r *ticketRepository) ticketDetail(ctx context.Context, q ticketQuery, a do
 	if err = json.Unmarshal(snapshot, &detail.References); err != nil {
 		return detail, err
 	}
-	rows, err := q.QueryContext(ctx, `SELECT id,sequence,author_id,author_name,author_role,authored_by_viewer,body,visibility,created_at FROM (
-	SELECT id,CASE WHEN $2 THEN sequence ELSE public_sequence END AS sequence,author_id,author_name,author_role,actor_scope=$4 AS authored_by_viewer,body,visibility,created_at FROM support_ticket_messages
+	rows, err := q.QueryContext(ctx, `SELECT id,sequence,author_id,author_name,author_role,authored_by_viewer,body,visibility,created_at,edited_at FROM (
+	SELECT id,CASE WHEN $2 THEN sequence ELSE public_sequence END AS sequence,author_id,author_name,author_role,actor_scope=$4 AS authored_by_viewer,body,visibility,created_at,edited_at FROM support_ticket_messages
 	WHERE ticket_id=$1 AND ($2 OR visibility='public') AND ($3::bigint=0 OR CASE WHEN $2 THEN sequence ELSE public_sequence END<$3) ORDER BY sequence DESC LIMIT 51
 	) page ORDER BY sequence`, id, a.Admin, before, ticketScope(a))
 	if err != nil {
@@ -155,7 +156,7 @@ func (r *ticketRepository) ticketDetail(ctx context.Context, q ticketQuery, a do
 	}
 	for rows.Next() {
 		m := domain.TicketMessage{Attachments: []domain.TicketAttachment{}}
-		if err = rows.Scan(&m.ID, &m.Sequence, &m.Author.ID, &m.Author.Name, &m.AuthorRole, &m.AuthoredByViewer, &m.Body, &m.Visibility, &m.CreatedAt); err != nil {
+		if err = rows.Scan(&m.ID, &m.Sequence, &m.Author.ID, &m.Author.Name, &m.AuthorRole, &m.AuthoredByViewer, &m.Body, &m.Visibility, &m.CreatedAt, &m.EditedAt); err != nil {
 			_ = rows.Close()
 			return detail, err
 		}
@@ -220,6 +221,19 @@ func (r *ticketRepository) ticketDetail(ctx context.Context, q ticketQuery, a do
 		_ = rows.Close()
 		if err != nil {
 			return detail, err
+		}
+		for i := range detail.Events {
+			event := &detail.Events[i]
+			if event.Type != "assigned" {
+				continue
+			}
+			var old, next int64
+			if n, _ := fmt.Sscanf(event.Label, "%d → %d", &old, &next); n == 2 {
+				event.Label, err = ticketAssignmentLabel(ctx, q, old, next)
+				if err != nil {
+					return detail, err
+				}
+			}
 		}
 	}
 	return detail, nil
