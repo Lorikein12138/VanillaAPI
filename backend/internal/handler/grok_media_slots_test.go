@@ -119,6 +119,7 @@ func (s *grokMediaSlotsCache) assertReleased(t *testing.T) {
 }
 
 type grokMediaSlotBindings struct {
+	failPending bool
 	testutil.StubGatewayCache
 	owner   int64
 	writes  int
@@ -128,6 +129,9 @@ type grokMediaSlotBindings struct {
 }
 
 func (s *grokMediaSlotBindings) SetGrokVideoPendingBilling(_ context.Context, key string, body []byte, _ time.Duration) error {
+	if s.failPending {
+		return errors.New("pending unavailable")
+	}
 	if s.pending == nil {
 		s.pending = make(map[string][]byte)
 	}
@@ -184,6 +188,7 @@ func (r grokMediaSlotRepo) GetByID(ctx context.Context, id int64) (*service.Acco
 func (r grokMediaSlotRepo) UpdateExtra(context.Context, int64, map[string]any) error { return nil }
 
 type grokMediaSlotUpstream struct {
+	accounts []service.Account
 	service.HTTPUpstream
 	call  func(*http.Request, int64) (*http.Response, error)
 	calls int
@@ -229,7 +234,7 @@ func newGrokMediaSlotHandlerWithBilling(t *testing.T, oauth, mismatch bool, cach
 	slots := &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
 	concurrency := service.NewConcurrencyService(slots)
 	bindings := &grokMediaSlotBindings{owner: 1}
-	upstream := &grokMediaSlotUpstream{call: func(*http.Request, int64) (*http.Response, error) {
+	upstream := &grokMediaSlotUpstream{accounts: accounts, call: func(*http.Request, int64) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}},
 			Body: io.NopCloser(strings.NewReader(`{"request_id":"task","status":"pending"}`))}, nil
 	}}

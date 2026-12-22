@@ -110,6 +110,13 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	if videoTask != nil {
 		upstreamTaskID = videoTask.UpstreamID
 	}
+	alias, err := legacyVideoForRequest(ctx, account, VideoProtocolSeedance, upstreamTaskID)
+	if err != nil {
+		return nil, err
+	}
+	if alias != nil {
+		upstreamTaskID = alias.UpstreamID
+	}
 	target, err := buildSeedanceURL(base, endpoint, upstreamTaskID)
 	if err != nil {
 		return nil, err
@@ -398,6 +405,12 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 			}
 		}
 	}
+	if alias != nil && len(responseBody) > 0 {
+		responseBody, err = rewriteNativeVideoIdentity(alias.Protocol, alias.UpstreamID, alias.PublicID, responseBody)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if audioArtifact && !result.AudioGeneration {
 		if videoQuote != nil {
 			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "unexpected audio artifact in video response")
@@ -412,6 +425,9 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	} else if result.AudioGeneration {
 		result.SeedanceResponseBody = responseBody
 		result.SeedanceResponseStatus = resp.StatusCode
+	} else if s.deferLegacyVideoCreate(ctx, endpoint) {
+		result.VideoResponseBody = responseBody
+		result.VideoResponseStatus = resp.StatusCode
 	} else if c != nil {
 		writeGrokMediaResponse(c, resp, responseBody, s.responseHeaderFilter)
 	}

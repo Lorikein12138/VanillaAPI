@@ -387,6 +387,7 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
+	LegacyVideo                  *legacyVideoRoute        `json:"legacy_video,omitempty"`
 	AudioChannelMappedModel      string                   `json:"audio_channel_mapped_model,omitempty"`
 	AudioMaxDurationMS           int64                    `json:"audio_max_duration_ms,omitempty"`
 	AudioReservation             *TaskInflightReservation `json:"audio_reservation,omitempty"`
@@ -692,7 +693,14 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	if err != nil {
 		return nil, err
 	}
+	alias, err := legacyVideoForRequest(ctx, account, VideoProtocolGrok, requestID)
+	if err != nil {
+		return nil, err
+	}
 	publicID := requestID
+	if alias != nil {
+		requestID = alias.UpstreamID
+	}
 	if videoTask != nil {
 		requestID = videoTask.UpstreamID
 	}
@@ -895,13 +903,20 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 				return nil, err
 			}
 		}
+		if alias != nil {
+			respBody, err = rewriteNativeVideoIdentity(alias.Protocol, alias.UpstreamID, alias.PublicID, respBody)
+			if err != nil {
+				return nil, err
+			}
+		}
 		respBody = rewriteGrokMediaVideoContentURLs(
 			respBody,
 			requestID,
 			grokMediaContentProxyURL(c, publicID),
 		)
 	}
-	if videoQuote == nil {
+	deferCreate := videoQuote == nil && s.deferLegacyVideoCreate(ctx, endpoint) && extractGrokMediaVideoRequestID(respBody) != ""
+	if videoQuote == nil && !deferCreate {
 		writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
 	}
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
@@ -941,10 +956,12 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		VideoResolution:      usage.VideoResolution,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
 	}
-	if videoQuote != nil {
+	if videoQuote != nil || deferCreate {
 		result.VideoResponseBody = respBody
 		result.VideoResponseStatus = resp.StatusCode
-		result.BillingModel = videoQuote.Input.Model
+		if videoQuote != nil {
+			result.BillingModel = videoQuote.Input.Model
+		}
 	}
 	return result, nil
 }
@@ -1009,6 +1026,12 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 
 	if task, _ := ctx.Value(videoTaskContextKey{}).(*VideoTask); task != nil {
 		if err = s.audioTasks.observeNativeVideo(ctx, task, account, statusBody, true); err != nil {
+			return nil, err
+		}
+	}
+	alias, _ := ctx.Value(legacyVideoRouteKey{}).(*legacyVideoRoute)
+	if alias != nil {
+		if _, err = rewriteNativeVideoIdentity(alias.Protocol, alias.UpstreamID, alias.PublicID, statusBody); err != nil {
 			return nil, err
 		}
 	}
@@ -1081,6 +1104,9 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	}
 	if billed := ExtractGrokVideoBillingFromStatusBody(statusBody, nil, requestID); billed != nil {
 		result.ResponseID = firstNonEmpty(billed.ResponseID, strings.TrimSpace(requestID))
+		if alias != nil {
+			result.ResponseID = alias.PublicID
+		}
 		result.Model = billed.Model
 		result.BillingModel = billed.BillingModel
 		result.UpstreamModel = billed.UpstreamModel

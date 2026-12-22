@@ -266,6 +266,13 @@ func (s *AudioTaskService) saveVideo(ctx context.Context, t *VideoTask, change V
 			return nil, errVideoConflict
 		}
 		change.ForceAlias = accountID > 0
+		if !change.ForceAlias && (t.VideoProtocol() == VideoProtocolGrok || t.VideoProtocol() == VideoProtocolSeedance) {
+			claimed, e := s.claimVideoPublicID(ctx, t.VideoProtocol(), change.UpstreamID, t.UserID, t.APIKeyID, t.GroupID, t.AccountID)
+			if e != nil {
+				return nil, e
+			}
+			change.ForceAlias = !claimed
+		}
 	}
 	current, err := s.repo.SaveVideo(ctx, t.ID, change)
 	if err != nil {
@@ -503,16 +510,25 @@ func effectiveVideoPort(u *url.URL) string {
 }
 
 func rewriteVideoTaskIdentity(t *VideoTask, body []byte) ([]byte, error) {
-	if t.PublicID == t.UpstreamID {
+	return rewriteNativeVideoIdentity(t.VideoProtocol(), t.UpstreamID, t.PublicID, body)
+}
+
+func rewriteNativeVideoIdentity(protocol, raw, public string, body []byte) ([]byte, error) {
+	if public == raw {
 		return body, nil
 	}
-	for _, path := range nativeVideoIdentityPaths(t.VideoProtocol()) {
-		if gjson.GetBytes(body, path).String() == t.UpstreamID {
-			var err error
-			body, err = sjson.SetBytes(body, path, t.PublicID)
-			if err != nil {
-				return nil, err
-			}
+	for _, path := range nativeVideoIdentityPaths(protocol) {
+		id := gjson.GetBytes(body, path)
+		if !id.Exists() {
+			continue
+		}
+		if id.Type != gjson.String || id.String() != raw {
+			return nil, errVideoConflict
+		}
+		var err error
+		body, err = sjson.SetBytes(body, path, public)
+		if err != nil {
+			return nil, err
 		}
 	}
 	return body, nil

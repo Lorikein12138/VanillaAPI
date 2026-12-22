@@ -410,3 +410,141 @@ func TestVideoTaskConfiguredRelayContent(t *testing.T) {
 	require.Equal(t, "download", w.Body.String())
 	require.Len(t, u.usage.created, 1)
 }
+
+func TestVideoTaskDurableBeforeLegacyCollision(t *testing.T) {
+	l := &testAudioLedger{}
+	h, up := createMockVideo(t, l)
+	a := l.task.AccountID
+	up.accounts[a-1].Schedulable = false
+	var b int64
+	up.call = func(r *http.Request, id int64) (*http.Response, error) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.NotEqual(t, a, id)
+		b = id
+		return audioTaskResponse(`{"request_id":"task","status":"pending"}`)
+	}
+	legacyCtx := func(create bool) (*gin.Context, *httptest.ResponseRecorder) {
+		c, w := grokMediaSlotContext(t.Context(), create)
+		key, _ := middleware.GetAPIKeyFromContext(c)
+		key.Group.RateMultiplier = 1
+		key.Group.VideoPrice480P = new(.03)
+		return c, w
+	}
+	c, w := legacyCtx(true)
+	h.GrokVideoGeneration(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Equal(t, 2, up.calls)
+	up.accounts[a-1].Schedulable = true
+	var created struct {
+		ID string `json:"request_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.NotEmpty(t, created.ID)
+	require.NotEqual(t, l.task.PublicID, created.ID)
+	for _, job := range []struct {
+		id      string
+		account int64
+		cost    float64
+	}{{created.ID, b, .15}, {l.task.PublicID, a, .4}} {
+		up.call = func(r *http.Request, id int64) (*http.Response, error) {
+			require.Equal(t, http.MethodGet, r.Method)
+			require.Equal(t, job.account, id)
+			if strings.HasSuffix(r.URL.Path, "/content") {
+				require.Equal(t, "/v1/videos/task/content", r.URL.Path)
+				return audioTaskResponse("download-" + job.id)
+			}
+			require.Equal(t, "/v1/videos/task", r.URL.Path)
+			return audioTaskResponse(`{"request_id":"task","status":"done","video":{"url":"/v1/videos/task/content","duration":5,"resolution":"480p"}}`)
+		}
+		for _, download := range []bool{true, false, true} {
+			c, w = legacyCtx(false)
+			c.Params[0].Value = job.id
+			if download {
+				h.GrokVideoContent(c)
+				require.Equal(t, "download-"+job.id, w.Body.String())
+			} else {
+				h.GrokVideoStatus(c)
+				require.Contains(t, w.Body.String(), "/v1/videos/"+job.id+"/content")
+				require.Contains(t, w.Body.String(), `"request_id":"`+job.id+`"`)
+			}
+			require.Equal(t, 200, w.Code, w.Body.String())
+		}
+		require.Len(t, up.usage.created, 1)
+		log := <-up.usage.created
+		require.Equal(t, job.account, log.AccountID)
+		require.InDelta(t, job.cost, log.ActualCost, 1e-8)
+		if job.account == b {
+			require.Equal(t, service.StableGrokVideoBillingRequestID(job.id), log.RequestID)
+		}
+	}
+
+	before := up.calls
+	require.NoError(t, h.gatewayService.BindGrokMediaVideoRequestAccount(t.Context(), new(int64(24)), created.ID, 10, 20, a))
+	c, w = legacyCtx(false)
+	c.Params[0].Value = created.ID
+	h.GrokVideoStatus(c)
+	require.Equal(t, http.StatusNotFound, w.Code)
+	require.Equal(t, before, up.calls)
+}
+
+func TestVideoTaskLegacyPublicationFailureNoReplay(t *testing.T) {
+	h, _, bindings, up := newGrokMediaSlotHandler(t, false, false)
+	l := &testAudioLedger{}
+	service.NewAudioTaskService(l, h.gatewayService, h.apiKeyService)
+	bindings.failPending = true
+	c, w := grokMediaSlotContext(t.Context(), true)
+	h.GrokVideoGeneration(c)
+	require.Equal(t, 503, w.Code, w.Body.String())
+	require.NotContains(t, w.Body.String(), "request_id")
+	require.Equal(t, 1, up.calls)
+}
+
+func TestVideoTaskSeedanceDurableBeforeLegacyCollision(t *testing.T) {
+	h, _, _, up := newGrokMediaSlotHandler(t, false, false, service.PlatformOpenAI)
+	l := &testAudioLedger{}
+	service.NewAudioTaskService(l, h.gatewayService, h.apiKeyService)
+	var legacyID int64
+	up.call = func(r *http.Request, id int64) (*http.Response, error) {
+		require.Equal(t, http.MethodPost, r.Method)
+		legacyID = id
+		return audioTaskResponse(`{"id":"ark-task","status":"queued"}`)
+	}
+	var public string
+	for _, tier := range []bool{true, false} {
+		c, w := audioTaskRequest(http.MethodPost)
+		key, _ := middleware.GetAPIKeyFromContext(c)
+		key.Group.AllowImageGeneration = true
+		key.Group.ModelPricing = nil
+		if tier {
+			key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"seedance-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: new(.2)}}}}
+		}
+		c.Request = httptest.NewRequest(http.MethodPost, c.Request.URL.Path, strings.NewReader(`{"model":"seedance-video","duration":6,"resolution":"720p","content":[{"type":"text","text":"demo"}]}`))
+		h.SeedanceTasks(c)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		var response struct {
+			ID string `json:"id"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+		if tier {
+			require.Equal(t, "ark-task", response.ID)
+			up.accounts[l.task.AccountID-1].Schedulable = false
+		} else {
+			public = response.ID
+		}
+	}
+	require.NotEmpty(t, public)
+	require.NotEqual(t, l.task.PublicID, public)
+	require.NotEqual(t, l.task.AccountID, legacyID)
+	up.call = func(r *http.Request, id int64) (*http.Response, error) {
+		require.Equal(t, http.MethodGet, r.Method)
+		require.Equal(t, legacyID, id)
+		require.Equal(t, "/api/v3/contents/generations/tasks/ark-task", r.URL.Path)
+		return audioTaskResponse(`{"id":"ark-task","status":"running"}`)
+	}
+	c, w := audioTaskRequest(http.MethodGet)
+	c.Params[0].Value = public
+	h.SeedanceTasks(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), public)
+	require.Equal(t, 3, up.calls)
+}

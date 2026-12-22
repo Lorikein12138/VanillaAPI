@@ -4,9 +4,8 @@ package repository
 
 import (
 	"context"
-
+	"encoding/json"
 	"errors"
-
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -245,6 +244,62 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 			_, err = worker().LookupVideo(ctx, service.VideoProtocolGrok, bound.PublicID, oldUser+10, oldKey+10, key.GroupID)
 			require.Error(t, err)
 			require.NoError(t, s.RejectVideo(ctx, bound))
+		}
+	})
+	t.Run("mixed publication order and owner", func(t *testing.T) {
+		gw := gatewayForTest()
+		for _, mode := range []string{"durable-first", "simultaneous", "other-owner"} {
+			t.Run(mode, func(t *testing.T) {
+				raw := "mixed-" + mode
+				v, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, nil)
+				require.NoError(t, err)
+				legacyAccount := *a
+				legacyAccount.ID += 10
+				legacyKey := *key
+				if mode == "other-owner" {
+					legacyKey.UserID++
+					legacyKey.ID++
+				}
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", nil)
+				result := &service.OpenAIForwardResult{ResponseID: raw, VideoResponseStatus: http.StatusOK, VideoResponseBody: []byte(`{"request_id":"` + raw + `","status":"pending"}`)}
+				var accepted *service.VideoTask
+				var bindErr error
+				var wg sync.WaitGroup
+				bind := func() { accepted, bindErr = s.AcceptVideo(ctx, v, raw) }
+				if mode == "simultaneous" {
+					wg.Go(bind)
+				} else {
+					bind()
+				}
+				legacyErr := gw.PublishLegacyVideo(ctx, c, &legacyKey, &legacyAccount, service.GrokMediaEndpointVideosGenerations, result, service.GrokVideoPendingBilling{Model: "public", VideoDurationSeconds: 5})
+				wg.Wait()
+				require.NoError(t, bindErr)
+				require.NoError(t, legacyErr)
+				var created struct {
+					RequestID string `json:"request_id"`
+				}
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+				require.NotEmpty(t, created.RequestID)
+				if mode == "other-owner" {
+					require.Equal(t, raw, created.RequestID)
+				} else {
+					require.NotEqual(t, accepted.PublicID, created.RequestID)
+				}
+				selected, err := gw.ResolveGrokMediaVideoRequestAccount(ctx, key.GroupID, created.RequestID, legacyKey.UserID, legacyKey.ID)
+				require.NoError(t, err)
+				require.Equal(t, legacyAccount.ID, selected)
+				_, err = gw.LegacyVideoContext(ctx, &legacyKey, selected, created.RequestID)
+				require.NoError(t, err)
+				durable, err := worker().LookupVideo(ctx, service.VideoProtocolGrok, accepted.PublicID, user.ID, key.ID, key.GroupID)
+				require.NoError(t, err)
+				require.Equal(t, a.ID, durable.AccountID)
+				legacy, err := worker().LookupVideo(ctx, service.VideoProtocolGrok, created.RequestID, legacyKey.UserID, legacyKey.ID, legacyKey.GroupID)
+				require.NoError(t, err)
+				require.Nil(t, legacy)
+				require.NoError(t, s.RejectVideo(ctx, durable))
+			})
 		}
 	})
 	t.Run("conflicting candidate recovery", func(t *testing.T) {

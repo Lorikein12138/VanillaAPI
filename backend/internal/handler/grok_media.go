@@ -226,6 +226,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		sessionSeed = []byte(requestID)
 	}
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, sessionSeed)
+	legacyCtx := c.Request.Context()
 	boundLookupAccountID := int64(0)
 	if endpoint.IsVideoLookupRequest() {
 		sessionHash = service.GrokMediaVideoRequestSessionHash(requestID, subject.UserID, apiKey.ID)
@@ -238,7 +239,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				c.Request.Context(), apiKey.GroupID, requestID, subject.UserID, apiKey.ID,
 			)
 			if err == nil && boundLookupAccountID > 0 {
-				err = h.gatewayService.ValidateLegacyVideoBinding(c.Request.Context(), apiKey, boundLookupAccountID, requestID)
+				legacyCtx, err = h.gatewayService.LegacyVideoContext(legacyCtx, apiKey, boundLookupAccountID, requestID)
 			}
 		}
 		if err != nil || boundLookupAccountID <= 0 {
@@ -251,7 +252,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	// 范围内：显式豁免，防止 service 层防御性装门按文本 D 误过滤媒体请求，
 	// 也防止已计费的在途视频任务因绑定账号被门排除而查询返回伪 404。
 	attachGatewayAdaptiveInput(c, body)
-	requestCtx := service.WithOpenAIProfitControlSuppressed(c.Request.Context())
+	requestCtx := service.WithOpenAIProfitControlSuppressed(legacyCtx)
 	if audioTask != nil {
 		requestCtx = service.WithAudioTask(requestCtx, audioTask)
 	}
@@ -736,18 +737,6 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			return
 		}
 		if isGrokVideoCreateEndpoint(endpoint) && strings.TrimSpace(result.ResponseID) != "" {
-			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
-				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
-			); err != nil {
-				reqLog.Warn("grok_media.bind_video_request_account_failed",
-					zap.Int64("account_id", account.ID),
-					zap.String("request_id", result.ResponseID),
-					zap.Error(err),
-				)
-			}
-			// Defer billing until status polling observes video.url. Persist create-time
-			// model/duration/resolution so status can still price if upstream omits them.
-			// Retry once: missing pending causes silent underpricing (status omits resolution).
 			pending := service.GrokVideoPendingBilling{
 				Model:                requestModel,
 				BillingModel:         firstNonEmptyString(result.BillingModel, requestModel),
@@ -758,21 +747,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				// Wall-clock start for usage duration_ms: create accepted → first done discovery.
 				CreatedAt: videoCreateStartedAt,
 			}
-			if err := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err != nil {
-				reqLog.Warn("grok_media.store_video_pending_billing_failed_retrying",
-					zap.Int64("account_id", account.ID),
-					zap.String("request_id", result.ResponseID),
-					zap.Error(err),
-				)
-				if err2 := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err2 != nil {
-					// Response body may already be committed; completion path will fail-closed
-					// when pending is still missing and status cannot price duration.
-					reqLog.Error("grok_media.store_video_pending_billing_failed",
-						zap.Int64("account_id", account.ID),
-						zap.String("request_id", result.ResponseID),
-						zap.Error(err2),
-					)
+			if err := h.gatewayService.PublishLegacyVideo(requestCtx, c, apiKey, account, endpoint, result, pending); err != nil {
+				reqLog.Warn("grok_media.legacy_video_publication_failed", zap.Int64("account_id", account.ID))
+				if !c.Writer.Written() && !service.IsResponseCommitted(c) {
+					h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video task binding unavailable")
 				}
+				return
 			}
 		}
 		// Status poll OR content download can observe official done+video.url.
