@@ -104,15 +104,18 @@ type VideoPricingInput struct {
 	Count           int
 	PricingAt       time.Time
 	RateMultiplier  float64
+	ReasoningEffort string
 }
 
 type VideoPriceSelection struct {
-	Source          string
-	Unit            string
-	UnitPrice       float64
-	Tier            *VideoRequestPriceTier
-	Matched         bool
-	HasRequestTiers bool
+	Source              string
+	Unit                string
+	UnitPrice           float64
+	Tier                *VideoRequestPriceTier
+	Matched             bool
+	Explicit            bool
+	HasRequestTiers     bool
+	ReasoningMultiplier float64
 }
 
 // SelectVideoCardPricing is shared by customer and account statistics pricing.
@@ -122,6 +125,7 @@ func SelectVideoCardPricing(card *ChannelModelPricing, input VideoPricingInput, 
 	if card == nil {
 		return selection
 	}
+	selection.ReasoningMultiplier = reasoningEffortBillingMultiplier(input.ReasoningEffort, card.ReasoningEffortMultipliers)
 	switch card.BillingMode {
 	case BillingModeVideo:
 		selection.Unit = VideoPricingUnitPerSecond
@@ -141,6 +145,7 @@ func SelectVideoCardPricing(card *ChannelModelPricing, input VideoPricingInput, 
 			selection.Tier = tier
 			selection.UnitPrice = *tier.PerRequestPrice
 			selection.Matched = true
+			selection.Explicit = true
 			return selection
 		}
 	} else if !validResolution {
@@ -152,12 +157,14 @@ func SelectVideoCardPricing(card *ChannelModelPricing, input VideoPricingInput, 
 		if interval.TierLabel == resolution && interval.PerRequestPrice != nil && validVideoUnitPrice(*interval.PerRequestPrice) {
 			selection.UnitPrice = *interval.PerRequestPrice
 			selection.Matched = true
+			selection.Explicit = true
 			return selection
 		}
 	}
 	if card.PerRequestPrice != nil && validVideoUnitPrice(*card.PerRequestPrice) {
 		selection.UnitPrice = *card.PerRequestPrice
 		selection.Matched = true
+		selection.Explicit = true
 	}
 	return selection
 }
@@ -242,7 +249,7 @@ func (s *BillingService) selectVideoPricing(ctx context.Context, input VideoPric
 		return groupSelection, nil
 	}
 	if price := group.GetVideoPriceForModel(input.Model, input.Resolution); price != nil && validVideoUnitPrice(*price) {
-		return VideoPriceSelection{Source: PricingSourceGroup, Unit: VideoPricingUnitPerSecond, UnitPrice: *price, Matched: true, HasRequestTiers: hasTiers}, nil
+		return VideoPriceSelection{Source: PricingSourceGroup, Unit: VideoPricingUnitPerSecond, UnitPrice: *price, Matched: true, Explicit: true, HasRequestTiers: hasTiers}, nil
 	}
 	// A non-video group card previously shadowed channel pricing. Preserve
 	// that behavior for legacy requests; the video-specific ladder can resolve
@@ -281,6 +288,9 @@ func CalculateVideoPricing(input VideoPricingInput, selection VideoPriceSelectio
 		return nil, fmt.Errorf("invalid video pricing unit %q", selection.Unit)
 	}
 	total := selection.UnitPrice * units
+	if selection.ReasoningMultiplier > 0 {
+		total *= selection.ReasoningMultiplier
+	}
 	actual := total * math.Max(input.RateMultiplier, 0)
 	if !validVideoUnitPrice(total) || !validVideoUnitPrice(actual) {
 		return nil, fmt.Errorf("invalid video cost")

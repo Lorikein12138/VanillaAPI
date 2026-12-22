@@ -1891,6 +1891,8 @@ type CostInput struct {
 	Tokens                    UsageTokens
 	RequestCount              int // 按次计费时使用
 	AudioDurationMS           int64
+	VideoQuote                *VideoQuote
+	VideoDurationSeconds      int
 	AudioReferenceVideo       bool
 	UsageUnits                float64 // 音频等连续计量单位（分钟/小时/百万字符）
 	SizeTier                  string  // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）
@@ -1909,6 +1911,9 @@ type CostInput struct {
 // CalculateCostUnified 统一计费入口，支持三种计费模式。
 // 使用 ModelPricingResolver 解析定价，然后根据 BillingMode 分发计算。
 func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, error) {
+	if input.VideoQuote != nil {
+		return input.VideoQuote.CustomerCost(input.RequestCount, input.SizeTier, input.VideoDurationSeconds)
+	}
 	if input.Resolver == nil {
 		// 无 Resolver，回退到旧路径
 		applyLongContextBilling := true

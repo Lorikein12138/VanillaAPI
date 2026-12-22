@@ -728,15 +728,57 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		return nil, err
 	}
 
+	var videoQuote *VideoQuote
+	if endpoint.IsVideoCreate() {
+		key := getAPIKeyFromContext(c)
+		original := requestInfo.Model
+		mapped, err := s.videoChannelMapping(ctx, key, account, original)
+		if err != nil {
+			return nil, err
+		}
+		prospectiveModel := account.GetMappedModel(mapped)
+		quotedBody, quotedType := body, contentType
+		if prospectiveModel != ExtractGrokMediaModel(contentType, body) {
+			quotedBody, quotedType, err = rewriteOpenAIImagesModel(body, contentType, prospectiveModel)
+			if err != nil {
+				return nil, err
+			}
+		}
+		prospectiveWireModel := ExtractGrokMediaModel(quotedType, quotedBody)
+		videoQuote, err = s.resolveVideoQuote(ctx, key, account, endpoint, original, mapped, prospectiveWireModel, quotedType, quotedBody)
+		if err != nil {
+			return nil, err
+		}
+		if videoQuote != nil {
+			body, contentType, upstreamModel = quotedBody, quotedType, prospectiveWireModel
+		} else {
+			// The legacy wire model may differ from the prospective mapping.
+			// Before preserving the old body, independently resolve its terms.
+			actualWireModel := ExtractGrokMediaModel(contentType, body)
+			if actualWireModel != prospectiveWireModel || original != mapped {
+				videoQuote, err = s.resolveVideoQuote(ctx, key, account, endpoint, original, original, actualWireModel, contentType, body)
+				if err != nil {
+					return nil, err
+				}
+			}
+			upstreamModel = actualWireModel
+		}
+	}
 	var bodyReader io.Reader
 	if endpoint.RequiresRequestBody() {
 		bodyReader = bytes.NewReader(body)
 	}
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	defer releaseUpstreamCtx()
+	if videoQuote != nil {
+		upstreamCtx = WithHTTPUpstreamRedirectsDisabled(upstreamCtx)
+	}
 	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, endpoint.httpMethod(), targetURL, bodyReader)
 	if err != nil {
 		return nil, err
+	}
+	if videoQuote != nil {
+		upstreamReq.GetBody = nil
 	}
 	upstreamReq.Header.Set("Authorization", "Bearer "+token)
 	upstreamReq.Header.Set("Accept", "application/json")
@@ -752,6 +794,16 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	// 账号级请求头覆写最后应用，配置值优先于内置默认头。
 	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
+	if endpoint.IsVideoCreate() {
+		if videoQuote != nil {
+			if err := validateVideoQuoteContentType(contentType, upstreamReq.Header.Get("Content-Type"), body); err != nil {
+				return nil, err
+			}
+		}
+		if err = admitVideoQuote(ctx, videoQuote); err != nil {
+			return nil, err
+		}
+	}
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
@@ -763,21 +815,50 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	})
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 	if err != nil {
+		if videoQuote != nil {
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, nil, "transport failure")
+		}
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	requestIDHeader := firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("xai-request-id"))
 	requestModel := requestInfo.Model
+	if videoQuote != nil && resp.StatusCode >= 300 {
+		errorBody, readErr := ReadUpstreamResponseBody(resp.Body, s.cfg, c, nil)
+		if readErr != nil || !definitiveVideoCreateRejection(resp.StatusCode, errorBody) {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, errorBody, "unconfirmed upstream rejection")
+		}
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(errorBody))
+	}
 	if resp.StatusCode >= 400 {
 		observeAdaptiveHTTPFailure(originalAdaptiveContext, adaptiveObservation, account, upstreamModel, resp.StatusCode)
 		return s.handleGrokMediaErrorResponse(ctx, resp, c, account, requestIDHeader, requestModel)
 	}
 
 	s.updateGrokUsageFromResponse(withGrokTeamRateLimitModel(ctx, requestModel), account, resp.Header, resp.StatusCode)
-	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	tooLarge := TooLargeWriter(openAITooLargeError)
+	if videoQuote != nil {
+		tooLarge = nil
+	}
+	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, tooLarge)
 	if err != nil {
+		if videoQuote != nil {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, nil, "response incomplete")
+		}
 		return nil, err
+	}
+	if videoQuote != nil {
+		if videoCreateTaskID(endpoint, respBody) == "" {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, respBody, "missing or invalid task ID")
+		}
+		if e := gjson.GetBytes(respBody, "error"); e.Exists() && e.Type != gjson.Null {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, respBody, "error in accepted response")
+		}
 	}
 	if endpoint == GrokMediaEndpointImagesGenerations || endpoint == GrokMediaEndpointImagesEdits {
 		if countOpenAIResponseImageOutputsFromJSONBytes(respBody) <= 0 {
@@ -796,7 +877,9 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 			grokMediaContentProxyURL(c, requestID),
 		)
 	}
-	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
+	if videoQuote == nil {
+		writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
+	}
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
 	var referenceImageCount *int
 	if usage.ImageCount > 0 {
@@ -813,7 +896,8 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 			resultBillingModel = m
 		}
 	}
-	return &OpenAIForwardResult{
+	result := &OpenAIForwardResult{
+		VideoQuote:           videoQuote,
 		RequestID:            requestIDHeader,
 		UpstreamHeaders:      resp.Header,
 		ResponseID:           usage.ResponseID,
@@ -832,7 +916,13 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
-	}, nil
+	}
+	if videoQuote != nil {
+		result.VideoResponseBody = respBody
+		result.VideoResponseStatus = resp.StatusCode
+		result.BillingModel = videoQuote.Input.Model
+	}
+	return result, nil
 }
 
 func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(

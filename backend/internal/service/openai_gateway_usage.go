@@ -378,7 +378,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		pricingAt,
 	)
 	if err != nil {
-		if !isUsagePricingUnavailableError(err) {
+		if result.VideoQuote != nil || !isUsagePricingUnavailableError(err) {
 			return err
 		}
 		// 定价缺失回到既有的全平台 fail-open 设计：零成本落账 + Warn 告警。
@@ -470,6 +470,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
+	if result.VideoQuote != nil {
+		accountRateMultiplier = result.VideoQuote.AccountMultiplier
+	}
 	if result.AudioDurationMS > 0 && result.AudioQuotedAccountMultiplier != nil {
 		accountRateMultiplier = *result.AudioQuotedAccountMultiplier
 	}
@@ -572,6 +575,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	if isVideoUsage && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = videoMultiplier
+		if result.VideoQuote != nil {
+			usageLog.RateMultiplier = result.VideoQuote.Input.RateMultiplier
+		}
 	} else if result.AudioDurationMS > 0 {
 		usageLog.RateMultiplier = baseMultiplier
 		if result.AudioQuotedMultiplier != nil {
@@ -633,7 +639,14 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）
-	if apiKey.GroupID != nil {
+	if result.VideoQuote != nil {
+		usageLog.AccountStatsCost = result.VideoQuote.AccountCost(result.VideoCount, result.VideoResolution, result.VideoDurationSeconds)
+		if usageLog.AccountStatsCost == nil {
+			logger.LegacyPrintf("service.openai_gateway", "video account cost unknown, account_id=%d request_id=%s", account.ID, result.RequestID)
+		} else if result.VideoQuote.ProfitDeviation(cost.ActualCost, usageLog.AccountStatsCost) {
+			logger.LegacyPrintf("service.openai_gateway", "video account cost outside admitted profit threshold, account_id=%d request_id=%s", account.ID, result.RequestID)
+		}
+	} else if apiKey.GroupID != nil {
 		applyAccountStatsCostWithTurns(ctx, usageLog, s.channelService, s.billingService,
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			tokens, result.TurnUsages, cost.TotalCost, pricingAt,
@@ -784,6 +797,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		// 倍率与 image/video 按次口径一致：使用不含高峰因子的基础倍率
 		//（用户专属 > 分组 rate_multiplier > 系统默认），与分组表单的价格预览承诺一致。
 		return s.billingService.CalculateWebSearchCost(result.WebSearchCalls, webSearchPricePerCallFromAPIKey(apiKey), webSearchMultiplier), nil
+	}
+	if result != nil && result.VideoQuote != nil {
+		return s.billingService.CalculateCostUnified(CostInput{VideoQuote: result.VideoQuote, RequestCount: result.VideoCount, SizeTier: result.VideoResolution, VideoDurationSeconds: result.VideoDurationSeconds})
 	}
 	if isGrokVideoUsageResult(result, billingModels) {
 		if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved == nil || resolved.Mode != BillingModeToken {

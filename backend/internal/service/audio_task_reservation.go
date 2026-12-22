@@ -24,6 +24,10 @@ func (s *BillingCacheService) CheckAudioTaskReadRPM(ctx context.Context, user *U
 // every applicable scope must be held before an asynchronous upstream POST.
 // The shared fixed-charge path retains its existing fail-open behavior.
 func (s *BillingCacheService) ReserveAudioCharge(ctx context.Context, user *User, key *APIKey, group *Group, sub *UserSubscription, amount float64) (*InflightReservation, error) {
+	return s.ReserveMediaCharge(ctx, user, key, group, sub, amount)
+}
+
+func (s *BillingCacheService) ReserveMediaCharge(ctx context.Context, user *User, key *APIKey, group *Group, sub *UserSubscription, amount float64) (*InflightReservation, error) {
 	hold, err := s.ReserveFixedCharge(ctx, user, key, group, sub, amount)
 	if err != nil || amount <= 0 || !s.InflightReservationEnabled() {
 		return hold, err

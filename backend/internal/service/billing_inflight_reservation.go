@@ -714,14 +714,7 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			cost = tokenCost()
 		}
 	case InflightEstimateVideo:
-		if perRequestMode {
-			cost = maxPerRequestPrice(resolved) * float64(units) * math.Max(textRate, imageRate)
-		}
-		if d.billing != nil {
-			if b := d.billing.CalculateVideoCost(model, req.VideoResolution, units, req.VideoDurationSeconds, videoPriceConfigFromAPIKey(apiKey), math.Max(textRate, imageRate)); b != nil && b.ActualCost > cost {
-				cost = b.ActualCost
-			}
-		}
+		cost, _ = d.estimateVideo(ctx, apiKey, req, pricingAt)
 	case InflightEstimateAudio:
 		if perRequestMode && resolved.Mode == BillingModePerRequest {
 			u := req.AudioUnits
@@ -760,6 +753,66 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 }
 
 // estimate 返回保守的单请求费用（USD，已乘倍率）；无法定价返回 (0,false)。
+func (d inflightEstimateDeps) estimateVideo(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest, pricingAt time.Time) (float64, bool) {
+	if d.billing == nil {
+		return 0, false
+	}
+	rate := 1.0
+	if d.cfg != nil && d.cfg.Default.RateMultiplier > 0 {
+		rate = d.cfg.Default.RateMultiplier
+	}
+	if apiKey.GroupID != nil && apiKey.Group != nil {
+		rate = apiKey.Group.RateMultiplier
+		if d.userGroupRate != nil {
+			rate = d.userGroupRate(ctx, apiKey.User.ID, *apiKey.GroupID, rate)
+		}
+	}
+	rate = resolveVideoRateMultiplier(apiKey, rate)
+	resolver := d.resolver
+	if resolver == nil {
+		resolver = NewModelPricingResolver(nil, d.billing)
+	}
+	input := VideoPricingInput{Resolution: NormalizeVideoBillingResolutionOrDefault(req.VideoResolution), DurationSeconds: NormalizeVideoBillingDurationSecondsOrDefault(req.VideoDurationSeconds), Count: max(req.Units, 1), PricingAt: pricingAt, RateMultiplier: rate, ReasoningEffort: req.ReasoningEffort}
+	platforms := []string{""}
+	if apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite {
+		if _, resolved := ResolvedTargetPlatformFromContext(ctx); !resolved {
+			if candidates := CompositeCandidatePlatformsFromContext(ctx); len(candidates) > 0 {
+				platforms = candidates
+			}
+		}
+	}
+	var best float64
+	priced := false
+	for _, platform := range platforms {
+		candCtx := ctx
+		if platform != "" {
+			if compositePoolPlatformDenied(ctx, platform) {
+				continue
+			}
+			candCtx = WithResolvedTargetPlatform(ctx, platform)
+		}
+		primary, fallbacks, upstream := inflightBillingModelCandidates(candCtx, d, apiKey, req.Model)
+		models := append(primary, fallbacks...)
+		if d.accountMappedModels != nil {
+			models = append(models, d.accountMappedModels(candCtx, apiKey, upstream)...)
+		}
+		for _, model := range models {
+			input.Model = model
+			selection, err := resolver.ResolveVideoPricing(candCtx, input, apiKey.GroupID, apiKey.Group)
+			if err != nil {
+				return 0, false
+			}
+			cost, err := CalculateVideoPricing(input, selection)
+			if err != nil {
+				return 0, false
+			}
+			best = math.Max(best, cost.ActualCost)
+			priced = true
+		}
+	}
+	return best, priced
+}
+
 func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest) (float64, bool) {
 	if apiKey == nil || apiKey.User == nil {
 		return 0, false
@@ -769,6 +822,9 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 		return 0, true
 	}
 	pricingAt := inflightPricingAt(ctx)
+	if req.Kind == InflightEstimateVideo {
+		return d.estimateVideo(ctx, apiKey, req, pricingAt)
+	}
 	textRate, imageRate := d.rates(ctx, apiKey, pricingAt)
 	if textRate <= 0 && imageRate <= 0 {
 		// 免费分组：不计费，也无需预留。

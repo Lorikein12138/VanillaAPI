@@ -109,6 +109,7 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	}
 	model, upstreamModel := "", ""
 	var quote *SeedanceAudioQuote
+	var videoQuote *VideoQuote
 	var billingModel string
 	method := http.MethodGet
 	switch endpoint {
@@ -133,6 +134,43 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		if err != nil {
 			return nil, err
 		}
+		if endpoint == SeedanceEndpointCreate && quote == nil {
+			key := getAPIKeyFromContext(c)
+			mapped, mapErr := s.videoChannelMapping(ctx, key, account, model)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			prospectiveModel := account.GetMappedModel(mapped)
+			quotedBody, err := sjson.SetBytes(body, "model", prospectiveModel)
+			if err != nil {
+				return nil, err
+			}
+			prospectiveWireModel := gjson.GetBytes(quotedBody, "model").String()
+			videoQuote, err = s.resolveVideoQuote(ctx, key, account, endpoint, model, mapped, prospectiveWireModel, "application/json", quotedBody)
+			if err != nil {
+				return nil, err
+			}
+			if videoQuote != nil {
+				body, upstreamModel = quotedBody, prospectiveWireModel
+			} else {
+				// The prepared model may have been pinned before the strict
+				// channel cache was refreshed. Resolve the body we will send.
+				actualWireModel := gjson.GetBytes(body, "model").String()
+				actualMapped := model
+				if route, ok := ctx.Value(seedanceChannelMappingKey{}).(seedanceChannelMapping); ok && route.RequestedModel == model {
+					actualMapped = route.Mapping.MappedModel
+				} else if actualWireModel == prospectiveWireModel {
+					actualMapped = mapped
+				}
+				if actualWireModel != prospectiveWireModel || actualMapped != mapped {
+					videoQuote, err = s.resolveVideoQuote(ctx, key, account, endpoint, model, actualMapped, actualWireModel, "application/json", body)
+					if err != nil {
+						return nil, err
+					}
+				}
+				upstreamModel = actualWireModel
+			}
+		}
 		method = http.MethodPost
 	case SeedanceEndpointDelete:
 		method = http.MethodDelete
@@ -142,14 +180,30 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		return nil, fmt.Errorf("seedance account missing api_key")
 	}
 	started := time.Now()
+	if videoQuote != nil {
+		ctx = WithHTTPUpstreamRedirectsDisabled(ctx)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	if videoQuote != nil {
+		req.GetBody = nil
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
+	if endpoint == SeedanceEndpointCreate && quote == nil {
+		if videoQuote != nil {
+			if err = validateVideoQuoteContentType("application/json", req.Header.Get("Content-Type"), body); err != nil {
+				return nil, err
+			}
+		}
+		if err = admitVideoQuote(ctx, videoQuote); err != nil {
+			return nil, err
+		}
+	}
 	proxy := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxy = account.Proxy.URL()
@@ -157,6 +211,12 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	resp, err := s.httpUpstream.Do(req, proxy, account.ID, account.Concurrency)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(started).Milliseconds())
 	if err != nil {
+		if videoQuote != nil {
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, nil, "transport failure")
+		}
 		if quote != nil {
 			// Even an upstream failover error can follow an accepted POST.
 			// Do not expose it to the handler's automatic retry classifier.
@@ -166,11 +226,14 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var tooLarge TooLargeWriter
-	if c != nil {
+	if c != nil && videoQuote == nil {
 		tooLarge = openAITooLargeError
 	}
 	responseBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, tooLarge)
 	if err != nil {
+		if videoQuote != nil {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, nil, "response incomplete")
+		}
 		if quote != nil {
 			return nil, fmt.Errorf("audio creation response incomplete")
 		}
@@ -181,9 +244,15 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	audioArtifacts := gjson.GetBytes(responseBody, "content.audios")
 	audioArtifact := audioArtifacts.Exists() && audioArtifacts.Type != gjson.Null && (!audioArtifacts.IsArray() || len(audioArtifacts.Array()) > 0)
 	if audioArtifact && resp.StatusCode >= 300 {
+		if videoQuote != nil {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "unexpected artifact in upstream error")
+		}
 		return nil, fmt.Errorf("audio artifact returned with upstream error")
 	}
 	if resp.StatusCode >= 300 {
+		if videoQuote != nil && !definitiveVideoCreateRejection(resp.StatusCode, responseBody) {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "unconfirmed upstream rejection")
+		}
 		if endpoint == SeedanceEndpointCreate || endpoint == SeedanceEndpointAudio {
 			observeAdaptiveCompletion(ctx, account, upstreamModel, started, resp.StatusCode, false)
 		}
@@ -202,12 +271,23 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		}
 		return nil, fmt.Errorf("seedance upstream status %d", resp.StatusCode)
 	}
+	if videoQuote != nil {
+		if videoCreateTaskID(endpoint, responseBody) == "" {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "missing or invalid task ID")
+		}
+		if seedanceAudioErrorPresent(responseBody) {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "error in accepted response")
+		}
+	}
 	if endpoint != SeedanceEndpointDelete || len(responseBody) > 0 {
 		if !gjson.ValidBytes(responseBody) || !gjson.ParseBytes(responseBody).IsObject() {
 			return nil, fmt.Errorf("invalid seedance response JSON")
 		}
 	}
 	if audioArtifact && (endpoint == SeedanceEndpointDelete || endpoint == SeedanceEndpointCreate || endpoint == SeedanceEndpointStatus && gjson.GetBytes(responseBody, "status").String() != "succeeded") {
+		if videoQuote != nil {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "unexpected artifact in create response")
+		}
 		return nil, fmt.Errorf("audio artifact returned outside a settlement endpoint")
 	}
 	result := &OpenAIForwardResult{Model: model, BillingModel: billingModel, UpstreamModel: upstreamModel, Duration: time.Since(started), ResponseHeaders: resp.Header.Clone()}
@@ -295,9 +375,17 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		}
 	}
 	if audioArtifact && !result.AudioGeneration {
+		if videoQuote != nil {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "unexpected audio artifact in video response")
+		}
 		return nil, fmt.Errorf("audio artifact lacks persisted pricing snapshot")
 	}
-	if result.AudioGeneration {
+	if videoQuote != nil {
+		result.VideoQuote = videoQuote
+		result.BillingModel = videoQuote.Input.Model
+		result.VideoResponseBody = responseBody
+		result.VideoResponseStatus = resp.StatusCode
+	} else if result.AudioGeneration {
 		result.SeedanceResponseBody = responseBody
 		result.SeedanceResponseStatus = resp.StatusCode
 	} else if c != nil {
