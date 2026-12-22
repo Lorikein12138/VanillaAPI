@@ -120,7 +120,7 @@
                   <span
                     class="text-orange-500 dark:text-orange-400"
                     :title="t('admin.dashboard.accountCost')"
-                    >{{ getSiteCurrencySymbol() }}{{ formatCost(stats.today_account_cost) }}</span
+                    >{{ getSiteCurrencySymbol() }}{{ formatCost(stats.today_account_cost) }} <span v-if="stats.today_account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: stats.today_account_cost_unknown_count }) }})</span></span
                   >
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span
@@ -156,7 +156,7 @@
                   <span
                     class="text-orange-500 dark:text-orange-400"
                     :title="t('admin.dashboard.accountCost')"
-                    >{{ getSiteCurrencySymbol() }}{{ formatCost(stats.total_account_cost) }}</span
+                    >{{ getSiteCurrencySymbol() }}{{ formatCost(stats.total_account_cost) }} <span v-if="stats.total_account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: stats.total_account_cost_unknown_count }) }})</span></span
                   >
                   <span class="text-gray-400 dark:text-gray-500"> / </span>
                   <span

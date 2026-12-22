@@ -150,6 +150,18 @@
               :scale="1"
             />
 
+            <template v-if="model.pricing.billing_mode === BILLING_MODE_VIDEO">
+              <PricingRow
+                v-for="(tier, index) in model.pricing.video_request_price_tiers || []"
+                :key="index"
+                :label="(tier.resolution || t('admin.channels.form.videoAnyResolution')) + ' (' + tier.min_duration_seconds + ', ' + (tier.max_duration_seconds ?? '∞') + '] s'"
+                :value="tier.per_request_price"
+                :unit="t(prefixKey('unitPerRequest'))"
+                :scale="1"
+              />
+              <p v-if="model.pricing.video_request_price_tiers?.length" class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoRequestTierHint') }}</p>
+            </template>
+
             <template v-if="model.pricing.billing_mode === BILLING_MODE_AUDIO">
               <PricingRow
                 :label="t(prefixKey('audioSecondPrice'))"

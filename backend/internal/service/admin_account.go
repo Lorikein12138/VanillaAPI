@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -507,6 +508,15 @@ func normalizeOpenAIIgnoreDefaultServiceTierDowngradeExtra(platform, accountType
 
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
+func upstreamBillingDiscoveryUnsupported(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return host == "cctq.ai" || strings.HasSuffix(host, ".cctq.ai") || host == "fluxtoken.ai" || strings.HasSuffix(host, ".fluxtoken.ai")
+}
+
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
@@ -543,11 +553,17 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
+	// These upstreams do not implement declared billing multiplier discovery.
+	// Start all new accounts with discovery/synchronization disabled.
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
+	probe := input.ProbeEnabled != nil && *input.ProbeEnabled
+	if upstreamBillingDiscoveryUnsupported(account.GetCredential("base_url")) {
+		groupSync, probe = false, false
+	}
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
 	}
-	if groupSync || (input.ProbeEnabled != nil && *input.ProbeEnabled) {
+	if groupSync || probe {
 		if !isUpstreamBillingProbeAccount(account) {
 			return nil, ErrUpstreamBillingProbeAccountInvalid
 		}

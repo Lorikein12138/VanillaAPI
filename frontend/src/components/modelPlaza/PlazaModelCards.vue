@@ -419,6 +419,35 @@ function tokenPriceFields(source: TokenPrices | null, format: PriceFormatter, in
   }))
 }
 
+function hasVideoRequestTiers(model: PlazaModel): boolean {
+  return billingMode(model) === BILLING_MODE_VIDEO && Boolean(model.pricing?.video_request_price_tiers?.length || model.original_pricing?.video_request_price_tiers?.length)
+}
+
+function videoPriceFields(model: PlazaModel, original = false): PriceField[] {
+  const pricing = original ? model.original_pricing : model.pricing
+  if (!pricing || pricing.billing_mode !== BILLING_MODE_VIDEO) return []
+  const format = (value: number | null | undefined, unit: string) =>
+    value == null ? '-' : (original
+      ? formatScaled(value, 1, currencySymbol(model.original_currency), MIN_DECIMALS)
+      : paidRequestPrice(model, value)) + ' ' + unit
+  const tiers = (pricing.video_request_price_tiers ?? []).map(tier => ({
+    key: ['video', tier.resolution, tier.min_duration_seconds, tier.max_duration_seconds].join('-'),
+    label: (tier.resolution || t('admin.channels.form.videoAnyResolution')) + ' (' + tier.min_duration_seconds + ', ' + (tier.max_duration_seconds ?? '∞') + '] s',
+    value: format(tier.per_request_price, t('modelPlaza.table.perUnitRequest'))
+  }))
+  const seconds = pricing.intervals.filter(tier => tier.per_request_price != null).map(tier => ({
+    key: 'second-' + tierLabel(tier),
+    label: tierLabel(tier),
+    value: format(tier.per_request_price, t('modelPlaza.table.perUnitSecond'))
+  }))
+  if (pricing.per_request_price != null) seconds.push({
+    key: 'second-default',
+    label: t('admin.channels.form.defaultVideoPrice'),
+    value: format(pricing.per_request_price, t('modelPlaza.table.perUnitSecond'))
+  })
+  return [...tiers, ...seconds]
+}
+
 function mediaPriceField(model: PlazaModel, value: number | null | undefined): PriceField {
   return {
     key: 'per_request_price',
@@ -461,7 +490,9 @@ const cards = computed(() => sortedModels.value.map(model => ({
     ? tokenPriceFields(firstStandardTier(tokenIntervals(model)) ?? model.pricing, paidPerMillion, false)
     : billingMode(model) === BILLING_MODE_AUDIO
       ? audioPriceFields(model)
-      : [mediaPriceField(model, requestIntervals(model)[0]?.per_request_price ?? model.pricing?.per_request_price)]
+      : hasVideoRequestTiers(model)
+        ? videoPriceFields(model).slice(0, 1)
+        : [mediaPriceField(model, requestIntervals(model)[0]?.per_request_price ?? model.pricing?.per_request_price)]
 })))
 
 function tokenPriceGroups(model: PlazaModel, format: PriceFormatter): PriceGroup[] {
@@ -524,6 +555,7 @@ function originalFields(model: PlazaModel): PriceField[] {
   const pricing = model.original_pricing
   if (!pricing || pricing.billing_mode !== billingMode(model)) return []
   if (pricing.billing_mode === BILLING_MODE_AUDIO) return audioPriceFields(model, true)
+  if (hasVideoRequestTiers(model)) return videoPriceFields(model, true)
   if (pricing.billing_mode === BILLING_MODE_TOKEN) return originalTokenFields(model, pricing)
   return [originalRequestField(model, model.original_price_source === 'catalog' ? undefined : requestIntervals(model)[0])]
 }
@@ -547,7 +579,7 @@ function hasConfiguredBasePrice(model: PlazaModel): boolean {
   if (pricing.billing_mode === BILLING_MODE_AUDIO) {
     return pricing.audio_second_price != null || pricing.audio_reference_video_second_price != null
   }
-  return pricing.per_request_price != null || pricing.intervals.some(tier => tier.per_request_price != null)
+  return (pricing.video_request_price_tiers?.some(tier => tier.per_request_price != null) ?? false) || pricing.per_request_price != null || pricing.intervals.some(tier => tier.per_request_price != null)
 }
 
 const detailSections = computed(() => {
@@ -564,6 +596,7 @@ const detailSections = computed(() => {
     : selected
 
   const token = billingMode(model) === BILLING_MODE_TOKEN
+  const video = hasVideoRequestTiers(model)
   const tiers = token ? tokenIntervals(model) : requestIntervals(model)
   const context = token ? contextGroups(model, tiers) : []
   const paidCurrency = getSiteDisplayCurrency()
@@ -584,7 +617,7 @@ const detailSections = computed(() => {
     originalUnit: catalogImageWithPaidTier ? originalCurrency + ' · ' + t('modelPlaza.detail.unspecifiedImageResolution') : comparisonUnits.originalUnit,
     paidUnit: catalogImageWithPaidTier ? paidCurrency + ' · ' + tierLabel(tiers[0]) : comparisonUnits.paidUnit,
     unit: context[0]?.label,
-    hint: [missingCatalog ? t('modelPlaza.detail.catalogPriceUnavailable') : '', originalCurrency !== paidCurrency ? t('modelPlaza.detail.currencyHint') : ''].filter(Boolean).join(' '),
+    hint: [missingCatalog ? t('modelPlaza.detail.catalogPriceUnavailable') : '', video && model.pricing?.video_request_price_tiers?.length ? t('admin.channels.form.videoRequestTierHint') : '', originalCurrency !== paidCurrency ? t('modelPlaza.detail.currencyHint') : ''].filter(Boolean).join(' '),
     groups: !model.pricing && !model.original_pricing ? [] : [{
       label: t('modelPlaza.detail.paidPrice'),
       original: context[0]?.original ?? originalFields(model),
@@ -592,11 +625,11 @@ const detailSections = computed(() => {
         ? context[0]?.prices ?? tokenPriceFields(model.pricing, paidPerMillion, true)
         : billingMode(model) === BILLING_MODE_AUDIO
           ? audioPriceFields(model)
-          : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing?.per_request_price)]
+          : video ? videoPriceFields(model) : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing?.per_request_price)]
     }]
   }]
 
-  if (token ? context.length : tiers.length) {
+  if (!video && (token ? context.length : tiers.length)) {
     sections.push({
       id: token ? 'context' : 'resolution',
       title: t(token ? 'modelPlaza.detail.contextTiers' : billingMode(model) === BILLING_MODE_PER_REQUEST ? 'modelPlaza.detail.priceTiers' : 'modelPlaza.detail.resolutionTiers'),

@@ -208,6 +208,7 @@ export default {
         groupSynced: '账号名称与备注已同步',
         trustWarning: '此倍率由上游站点针对当前 API Key 自行声明。Sub2API 无法验证该值是否与实际扣费一致；上游站点或中间代理可能返回伪造、过期或被篡改的数据。请结合账单、余额变化和实际用量自行核验。',
         autoProbe: '自动探测上游声明倍率',
+        unsupportedDiscovery: "此上游不支持声明倍率探测和同步，已关闭相关功能。",
         autoProbeHint: '启用后按全局周期刷新上游声明倍率；此开关本身不会修改账号倍率。',
         syncRate: '同步上游声明倍率',
         syncRateHint: '成功探测后自动更新账号倍率，同步的是不含高峰的基准倍率；探测失败或声明超出允许范围时保持不变。开启本项会同时打开“自动探测上游声明倍率”。',
@@ -859,6 +860,11 @@ export default {
         imageSizeTiersDesc:
           '限制本账号承接的生图尺寸档位：最长边 ≤1024 为 1K，≤2048 为 2K，更大归入 4K 调度档。指定尺寸的请求只会调度到允许该档位的账号。未传尺寸或使用 auto 时，优先调度到不限档位的账号，再依次选择允许 4K、2K、1K 的账号。全选即不限，对 Images 接口和 Responses 生图工具生效。',
         imageSizeTiersAtLeastOne: '至少保留一个档位',
+        videoGenerations: "兼容视频生成（FluxToken）",
+        videoGenerationsDesc: "启用兼容上游的 /v1/video/generations 和任务状态、事件接口。连接测试仅查询 /v1/models，渠道主动探测不可用。",
+        videoGenerationsEnable: "启用",
+        videoGenerationsDisable: "禁用",
+        videoGenerationsUnchanged: "保持现有设置",
         endpointCapabilities: '端点能力',
         endpointCapabilitiesDesc:
           '用于调度筛选。文本端点会跟随上方 Responses API 支持显示为 Responses、Chat Completions 或自动模式；Embeddings 独立控制 /v1/embeddings。',

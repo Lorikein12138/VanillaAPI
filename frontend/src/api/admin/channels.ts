@@ -39,7 +39,15 @@ export interface ChannelTimePricing {
   periods: ChannelTimePricingPeriod[]
 }
 
+export interface VideoRequestPriceTier {
+  resolution: string
+  min_duration_seconds: number
+  max_duration_seconds: number | null
+  per_request_price: number | null
+}
+
 export interface ChannelModelPricing {
+  video_request_price_tiers?: VideoRequestPriceTier[]
   id?: number
   platform: string
   models: string[]

@@ -30,6 +30,7 @@
             <span class="mt-0.5 block text-xs opacity-80">{{ opt.hint }}</span>
           </button>
         </div>
+        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channelMonitor.form.videoProbeUnavailable') }}</p>
       </div>
 
       <div>
@@ -507,7 +508,7 @@ const checkModeOptions = computed<CheckModeOption[]>(() => [
     label: t('admin.channelMonitor.form.checkModeProbe'),
     hint: t('admin.channelMonitor.form.checkModeProbeHint'),
     // antigravity 无探活 adapter，仅配额模式。
-    disabled: form.provider === PROVIDER_ANTIGRAVITY,
+    disabled: form.provider === PROVIDER_ANTIGRAVITY || linkedVideoEnabled.value,
   },
   {
     value: CHECK_MODE_QUOTA,
@@ -520,7 +521,7 @@ const checkModeOptions = computed<CheckModeOption[]>(() => [
     label: t('admin.channelMonitor.form.checkModeQuotaProbe'),
     hint: t('admin.channelMonitor.form.checkModeQuotaProbeHint'),
     // antigravity 无探活 adapter，只支持配额模式。
-    disabled: form.provider === PROVIDER_ANTIGRAVITY,
+    disabled: form.provider === PROVIDER_ANTIGRAVITY || linkedVideoEnabled.value,
   },
 ])
 
@@ -543,6 +544,7 @@ function selectCheckMode(mode: CheckMode) {
 interface LinkedAccount {
   id: number
   name: string
+  videoEnabled?: boolean
 }
 
 const linkedAccounts = ref<LinkedAccount[]>([])
@@ -553,6 +555,13 @@ const accountSearchQuery = ref('')
 const accountHydrationFailed = ref(false)
 // 固定选项：已绑定/已选中但不在当前结果页里的账号，保证搜索后 label 仍可见。
 const pinnedAccount = ref<LinkedAccount | null>(null)
+const linkedVideoEnabled = computed(() => {
+  const account = linkedAccounts.value.find(a => a.id === form.account_id) ?? pinnedAccount.value
+  return account?.id === form.account_id && account.videoEnabled === true
+})
+watch(linkedVideoEnabled, enabled => {
+  if (enabled && usesProbePart.value) form.check_mode = CHECK_MODE_QUOTA
+})
 let accountSearchSeq = 0
 let accountSearchAbort: AbortController | null = null
 const hydrationAttempted = new Set<number>()
@@ -606,7 +615,7 @@ async function loadLinkedAccounts(search = '') {
       { signal: controller.signal },
     )
     if (seq !== accountSearchSeq) return
-    linkedAccounts.value = (res.items || []).map((a) => ({ id: a.id, name: a.name }))
+    linkedAccounts.value = (res.items || []).map((a) => ({ id: a.id, name: a.name, videoEnabled: a.extra?.openai_video_generations_enabled === true }))
     await ensureSelectedAccountHydrated()
   } catch (err: unknown) {
     if (controller.signal.aborted) return
@@ -635,7 +644,7 @@ async function ensureSelectedAccountHydrated() {
       accountHydrationFailed.value = true
       return
     }
-    pinnedAccount.value = { id: account.id, name: account.name }
+    pinnedAccount.value = { id: account.id, name: account.name, videoEnabled: account.extra?.openai_video_generations_enabled === true }
   } catch {
     if (form.account_id === id) {
       form.account_id = null

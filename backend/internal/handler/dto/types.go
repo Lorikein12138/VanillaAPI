@@ -675,6 +675,7 @@ type UsageLog struct {
 	VideoDurationSeconds        *int           `json:"video_duration_seconds,omitempty"`
 	VideoRequestResolution      *string        `json:"video_request_resolution,omitempty"`
 	VideoRequestDurationSeconds *int           `json:"video_request_duration_seconds,omitempty"`
+	VideoBillingTier            *string        `json:"video_billing_tier,omitempty"`
 	VideoPricingUnit            *string        `json:"video_pricing_unit,omitempty"`
 	VideoActualResolution       *string        `json:"video_actual_resolution,omitempty"`
 	VideoActualDurationSeconds  *int           `json:"video_actual_duration_seconds,omitempty"`

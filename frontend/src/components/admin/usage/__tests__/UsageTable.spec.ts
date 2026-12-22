@@ -532,6 +532,26 @@ describe('admin UsageTable tooltip', () => {
     wrapper.unmount()
   })
 
+  it('renders frozen video specifications and unknown account cost without substitution', async () => {
+    const row = { ...baseImageRow, image_count: 0, billing_mode: 'video', video_count: 2,
+      video_pricing_unit: 'per_request' as const, video_request_resolution: '720p', video_request_duration_seconds: 5,
+      video_actual_resolution: '480p', video_actual_duration_seconds: 4, video_billing_tier: '720p (0,5]',
+      total_cost: 0.5, actual_cost: 0.75, account_stats_cost_unknown: true, account_rate_multiplier: 1,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    const triggers = wrapper.findAll('.group.relative')
+    await triggers[triggers.length - 1].trigger('mouseenter')
+    expect(wrapper.text()).toContain('720p · 5 seconds')
+    expect(wrapper.text()).toContain('480p · 4 seconds')
+    expect(wrapper.text()).toContain('720p (0,5]')
+    expect(wrapper.text()).toContain('$0.25000000')
+    expect(wrapper.text()).toContain('usage.videoUnknown')
+    wrapper.unmount()
+  })
+
   it('uses eight decimal places for missing cost values', async () => {
     const wrapper = mount(UsageTable, {
       props: {

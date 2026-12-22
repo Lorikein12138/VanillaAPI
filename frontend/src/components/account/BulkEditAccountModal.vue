@@ -1254,6 +1254,12 @@
         </div>
       </div>
 
+      <div v-if="allOpenAIAPIKey" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <label class="input-label" id="bulk-video-generations-label">{{ t('admin.accounts.openai.videoGenerations') }}</label>
+        <p class="input-hint mb-2">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
+        <Select v-model="openAIVideoGenerationsSetting" :options="openAIVideoGenerationsOptions" aria-labelledby="bulk-video-generations-label" data-testid="bulk-video-generations-select" />
+      </div>
+
       <!-- OpenAI API Key Responses route -->
       <div v-if="allOpenAIAPIKey" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="mb-3 flex items-center justify-between gap-4">
@@ -1914,6 +1920,12 @@ const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>([
   'chat_completions',
   'embeddings'
 ])
+const openAIVideoGenerationsSetting = ref('unchanged')
+const openAIVideoGenerationsOptions = computed(() => [
+  { value: 'unchanged', label: t('admin.accounts.openai.videoGenerationsUnchanged') },
+  { value: 'enabled', label: t('admin.accounts.openai.videoGenerationsEnable') },
+  { value: 'disabled', label: t('admin.accounts.openai.videoGenerationsDisable') },
+])
 const openAIAstraAudioMode = ref<OpenAIAstraAudioMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
@@ -2271,6 +2283,10 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     credentialsChanged = true
   }
 
+  if (allOpenAIAPIKey.value && openAIVideoGenerationsSetting.value !== 'unchanged') {
+    ensureExtra().openai_video_generations_enabled = openAIVideoGenerationsSetting.value === 'enabled'
+  }
+
   if (enableOpenAIAstraAudioMode.value && allOpenAIAPIKey.value) {
     ensureExtra().openai_astra_audio_mode = openAIAstraAudioMode.value === 'auto' ? null : openAIAstraAudioMode.value
   }
@@ -2499,6 +2515,7 @@ const handleSubmit = async () => {
     (enableOpenAIIgnoreDefaultServiceTierDowngrade.value && allOpenAIAPIKey.value) ||
     (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIEndpointCapabilities.value && allOpenAIAPIKey.value) ||
+    (openAIVideoGenerationsSetting.value !== 'unchanged' && allOpenAIAPIKey.value) ||
     (enableOpenAIAstraAudioMode.value && allOpenAIAPIKey.value) ||
     (enableOpenAIResponsesMode.value && allOpenAIAPIKey.value) ||
     enableModelRestriction.value ||
@@ -2669,6 +2686,7 @@ watch(
       enableOpenAIImageSizeTiers.value = false
       enableOpenAIEndpointCapabilities.value = false
       enableOpenAIAstraAudioMode.value = false
+      openAIVideoGenerationsSetting.value = 'unchanged'
       openAIAstraAudioMode.value = 'auto'
       enableOpenAIResponsesMode.value = false
       enableOpenAIWSMode.value = false

@@ -1135,7 +1135,7 @@
             {{ t(videoPricingI18nKey("title")) }}
           </label>
           <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-            {{ t(videoPricingI18nKey("description"), { symbol: getSiteCurrencySymbol() }) }}
+            {{ t(videoPricingI18nKey(createForm.platform === "grok" ? "description" : "compatibleDescription"), { symbol: getSiteCurrencySymbol() }) }} {{ t("admin.channels.form.videoLegacyPricingHint") }}
           </p>
           <div class="mb-4">
             <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -1178,6 +1178,7 @@
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
+            v-if="createForm.platform === 'grok' || createForm.platform === 'composite'"
             data-testid="create-grok-video-model-prices"
           >
             <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -1216,7 +1217,7 @@
             </div>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
-            {{ t(videoPricingI18nKey("modeHint")) }}
+            {{ t(videoPricingI18nKey("compatibleModeHint")) }}
           </p>
           <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
             <div class="mb-1 font-medium">
@@ -2745,7 +2746,7 @@
             {{ t(videoPricingI18nKey("title")) }}
           </label>
           <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
-            {{ t(videoPricingI18nKey("description"), { symbol: getSiteCurrencySymbol() }) }}
+            {{ t(videoPricingI18nKey(editForm.platform === "grok" ? "description" : "compatibleDescription"), { symbol: getSiteCurrencySymbol() }) }} {{ t("admin.channels.form.videoLegacyPricingHint") }}
           </p>
           <div class="mb-4">
             <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -2788,6 +2789,7 @@
           </div>
           <div
             class="mt-4 border-t border-dashed border-gray-200 pt-4 dark:border-dark-700"
+            v-if="editForm.platform === 'grok' || editForm.platform === 'composite'"
             data-testid="edit-grok-video-model-prices"
           >
             <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -2826,7 +2828,7 @@
             </div>
           </div>
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
-            {{ t(videoPricingI18nKey("modeHint")) }}
+            {{ t(videoPricingI18nKey("compatibleModeHint")) }}
           </p>
           <div class="mt-2 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">
             <div class="mb-1 font-medium">
@@ -4354,7 +4356,7 @@ import {
   mTokToPerToken,
   perTokenToMTok,
   toNullableNumber,
-  formAudioPricingToAPI,
+  formAudioPricingToAPI, formVideoTiersToAPI, validateVideoTiers,
   validateAudioPricing,
   validateReasoningEffortMultipliers,
 } from "@/components/admin/channel/types";
@@ -4466,6 +4468,7 @@ const groupPricingFromAPI = (
     image_output_price: perTokenToMTok(entry.image_output_price),
     per_request_price: entry.per_request_price,
     audio_second_price: entry.audio_second_price,
+    video_request_price_tiers: (entry.video_request_price_tiers || []).map(tier => ({ ...tier })),
     audio_reference_video_second_price: entry.audio_reference_video_second_price,
     intervals: apiIntervalsToForm(entry.intervals || []),
     time_pricing: createDefaultTimePricingForm(),
@@ -4494,6 +4497,7 @@ const groupPricingToAPI = (
       image_output_price: mTokToPerToken(entry.image_output_price),
       per_request_price: toNullableNumber(entry.per_request_price),
       ...formAudioPricingToAPI(entry),
+        video_request_price_tiers: formVideoTiersToAPI(entry),
       intervals:
         entry.billing_mode === "token"
           ? []
@@ -6099,7 +6103,7 @@ const validateProfitControlForm = (form: ProfitControlFormState): boolean => {
 
 const validateGroupReasoningMultipliers = (pricing: PricingFormEntry[]): boolean => {
   for (const entry of pricing) {
-    const error = validateAudioPricing(entry, t) ?? validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t);
+    const error = validateAudioPricing(entry, t) ?? validateVideoTiers(entry, t) ?? validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t);
     if (error) {
       appStore.showError(`${entry.models.join(", ") || t("admin.channels.form.unnamed")}: ${error}`);
       return false;

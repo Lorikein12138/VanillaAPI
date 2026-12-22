@@ -67,7 +67,7 @@
         </p>
         <p class="text-xs text-gray-400">
           <template v-if="showAccountCost && totalAccountCost != null">
-            <span class="text-orange-500">{{ t('usage.accountCost') }} {{ getSiteCurrencySymbol() }}{{ totalAccountCost.toFixed(4) }}</span>
+            <span class="text-orange-500">{{ t('usage.accountCost') }} {{ getSiteCurrencySymbol() }}{{ totalAccountCost.toFixed(4) }} <span v-if="totalAccountCostUnknownCount">({{ t('usage.accountCostsUnknown', { count: totalAccountCostUnknownCount }) }})</span></span>
             <span> · </span>
           </template>
           <span>
@@ -110,6 +110,7 @@ const totalAccountCost = computed(() => {
   const stats = props.stats as (AdminUsageStatsResponse & { total_account_cost?: number }) | null
   return stats?.total_account_cost ?? null
 })
+const totalAccountCostUnknownCount = computed(() => (props.stats as AdminUsageStatsResponse | null)?.total_account_cost_unknown_count ?? 0)
 const showAccountCost = computed(() => props.showAccountCost)
 const strikeStandardCost = computed(() => props.strikeStandardCost)
 

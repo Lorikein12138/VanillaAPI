@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminGroup } from '@/types'
 import GroupsView from '@/views/admin/GroupsView.vue'
+import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
 
 const { listGroups, createGroup, updateGroup, duplicateGroup, getModelAllowlistCandidates, getUsageSummary, getCapacitySummary, getLiveCapability } = vi.hoisted(() => ({
   listGroups: vi.fn(), createGroup: vi.fn(), updateGroup: vi.fn(), getModelAllowlistCandidates: vi.fn(),
@@ -104,6 +105,36 @@ describe('GroupsView image_count_billing', () => {
     getLiveCapability.mockReset().mockResolvedValue({ supported: false })
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it('creates and reloads video duration tiers including zero and an optional upper bound', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-tour="groups-create-btn"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-tour="group-form-name"]').setValue('Video group')
+    await wrapper.get('[data-tour="group-form-platform"]').setValue('openai')
+    await flushPromises()
+    await checkboxByLabel(wrapper, 'admin.groups.videoPricing.independentMultiplier').setValue(true)
+    await wrapper.findAll('button').find(button => button.text().includes('admin.groups.modelPricing.add'))!.trigger('click')
+    const card = wrapper.getComponent(PricingEntryCard)
+    const tiers = [{ resolution: '', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 0 }]
+    card.vm.$emit('update', { ...card.props('entry'), billing_mode: 'video', models: ['compatible-video'], video_request_price_tiers: tiers, per_request_price: 0.05 })
+    await wrapper.get('#create-group-form').trigger('submit')
+    await flushPromises()
+    expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({ video_rate_independent: true, model_pricing: [expect.objectContaining({ billing_mode: 'video', video_request_price_tiers: tiers, per_request_price: 0.05 })] }))
+    const created = createGroup.mock.lastCall![0]
+    listGroups.mockResolvedValueOnce({ items: [{ ...group, ...created }], total: 1, page: 1, page_size: 20, pages: 1 })
+    const editWrapper = mountView()
+    await flushPromises()
+    await editWrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    expect(editWrapper.getComponent(PricingEntryCard).props('entry').video_request_price_tiers).toEqual(tiers)
+    await editWrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ model_pricing: [expect.objectContaining({ video_request_price_tiers: tiers, per_request_price: 0.05 })] }))
+    wrapper.unmount()
+    editWrapper.unmount()
+  })
 
   it('creates and edits the image billing switch, and clears it for an unsupported platform', async () => {
     const wrapper = mountView()

@@ -798,6 +798,9 @@ func UsageLogFromService(l *service.UsageLog) *UsageLog {
 		return nil
 	}
 	u := usageLogFromServiceUser(l)
+	if l.VideoPricingUnit != nil && *l.VideoPricingUnit == service.VideoPricingUnitPerRequest {
+		u.VideoBillingTier = l.BillingTier
+	}
 	return &u
 }
 

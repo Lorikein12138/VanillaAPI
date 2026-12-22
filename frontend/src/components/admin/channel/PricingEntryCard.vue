@@ -275,7 +275,33 @@
 
         <!-- Image/video mode -->
         <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
-          <!-- Default image price (per-request, same as per_request mode) -->
+          <div v-if="entry.billing_mode === 'video'" class="mt-3">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoRequestTiers') }}</label>
+              <button type="button" data-testid="add-video-request-tier" class="text-xs text-primary-600 hover:text-primary-700" @click="addVideoRequestTier">+ {{ t('admin.channels.form.addTier') }}</button>
+            </div>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoRequestTierHint') }}</p>
+            <div v-for="(tier, idx) in entry.video_request_price_tiers || []" :key="idx" class="mt-2 grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
+              <label class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.channels.form.videoResolution') }}
+                <Select class="mt-1" :model-value="tier.resolution" :options="videoResolutionOptions" @update:model-value="updateVideoTier(idx, 'resolution', String($event))" />
+              </label>
+              <label class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.channels.form.videoMinDuration') }}
+                <input class="input mt-1 text-sm" type="number" min="0" step="1" :value="tier.min_duration_seconds" @input="updateVideoTier(idx, 'min_duration_seconds', ($event.target as HTMLInputElement).value)" />
+              </label>
+              <label class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.channels.form.videoMaxDuration') }}
+                <input class="input mt-1 text-sm" type="number" min="1" step="1" placeholder="∞" :value="tier.max_duration_seconds" @input="updateVideoTier(idx, 'max_duration_seconds', ($event.target as HTMLInputElement).value)" />
+              </label>
+              <label class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('admin.channels.form.videoRequestPrice', { currency: priceSymbol }) }}
+                <input class="input mt-1 text-sm" type="number" min="0" step="any" :value="tier.per_request_price" @input="updateVideoTier(idx, 'per_request_price', ($event.target as HTMLInputElement).value)" />
+              </label>
+              <button type="button" class="rounded p-2 text-gray-400 hover:text-red-500" :aria-label="t('common.remove')" @click="removeVideoRequestTier(idx)"><Icon name="trash" size="sm" /></button>
+            </div>
+          </div>
+          <!-- Existing per-second and resolution fallbacks -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
             <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}</span>
@@ -388,13 +414,29 @@ import Icon from '@/components/icons/Icon.vue'
 import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
 import TimePricingSection from './TimePricingSection.vue'
-import type { PricingFormEntry, IntervalFormEntry } from './types'
-import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
+import type { PricingFormEntry, IntervalFormEntry, VideoRequestTierFormEntry } from './types'
+import { VIDEO_RESOLUTIONS, perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
 import { REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
 import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
 
 const { t } = useI18n()
+const videoResolutionOptions = computed(() => [
+  { value: '', label: t('admin.channels.form.videoAnyResolution') },
+  ...VIDEO_RESOLUTIONS.map(value => ({ value, label: value })),
+])
+function addVideoRequestTier() {
+  emit('update', { ...props.entry, video_request_price_tiers: [...(props.entry.video_request_price_tiers || []), {
+    resolution: '', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: null,
+  }] })
+}
+function updateVideoTier(index: number, field: keyof VideoRequestTierFormEntry, value: string) {
+  emit('update', { ...props.entry, video_request_price_tiers: (props.entry.video_request_price_tiers || []).map((tier, idx) =>
+    idx === index ? { ...tier, [field]: value } : tier) })
+}
+function removeVideoRequestTier(index: number) {
+  emit('update', { ...props.entry, video_request_price_tiers: (props.entry.video_request_price_tiers || []).filter((_, idx) => idx !== index) })
+}
 
 const props = withDefaults(defineProps<{
   entry: PricingFormEntry

@@ -2322,6 +2322,13 @@
             </label>
           </div>
           <p class="input-hint">{{ t('admin.accounts.openai.endpointCapabilitiesDesc') }}</p>
+          <div class="mt-3 flex items-start justify-between gap-4">
+            <div>
+              <label class="input-label mb-0">{{ t('admin.accounts.openai.videoGenerations') }}</label>
+              <p class="input-hint">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
+            </div>
+            <Toggle v-model="openAIVideoGenerationsEnabled" data-testid="openai-video-generations-enabled" :aria-label="t('admin.accounts.openai.videoGenerations')" />
+          </div>
         </div>
       </div>
 
@@ -4439,6 +4446,7 @@ const ignoreDefaultTierDowngrade = computed<boolean>(() =>
 // 存于 credentials.plan_type;'' 表示清空/自动识别
 const editPlanType = ref<string>('')
 const openAICompactMode = ref<OpenAICompactMode>('auto')
+const openAIVideoGenerationsEnabled = ref(false)
 const openAIAstraAudioMode = ref<OpenAIAstraAudioMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
@@ -5041,6 +5049,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
   editPlanType.value = ''
   openAICompactMode.value = 'auto'
+  openAIVideoGenerationsEnabled.value = false
   openAIAstraAudioMode.value = 'auto'
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
@@ -5069,6 +5078,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       : ''
     openAICompactMode.value = (extra?.openai_compact_mode as OpenAICompactMode) || 'auto'
     if (newAccount.type === 'apikey') {
+      openAIVideoGenerationsEnabled.value = extra?.openai_video_generations_enabled === true
       const audioMode = extra?.openai_astra_audio_mode
       openAIAstraAudioMode.value = audioMode === 'enabled' || audioMode === 'disabled' ? audioMode : 'auto'
       openAIResponsesMode.value = normalizeOpenAIResponsesMode(extra?.openai_responses_mode)
@@ -6726,6 +6736,11 @@ const handleSubmit = async () => {
         newExtra.openai_compact_mode = openAICompactMode.value
       }
 		if (props.account.type === 'apikey') {
+        if (openAIVideoGenerationsEnabled.value) {
+          newExtra.openai_video_generations_enabled = true
+        } else {
+          delete newExtra.openai_video_generations_enabled
+        }
         if (openAIAstraAudioMode.value === 'auto') {
           delete newExtra.openai_astra_audio_mode
         } else {

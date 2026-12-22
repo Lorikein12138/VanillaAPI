@@ -295,6 +295,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
 	referencePricing := m.Pricing
+	if s.fillVideoDisplayPricing(ctx, m, g) {
+		return
+	}
 	if s.resolver != nil && s.resolver.channelService != nil {
 		channel := s.resolver.channelService
 		mapping := channel.ResolveChannelMapping(ctx, g.ID, m.Name)
@@ -561,6 +564,18 @@ func (s *ModelPlazaService) catalogOriginalPricing(ctx context.Context, m *Plaza
 	mode := BillingModeToken
 	if m.Pricing != nil && m.Pricing.BillingMode != "" {
 		mode = m.Pricing.BillingMode
+	}
+	if mode == BillingModeVideo {
+		out := &ChannelModelPricing{BillingMode: BillingModeVideo, OriginalCurrency: "USD"}
+		for _, resolution := range plazaVideoResolutions {
+			if price, ok := getDefaultGrokImagineVideoPrice(model, resolution); ok {
+				out.Intervals = append(out.Intervals, PricingInterval{TierLabel: resolution, PerRequestPrice: &price})
+			}
+		}
+		if len(out.Intervals) > 0 {
+			return out
+		}
+		return nil
 	}
 	if mode == BillingModeImage && s.pricingService != nil {
 		if lp := s.pricingService.GetIdentifiedModelPricing(model); lp != nil && lp.OutputCostPerImage >= 0 {

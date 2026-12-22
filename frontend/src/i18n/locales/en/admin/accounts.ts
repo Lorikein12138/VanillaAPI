@@ -364,6 +364,7 @@ export default {
         groupSynced: 'Account name and notes synced',
         trustWarning: 'This rate is declared by the upstream site for the current API key. Sub2API cannot verify that it matches actual charges. The upstream site or an intermediary may return forged, stale, or modified data. Verify it against bills, balance changes, and actual usage.',
         autoProbe: 'Automatically probe upstream declared rate',
+        unsupportedDiscovery: "Declared multiplier discovery and synchronization are disabled for this upstream.",
         autoProbeHint: 'Refresh the upstream declared rate on the global interval. This switch alone does not change the account rate.',
         syncRate: 'Sync upstream declared rate',
         syncRateHint: 'Update the account rate after each successful probe, using the base rate excluding peak hours. Failed probes or declarations outside the allowed range leave it unchanged. Enabling this also turns on "Automatically probe upstream declared rate".',
@@ -735,6 +736,11 @@ export default {
         imageSizeTiersDesc:
           'Limits the image size tiers this account serves. A longest edge of ≤1024 routes as 1K, ≤2048 as 2K, and larger sizes as 4K. Requests with an explicit size only go to accounts allowing that tier. Missing or auto sizes prefer unrestricted accounts, then accounts allowing 4K, 2K and 1K in that order. Selecting all tiers means no limit. Applies to the Images API and the Responses image generation tool.',
         imageSizeTiersAtLeastOne: 'Keep at least one tier',
+        videoGenerations: "Compatible video generation (FluxToken)",
+        videoGenerationsDesc: "Enables /v1/video/generations and task status/events for compatible upstreams. Connection testing only reads /v1/models; active channel probes are unavailable.",
+        videoGenerationsEnable: "Enable",
+        videoGenerationsDisable: "Disable",
+        videoGenerationsUnchanged: "Keep current setting",
         endpointCapabilities: 'Endpoint capabilities',
         endpointCapabilitiesDesc:
           'Used by account routing. The text endpoint follows the Responses API support setting above and is shown as Responses, Chat Completions, or auto mode; Embeddings independently controls /v1/embeddings.',

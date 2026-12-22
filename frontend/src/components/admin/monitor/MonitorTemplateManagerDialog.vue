@@ -146,6 +146,7 @@
 
       <div v-if="form.provider === PROVIDER_OPENAI" class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-dark-700 dark:bg-dark-900">
         <label class="input-label">{{ t('admin.channelMonitor.form.apiMode') }}</label>
+        <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channelMonitor.form.videoProbeUnavailable') }}</p>
         <div class="grid gap-3 sm:grid-cols-2">
           <button
             v-for="opt in apiModeOptions"

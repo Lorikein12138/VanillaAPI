@@ -78,6 +78,19 @@ function section(id: string) {
 }
 
 describe('PlazaModelCards', () => {
+  it('compares fixed duration rules independently of per-second fallback and applies video rate once', async () => {
+    const model = tokenModel({ name: 'video-test', platform: 'openai' })
+    model.pricing = { ...model.pricing!, billing_mode: 'video', per_request_price: 0.05,
+      video_request_price_tiers: [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.25 }] }
+    model.original_currency = 'CNY'
+    model.original_pricing = { ...model.pricing, video_request_price_tiers: [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.5 }] }
+    const dialog = await openDetails(mountCards([model], 2, 0.8, { videoRateIndependent: true, videoRateMultiplier: 1.5 }))
+    const paid = dialog.get(section('paid'))
+    expect(paid.get(price('video-720p-0-5')).text()).toContain('$0.375')
+    expect(paid.get('[data-original-field="video-720p-0-5"]').text()).toContain('¥0.50')
+    expect(paid.get(price('second-default')).text()).toContain('$0.075')
+  })
+
   it('ignores reference prices from legacy API responses', async () => {
     const model = { ...tokenModel(), official_pricing: { input_price: 987e-6 } }
     const dialog = await openDetails(mountCards([model], 1))

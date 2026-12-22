@@ -78,6 +78,8 @@ export default {
   "fullAccessPhraseHint": "请输入“{phrase}”以确认：",
   "unknownPermission": "未知权限（{id}）",
   "permissions": {
+    "usage_dvideo_utasks_dread": { "label": "按对账引用读取视频任务状态", "category": "报表" },
+    "usage_dvideo_utasks_dreconcile": { "label": "核对视频任务受理结果并补绑或释放预留", "category": "报表" },
     "tickets_dread": {"label":"读取全站工单（含内部备注）","category":"工单"},
     "tickets_dcreate": {"label":"主动创建用户工单及查询关联资料","category":"工单"},
     "tickets_dreply": {"label":"公开回复工单（另需读取权限）","category":"工单"},

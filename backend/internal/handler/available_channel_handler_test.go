@@ -291,3 +291,14 @@ func TestBuildPlatformSections_CompositeWithoutModelsKeepsEmptyCompositeSection(
 	require.Len(t, sections[0].Groups, 1)
 	require.Empty(t, sections[0].SupportedModels)
 }
+
+func TestUserAvailableChannel_VideoRequestPriceTiers(t *testing.T) {
+	pricing := toUserPricing(&service.ChannelModelPricing{BillingMode: service.BillingModeVideo,
+		VideoRequestPriceTiers: []service.VideoRequestPriceTier{{Resolution: "720p", MaxDurationSeconds: new(5), PerRequestPrice: new(0.0)}},
+		PerRequestPrice:        new(0.05),
+	})
+	raw, err := json.Marshal(pricing)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"video_request_price_tiers":[{"resolution":"720p","min_duration_seconds":0,"max_duration_seconds":5,"per_request_price":0}]`)
+	require.Contains(t, string(raw), `"per_request_price":0.05`)
+}

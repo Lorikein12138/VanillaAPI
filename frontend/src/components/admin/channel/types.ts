@@ -1,4 +1,4 @@
-import type { BillingMode, ChannelTimePricing, PricingInterval } from '@/api/admin/channels'
+import type { BillingMode, ChannelTimePricing, PricingInterval, VideoRequestPriceTier } from '@/api/admin/channels'
 import { REASONING_EFFORT_LEVELS } from '@/constants/channel'
 
 type TranslateFn = (key: string, params?: Record<string, unknown>) => string
@@ -21,7 +21,17 @@ export interface IntervalFormEntry {
   sort_order: number
 }
 
+export const VIDEO_RESOLUTIONS = ['480p', '720p', '768p', '960p', '1080p', '1440p'] as const
+
+export interface VideoRequestTierFormEntry {
+  resolution: string
+  min_duration_seconds: number | string
+  max_duration_seconds: number | string | null
+  per_request_price: number | string | null
+}
+
 export interface PricingFormEntry {
+  video_request_price_tiers?: VideoRequestTierFormEntry[]
   models: string[]
   billing_mode: BillingMode
   audio_second_price?: number | string | null
@@ -487,4 +497,33 @@ export function formAudioPricingToAPI(entry: PricingFormEntry): {
     audio_second_price: entry.billing_mode === 'audio' ? toNullableNumber(entry.audio_second_price) : null,
     audio_reference_video_second_price: entry.billing_mode === 'audio' ? toNullableNumber(entry.audio_reference_video_second_price) : null
   }
+}
+
+export function formVideoTiersToAPI(entry: PricingFormEntry): VideoRequestPriceTier[] {
+  if (entry.billing_mode !== 'video') return []
+  return (entry.video_request_price_tiers || []).map(tier => ({
+    resolution: tier.resolution,
+    min_duration_seconds: Number(tier.min_duration_seconds),
+    max_duration_seconds: toNullableNumber(tier.max_duration_seconds),
+    per_request_price: toNullableNumber(tier.per_request_price),
+  }))
+}
+
+export function validateVideoTiers(entry: PricingFormEntry, t: TranslateFn): string | null {
+  if (entry.billing_mode !== 'video') return null
+  const tiers = formVideoTiersToAPI(entry)
+  for (const [index, tier] of tiers.entries()) {
+    if ((tier.resolution !== '' && !VIDEO_RESOLUTIONS.some(value => value === tier.resolution)) ||
+        !Number.isSafeInteger(tier.min_duration_seconds) || tier.min_duration_seconds < 0 ||
+        (tier.max_duration_seconds !== null && (!Number.isSafeInteger(tier.max_duration_seconds) || tier.max_duration_seconds <= tier.min_duration_seconds)) ||
+        tier.per_request_price === null || !Number.isFinite(tier.per_request_price) || tier.per_request_price < 0) {
+      return t('admin.channels.form.videoTierInvalid', { index: index + 1 })
+    }
+    if (tiers.slice(0, index).some(other => other.resolution === tier.resolution &&
+        other.min_duration_seconds < (tier.max_duration_seconds ?? Infinity) &&
+        tier.min_duration_seconds < (other.max_duration_seconds ?? Infinity))) {
+      return t('admin.channels.form.videoTierOverlap', { index: index + 1 })
+    }
+  }
+  return null
 }

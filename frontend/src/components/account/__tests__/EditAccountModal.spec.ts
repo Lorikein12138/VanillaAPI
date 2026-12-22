@@ -1198,6 +1198,20 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('images_url_to_b64_json')
   })
 
+  it('loads and disables compatible video independently of other extra settings', async () => {
+    const account = buildAccount()
+    account.extra = { openai_video_generations_enabled: true, custom_marker_key: 'kept' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="openai-video-generations-enabled"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('openai_video_generations_enabled')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.custom_marker_key).toBe('kept')
+  })
+
   it('writes openai_images_upload_url_enabled into extra when toggled on and keeps other extra keys', async () => {
     const account = buildAccount()
     account.extra = { images_url_to_b64_json: true, custom_marker_key: 'kept' }

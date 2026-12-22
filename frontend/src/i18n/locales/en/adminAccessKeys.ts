@@ -78,6 +78,8 @@ export default {
   "fullAccessPhraseHint": "Type “{phrase}” to confirm:",
   "unknownPermission": "Unknown permission ({id})",
   "permissions": {
+    "usage_dvideo_utasks_dread": { "label": "Read video task by reconciliation reference", "category": "Reports" },
+    "usage_dvideo_utasks_dreconcile": { "label": "Reconcile video task and bind or release reservation", "category": "Reports" },
     "tickets_dread": {"label":"Read all tickets including internal notes","category":"Tickets"},
     "tickets_dcreate": {"label":"Create tickets and query related records","category":"Tickets"},
     "tickets_dreply": {"label":"Post public replies (requires ticket read)","category":"Tickets"},

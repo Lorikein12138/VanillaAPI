@@ -1720,3 +1720,43 @@ func TestListGroups_CatalogExplicitZeroDoesNotInventAbsentPrice(t *testing.T) {
 	require.Equal(t, testPtrFloat64(0), models["free-image-test"].OriginalPricing.PerRequestPrice)
 	require.Nil(t, models["missing-image-test"].OriginalPricing)
 }
+
+func TestListPlazaGroups_VideoDurationTiersUseSettlementPrecedence(t *testing.T) {
+	model := "video-model"
+	groupCard := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeVideo,
+		VideoRequestPriceTiers: []VideoRequestPriceTier{{Resolution: "720p", MaxDurationSeconds: new(5), PerRequestPrice: new(0.0)}}}
+	channelCard := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeVideo, OriginalCurrency: "CNY",
+		VideoRequestPriceTiers: []VideoRequestPriceTier{{MaxDurationSeconds: new(10), PerRequestPrice: new(0.5)}}}
+	channels := []Channel{{ID: 1, Name: "video", Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{channelCard}}}
+	group := Group{ID: 10, Name: "video", Platform: PlatformOpenAI, RateMultiplier: 2,
+		VideoRateIndependent: true, VideoRateMultiplier: 1.5, VideoPrice720P: new(0.1), ModelPricing: []ChannelModelPricing{groupCard}}
+	svc := newPlazaServiceWithBilling(channels, []Group{group}, map[int64]string{10: PlatformOpenAI}, nil)
+	result, err := svc.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	require.Len(t, result, 1)
+	require.Len(t, result[0].Models, 1)
+	displayed := result[0].Models[0]
+	require.Equal(t, BillingModeVideo, displayed.Pricing.BillingMode)
+	require.Equal(t, "CNY", displayed.OriginalPricing.OriginalCurrency)
+	require.Equal(t, channelCard.VideoRequestPriceTiers, displayed.OriginalPricing.VideoRequestPriceTiers)
+	require.Equal(t, 1.5, result[0].VideoRateMultiplier)
+	for _, test := range []struct {
+		resolution string
+		duration   int
+		price      float64
+		unit       string
+		matched    bool
+	}{
+		{"720p", 5, 0, VideoPricingUnitPerRequest, true},
+		{"720p", 6, 0.1, VideoPricingUnitPerSecond, true},
+		{"480p", 6, 0.5, VideoPricingUnitPerRequest, true},
+		{"480p", 11, 0, VideoPricingUnitPerSecond, false},
+	} {
+		selection := SelectVideoCardPricing(displayed.Pricing, VideoPricingInput{Model: model, Resolution: test.resolution, DurationSeconds: test.duration}, "display")
+		require.Equal(t, test.matched, selection.Matched, "%+v", test)
+		if test.matched {
+			require.Equal(t, test.unit, selection.Unit)
+			require.Equal(t, test.price, selection.UnitPrice)
+		}
+	}
+}

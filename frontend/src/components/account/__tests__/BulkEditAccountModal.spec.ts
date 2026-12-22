@@ -462,6 +462,15 @@ describe('BulkEditAccountModal', () => {
     expect(oauth.find('#bulk-edit-openai-responses-mode-enabled').exists()).toBe(false)
   })
 
+  it('批量启用兼容视频时不修改文本端点能力或倍率探测设置', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['apikey'] })
+    const select = wrapper.getComponent('[data-testid="bulk-video-generations-select"]')
+    select.vm.$emit('update:modelValue', 'enabled')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], { extra: { openai_video_generations_enabled: true } })
+  })
+
   it('长上下文设置独立启用并提交布尔值', async () => {
     const enabledWrapper = mountModal({
       selectedPlatforms: ['openai'],

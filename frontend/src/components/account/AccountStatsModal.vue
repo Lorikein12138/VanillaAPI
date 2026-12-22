@@ -73,6 +73,7 @@
             </p>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.stats.accumulatedCost') }}
+              <span v-if="stats.summary.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: stats.summary.account_cost_unknown_count }) }})</span>
               <span class="text-gray-400 dark:text-gray-500">
                 ({{ t('usage.userBilled') }}: {{ getSiteCurrencySymbol() }}{{ formatCost(stats.summary.total_user_cost) }} ·
                 {{ t('admin.accounts.stats.standardCost') }}: {{ getSiteCurrencySymbol() }}{{

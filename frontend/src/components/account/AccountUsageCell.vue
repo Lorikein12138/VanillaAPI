@@ -229,7 +229,7 @@
     <template v-else-if="account.platform === 'antigravity' && account.type === 'oauth'">
       <div v-if="todayStats" class="mb-1 text-[10px] text-gray-500 dark:text-gray-400">
         {{ formatKeyRequests }} {{ t('admin.dashboard.requestsShort') }} · {{ formatKeyTokens }} ·
-        <span :title="t('usage.accountBilled')">A {{ getSiteCurrencySymbol() }}{{ formatKeyCost }}</span>
+        <span :title="t('usage.accountBilled')">A {{ getSiteCurrencySymbol() }}{{ formatKeyCost }} <span v-if="todayStats?.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: todayStats.account_cost_unknown_count }) }})</span></span>
         <span v-if="todayStats.user_cost != null" :title="t('usage.userBilled')"> · U {{ getSiteCurrencySymbol() }}{{ formatKeyUserCost }}</span>
       </div>
       <!-- 账户类型徽章 -->
@@ -618,7 +618,7 @@
               {{ formatKeyTokens }}
             </span>
             <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t('usage.accountBilled')">
-              A {{ getSiteCurrencySymbol() }}{{ formatKeyCost }}
+              A {{ getSiteCurrencySymbol() }}{{ formatKeyCost }} <span v-if="todayStats?.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: todayStats.account_cost_unknown_count }) }})</span>
             </span>
             <span
               v-if="todayStats.user_cost != null"
@@ -732,7 +732,7 @@
             {{ formatKeyTokens }}
           </span>
           <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t('usage.accountBilled')">
-            A {{ getSiteCurrencySymbol() }}{{ formatKeyCost }}
+            A {{ getSiteCurrencySymbol() }}{{ formatKeyCost }} <span v-if="todayStats?.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: todayStats.account_cost_unknown_count }) }})</span>
           </span>
           <span
             v-if="todayStats.user_cost != null"
