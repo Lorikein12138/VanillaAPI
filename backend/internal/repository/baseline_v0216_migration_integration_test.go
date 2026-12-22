@@ -58,6 +58,7 @@ var baselineV0216CurrentMigrationNames = []string{
 	videoGenerationTasksMigration,
 	videoBillingMetadataMigration,
 	videoTaskOwnershipMigration,
+	supportTicketMessageEditsMigration,
 }
 
 type baselineV0216MigrationRecord struct {

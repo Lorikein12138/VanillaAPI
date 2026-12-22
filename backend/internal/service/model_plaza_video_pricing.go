@@ -223,7 +223,7 @@ func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candid
 		edges = append(edges, edge)
 	}
 	sort.Ints(edges)
-	resolutions := plazaVideoResolutions
+	var resolutions []string
 	if endpoint == CompatibleVideoCreate {
 		// Compare every effective omitted-resolution duration interval between
 		// account routes, including long-duration-only rules.
