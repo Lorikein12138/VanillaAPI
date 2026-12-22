@@ -56,13 +56,15 @@ type VideoObservation struct {
 }
 
 type VideoTaskDecision struct {
-	Action     string
-	ActorID    int64
-	AdminKeyID string
-	At         time.Time
+	CandidateID, Reason string
+	Action              string
+	ActorID             int64
+	AdminKeyID          string
+	At                  time.Time
 }
 
 type VideoTaskChange struct {
+	ForceAlias                     bool
 	Arm, AbortPreparation, Unknown bool
 	CandidateID                    string
 	Decision                       *VideoTaskDecision
@@ -100,16 +102,69 @@ func (s *AudioTaskService) LookupVideo(ctx context.Context, protocol, id string,
 		return nil, errVideoConflict
 	}
 	t, err := s.repo.FindVideo(ctx, protocol, id, userID, keyID, derefGroupID(groupID))
+	if err == nil && t == nil {
+		occupied, e := s.repo.VideoIdentityOccupied(ctx, protocol, id, 0)
+		if e != nil || !occupied {
+			return nil, e
+		}
+		// Only independent legacy evidence allows the existing billing path.
+		bound, e := s.legacyVideoOwner(ctx, protocol, id, userID, keyID, groupID)
+		if e != nil || bound <= 0 {
+			return nil, errVideoConflict
+		}
+		taken, e := s.repo.VideoIdentityOccupied(ctx, protocol, id, bound)
+		if e != nil || taken {
+			return nil, errVideoConflict
+		}
+		return nil, nil
+	}
 	if t != nil && (t.VideoProtocol() != protocol || t.PublicID != id || t.UserID != userID || t.APIKeyID != keyID || t.GroupID != derefGroupID(groupID) || t.AccountID != t.Snapshot.Video.Quote.AccountID) {
 		return nil, errVideoConflict
 	}
 	return t, err
 }
 
+func (s *AudioTaskService) legacyVideoOwner(ctx context.Context, protocol, id string, userID, keyID int64, groupID *int64) (int64, error) {
+	if s.gateway == nil || s.gateway.cache == nil || groupID == nil || *groupID <= 0 {
+		return 0, nil
+	}
+	switch protocol {
+	case VideoProtocolGrok:
+	case VideoProtocolSeedance:
+		id = SeedanceTaskKey(id)
+	default:
+		return 0, nil
+	}
+	accountID, err := s.gateway.ResolveGrokMediaVideoRequestAccount(ctx, groupID, id, userID, keyID)
+	if errors.Is(err, ErrStickySessionNotFound) {
+		return 0, nil
+	}
+	if err != nil || accountID <= 0 {
+		return 0, err
+	}
+	pending, err := s.gateway.LoadGrokVideoPendingBilling(ctx, id, userID, keyID)
+	if err != nil || pending == nil || pending.AudioGeneration || strings.TrimSpace(pending.Model) == "" {
+		return 0, err
+	}
+	return accountID, nil
+}
+
 // ValidateLegacyVideoBinding preserves the old pending snapshot even after
 // a pricing edit. A sticky account alone cannot establish which contract to
 // use when the group or its upstream rules now contain video tiers.
 func (s *OpenAIGatewayService) ValidateLegacyVideoBinding(ctx context.Context, key *APIKey, accountID int64, id string) error {
+	// Recheck the actual selected account immediately before the legacy
+	// route. The sticky binding can change after the initial owner lookup.
+	if s.audioTasks != nil {
+		protocol, raw := VideoProtocolGrok, id
+		if strings.HasPrefix(id, "seedance:") {
+			protocol, raw = VideoProtocolSeedance, strings.TrimPrefix(id, "seedance:")
+		}
+		taken, err := s.audioTasks.repo.VideoIdentityOccupied(ctx, protocol, raw, accountID)
+		if err != nil || taken {
+			return errVideoConflict
+		}
+	}
 	if key.GroupID == nil || key.Group == nil {
 		return nil
 	}
@@ -202,6 +257,16 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 }
 
 func (s *AudioTaskService) saveVideo(ctx context.Context, t *VideoTask, change VideoTaskChange) (*VideoTask, error) {
+	if change.UpstreamID != "" {
+		accountID, err := s.legacyVideoOwner(ctx, t.VideoProtocol(), change.UpstreamID, t.UserID, t.APIKeyID, &t.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		if accountID > 0 && accountID == t.AccountID {
+			return nil, errVideoConflict
+		}
+		change.ForceAlias = accountID > 0
+	}
 	current, err := s.repo.SaveVideo(ctx, t.ID, change)
 	if err != nil {
 		recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -349,19 +414,14 @@ func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask,
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return errVideoConflict
 	}
-	idPath, urlPath, resPath, durationPath, done := "request_id", "video.url", "video.resolution", "video.duration", "done"
+	urlPath, resPath, durationPath, done := "video.url", "video.resolution", "video.duration", "done"
 	if t.VideoProtocol() == VideoProtocolSeedance {
-		idPath, urlPath, resPath, durationPath, done = "id", "content.video_url", "resolution", "duration", "succeeded"
+		urlPath, resPath, durationPath, done = "content.video_url", "resolution", "duration", "succeeded"
 	}
-	if t.VideoProtocol() == VideoProtocolGrok {
-		for _, key := range []string{"id", "task_id", "data.id", "data.request_id", "data.task_id"} {
-			if id := gjson.GetBytes(body, key); id.Exists() && (id.Type != gjson.String || id.String() != t.UpstreamID) {
-				return errVideoConflict
-			}
+	for _, path := range nativeVideoIdentityPaths(t.VideoProtocol()) {
+		if id := gjson.GetBytes(body, path); (id.Exists() || t.VideoProtocol() == VideoProtocolSeedance) && (id.Type != gjson.String || id.String() != t.UpstreamID) {
+			return errVideoConflict
 		}
-	}
-	if id := gjson.GetBytes(body, idPath); (id.Exists() || t.VideoProtocol() == VideoProtocolSeedance) && (id.Type != gjson.String || id.String() != t.UpstreamID) {
-		return errVideoConflict
 	}
 	status := strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, "status").String()))
 	artifact := gjson.GetBytes(body, urlPath)
@@ -372,7 +432,7 @@ func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask,
 			o.Failed = true
 			break
 		}
-		if artifact.Type != gjson.String || !validNativeVideoURL(t, account, artifact.String()) || seedanceAudioErrorPresent(body) {
+		if artifact.Type != gjson.String || !s.validNativeVideoURL(t, account, artifact.String()) || seedanceAudioErrorPresent(body) {
 			return errVideoConflict
 		}
 		o.Count = 1
@@ -403,7 +463,7 @@ func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask,
 	return nil
 }
 
-func validNativeVideoURL(t *VideoTask, account *Account, raw string) bool {
+func (s *AudioTaskService) validNativeVideoURL(t *VideoTask, account *Account, raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.User != nil {
 		return false
@@ -415,25 +475,38 @@ func validNativeVideoURL(t *VideoTask, account *Account, raw string) bool {
 	if raw == path || raw == "/v1"+path {
 		return true
 	}
-	if parsed.Scheme != "https" || parsed.Hostname() == "" || (parsed.Port() != "" && parsed.Port() != "443") {
+	if parsed.Hostname() == "" {
 		return false
 	}
 	if isGrokMediaVideoContentURL(raw, t.UpstreamID) {
-		base, err := url.Parse(account.GetGrokMediaBaseURL())
-		return err == nil && base.Scheme == "https" && strings.EqualFold(base.Hostname(), parsed.Hostname()) && (base.Port() == "" || base.Port() == "443") && (parsed.EscapedPath() == path || parsed.EscapedPath() == "/v1"+path)
+		// Match the same validated destination that content forwarding rebuilds.
+		target, err := buildGrokMediaURL(account, s.gateway.cfg, GrokMediaEndpointVideoContent, t.UpstreamID)
+		if err != nil {
+			return false
+		}
+		expected, err := url.Parse(target)
+		return err == nil && parsed.Scheme == expected.Scheme && strings.EqualFold(parsed.Hostname(), expected.Hostname()) &&
+			effectiveVideoPort(parsed) == effectiveVideoPort(expected) && parsed.EscapedPath() == expected.EscapedPath() &&
+			parsed.RawQuery == "" && parsed.Fragment == ""
 	}
-	return strings.EqualFold(parsed.Hostname(), "vidgen.x.ai") && !strings.HasSuffix(parsed.Path, "/content")
+	return parsed.Scheme == "https" && (parsed.Port() == "" || parsed.Port() == "443") && strings.EqualFold(parsed.Hostname(), "vidgen.x.ai") && !strings.HasSuffix(parsed.Path, "/content")
+}
+
+func effectiveVideoPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
 }
 
 func rewriteVideoTaskIdentity(t *VideoTask, body []byte) ([]byte, error) {
 	if t.PublicID == t.UpstreamID {
 		return body, nil
 	}
-	paths := []string{"request_id", "id", "task_id", "data.id", "data.request_id", "data.task_id", "video.request_id", "video.task_id", "video.id"}
-	if t.VideoProtocol() == VideoProtocolSeedance {
-		paths = []string{"id"}
-	}
-	for _, path := range paths {
+	for _, path := range nativeVideoIdentityPaths(t.VideoProtocol()) {
 		if gjson.GetBytes(body, path).String() == t.UpstreamID {
 			var err error
 			body, err = sjson.SetBytes(body, path, t.PublicID)

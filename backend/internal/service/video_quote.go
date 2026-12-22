@@ -301,16 +301,26 @@ func unknownVideoCreateOutcome(quote *VideoQuote, resp *http.Response, body []by
 	return outcome
 }
 
+// Grok treats these fields as task identifiers at creation, on polling
+// and when publishing an alias. Ark identifies a task by top-level id only.
+func nativeVideoIdentityPaths(protocol string) []string {
+	if protocol == VideoProtocolSeedance {
+		return []string{"id"}
+	}
+	return []string{"request_id", "id", "data.request_id", "data.id", "video.request_id", "video.id", "task_id", "data.task_id", "video.task_id"}
+}
+
 // A durable identity must be a single unambiguous string interpreted by the
 // corresponding provider's create protocol.
 func videoCreateTaskID(endpoint GrokMediaEndpoint, body []byte) string {
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return ""
 	}
-	paths := []string{"request_id", "id", "data.request_id", "data.id", "video.request_id", "video.id", "task_id", "data.task_id", "video.task_id"}
+	protocol := VideoProtocolGrok
 	if endpoint == SeedanceEndpointCreate {
-		paths = []string{"id"}
+		protocol = VideoProtocolSeedance
 	}
+	paths := nativeVideoIdentityPaths(protocol)
 	var id string
 	for _, path := range paths {
 		v := gjson.GetBytes(body, path)

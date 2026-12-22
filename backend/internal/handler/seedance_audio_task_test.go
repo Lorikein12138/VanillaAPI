@@ -86,16 +86,26 @@ func (l *testAudioLedger) FindVideoReference(_ context.Context, ref string) (*se
 	}
 	return nil, nil
 }
-func (l *testAudioLedger) FindVideo(_ context.Context, protocol, id string, _, _, _ int64) (*service.AudioTask, error) {
+func (l *testAudioLedger) FindVideo(_ context.Context, protocol, id string, userID, keyID, groupID int64) (*service.AudioTask, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, v := range l.tasks {
-		if v.VideoProtocol() == protocol && v.UpstreamID == id {
+		if v.VideoProtocol() == protocol && v.PublicID == id && v.UserID == userID && v.APIKeyID == keyID && v.GroupID == groupID {
 			t := *v
 			return &t, nil
 		}
 	}
 	return nil, nil
+}
+func (l *testAudioLedger) VideoIdentityOccupied(_ context.Context, protocol, id string, accountID int64) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.tasks {
+		if v.VideoProtocol() == protocol && (accountID == 0 && v.PublicID == id || accountID == v.AccountID && v.UpstreamID == id) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 func (l *testAudioLedger) SaveVideo(_ context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
 	l.mu.Lock()
@@ -121,6 +131,9 @@ func (l *testAudioLedger) SaveVideo(_ context.Context, id string, c service.Vide
 		}
 		if c.UpstreamID != "" && v.UpstreamID == "" {
 			v.PublicID = c.UpstreamID
+			if c.ForceAlias {
+				v.PublicID = "va-video-" + v.Snapshot.ReconciliationID
+			}
 			v.UpstreamID = c.UpstreamID
 		}
 		if c.Observation != nil {

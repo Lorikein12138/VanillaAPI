@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+
 	"errors"
 
 	"io"
@@ -124,7 +125,7 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 	t.Cleanup(billing.Stop)
 	ledger := NewAudioTaskRepository(db)
 	gatewayForTest := func() *service.OpenAIGatewayService {
-		gateway := service.NewOpenAIGatewayService(NewAccountRepository(client, db, nil), fault, NewUsageBillingRepository(client, db), nil, nil, nil, nil, cfg, nil, nil, service.NewBillingService(cfg, nil), nil, billing, videoMockTransport{}, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
+		gateway := service.NewOpenAIGatewayService(NewAccountRepository(client, db, nil), fault, NewUsageBillingRepository(client, db), nil, nil, nil, NewGatewayCache(rdb), cfg, nil, nil, service.NewBillingService(cfg, nil), nil, billing, videoMockTransport{}, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
 		service.NewAudioTaskService(ledger, gateway, service.NewAPIKeyService(keys, nil, nil, nil, nil, nil, cfg))
 		return gateway
 	}
@@ -213,6 +214,90 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 		require.Equal(t, "race-job", final.UpstreamID)
 		require.Equal(t, manualErr == nil, final.Snapshot.Video.Decision != nil)
 		require.NoError(t, worker().RejectVideo(ctx, final))
+	})
+	t.Run("legacy owner keeps original public ID", func(t *testing.T) {
+		gw := gatewayForTest()
+		for _, same := range []bool{true, false} {
+			raw := "shared-old"
+			oldUser, oldKey := user.ID, key.ID
+			if !same {
+				oldUser++
+				oldKey++
+				raw = "foreign-old"
+			}
+			require.NoError(t, gw.BindGrokMediaVideoRequestAccount(ctx, key.GroupID, raw, oldUser, oldKey, a.ID+1))
+			require.NoError(t, gw.StoreGrokVideoPendingBilling(ctx, raw, oldUser, oldKey, service.GrokVideoPendingBilling{Model: "public", VideoDurationSeconds: 5, VideoResolution: "480p"}))
+			v, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, nil)
+			require.NoError(t, err)
+			bound, err := worker().AcceptVideo(ctx, v, raw)
+			require.NoError(t, err)
+			if same {
+				require.NotEqual(t, raw, bound.PublicID)
+			} else {
+				require.Equal(t, raw, bound.PublicID)
+			}
+			legacy, err := worker().LookupVideo(ctx, service.VideoProtocolGrok, raw, oldUser, oldKey, key.GroupID)
+			require.NoError(t, err)
+			require.Nil(t, legacy)
+			current, err := worker().LookupVideo(ctx, service.VideoProtocolGrok, bound.PublicID, user.ID, key.ID, key.GroupID)
+			require.NoError(t, err)
+			require.Equal(t, bound.ID, current.ID)
+			_, err = worker().LookupVideo(ctx, service.VideoProtocolGrok, bound.PublicID, oldUser+10, oldKey+10, key.GroupID)
+			require.Error(t, err)
+			require.NoError(t, s.RejectVideo(ctx, bound))
+		}
+	})
+	t.Run("conflicting candidate recovery", func(t *testing.T) {
+		const candidate = "existing-task"
+		existing, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, nil)
+		require.NoError(t, err)
+		owner, err := s.AcceptVideo(ctx, existing, candidate)
+		require.NoError(t, err)
+		require.NoError(t, s.RejectVideo(ctx, owner))
+		for _, action := range []string{"reject", "bind"} {
+			hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 3)
+			require.NoError(t, err)
+			v, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, hold)
+			hold.HandlerDone()
+			require.NoError(t, err)
+			s.MarkVideoUnknown(ctx, v, candidate)
+			stale, err := ledger.SaveVideo(ctx, v.ID, service.VideoTaskChange{Observation: &service.VideoObservation{Failed: true}, Decision: &service.VideoTaskDecision{CandidateID: "wrong", Action: "reject", Reason: "provider verified"}})
+			require.NoError(t, err)
+			require.Equal(t, "pending", stale.State)
+			require.Nil(t, stale.Snapshot.Video.Decision)
+
+			_, err = s.AcceptVideo(ctx, v, candidate)
+			require.Error(t, err)
+			ref := v.Snapshot.ReconciliationID
+			status, err := s.ReconcileVideo(ctx, ref, nil, 99, "admin")
+			require.NoError(t, err)
+			req := &service.VideoTaskRecovery{VideoTaskIdentity: status.VideoTaskIdentity, Action: action, Confirmed: true}
+			if action == "bind" {
+				req.UpstreamID = "corrected"
+			}
+			for _, evidence := range [][2]string{{"wrong", "provider verified"}, {candidate, ""}} {
+				req.CandidateID, req.Reason = evidence[0], evidence[1]
+				_, err = s.ReconcileVideo(ctx, ref, req, 99, "admin")
+				require.Error(t, err)
+			}
+			req.CandidateID, req.Reason = candidate, "provider verified"
+			result, err := s.ReconcileVideo(ctx, ref, req, 99, "admin")
+			require.NoError(t, err)
+			var decision string
+			require.NoError(t, db.QueryRowContext(ctx, "SELECT snapshot#>>'{Video,Decision,Reason}' FROM audio_generation_tasks WHERE task_id=$1", v.ID).Scan(&decision))
+			require.Equal(t, "provider verified", decision)
+			if action == "bind" {
+				require.Equal(t, "corrected", result.UpstreamID)
+				require.NoError(t, s.RejectVideo(ctx, v))
+			} else {
+				require.Equal(t, "failed", result.State)
+			}
+			_, err = s.AcceptVideo(ctx, v, candidate)
+			require.Error(t, err)
+			alive, err := cache.(service.InflightBalanceReservationRenewer).RenewInflightBalance(ctx, user.ID, v.Snapshot.Quote.AudioReservation.RequestID, time.Hour)
+			require.NoError(t, err)
+			require.False(t, alive)
+		}
 	})
 	t.Run("lost insert acknowledgements", func(t *testing.T) {
 		ledger = &lostVideoAck{AudioTaskRepository: realLedger}

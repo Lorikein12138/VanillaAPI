@@ -51,6 +51,7 @@ type AudioTask struct {
 
 type AudioTaskRepository interface {
 	FindVideo(context.Context, string, string, int64, int64, int64) (*AudioTask, error)
+	VideoIdentityOccupied(context.Context, string, string, int64) (bool, error)
 	FindVideoReference(context.Context, string) (*AudioTask, error)
 	SaveVideo(context.Context, string, VideoTaskChange) (*AudioTask, error)
 	Insert(context.Context, *AudioTask) (bool, error)

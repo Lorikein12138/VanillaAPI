@@ -121,10 +121,22 @@ func (r *audioTaskRepository) SyncReservation(ctx context.Context, id string, up
 }
 
 func (r *audioTaskRepository) FindVideo(ctx context.Context, protocol, id string, userID, keyID, groupID int64) (*service.AudioTask, error) {
-	// A different owner's binding is a conflict, not a legacy cache miss.
 	return scanAudioTask(r.db.QueryRowContext(ctx, "SELECT "+audioTaskColumns+` FROM audio_generation_tasks
- WHERE video_protocol=$1 AND video_id=$2
- ORDER BY (user_id=$3 AND api_key_id=$4 AND group_id=$5) DESC LIMIT 1`, protocol, id, userID, keyID, groupID))
+ WHERE video_protocol=$1 AND video_id=$2 AND user_id=$3 AND api_key_id=$4 AND group_id=$5`, protocol, id, userID, keyID, groupID))
+}
+
+// Check only existence, never load another owner's snapshot. A positive
+// account ID checks a legacy route against the provider's actual ID.
+func (r *audioTaskRepository) VideoIdentityOccupied(ctx context.Context, protocol, id string, accountID int64) (bool, error) {
+	var occupied bool
+	if accountID > 0 {
+		err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audio_generation_tasks
+ WHERE video_protocol=$1 AND video_upstream_id=$2 AND account_id=$3)`, protocol, id, accountID).Scan(&occupied)
+		return occupied, err
+	}
+	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audio_generation_tasks
+ WHERE video_protocol=$1 AND video_id=$2)`, protocol, id).Scan(&occupied)
+	return occupied, err
 }
 
 func (r *audioTaskRepository) FindVideoReference(ctx context.Context, ref string) (*service.AudioTask, error) {
@@ -151,6 +163,10 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
  AND prior.group_id=audio_generation_tasks.group_id AND prior.video_id=$2
  ) THEN 'va-video-' || (snapshot->>'ReconciliationID') ELSE $2 END
  WHERE video_id IS NULL AND state='pending'`
+		if change.ForceAlias {
+			query = `video_upstream_id=$2::text,video_id='va-video-' || (snapshot->>'ReconciliationID')
+ WHERE video_id IS NULL AND state='pending'`
+		}
 		value = change.UpstreamID
 	case change.Observation != nil:
 		query = `snapshot=jsonb_set(snapshot,'{Video,Observation}',$2::jsonb),
@@ -184,8 +200,8 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 			query = `snapshot=jsonb_set(jsonb_set(snapshot,'{Video,Decision}',$3::jsonb),'{Video,Observation}',$2::jsonb),state='failed' WHERE state='pending'`
 		}
 		query += ` AND video_id IS NULL AND snapshot#>>'{Video,Preparing}' IS DISTINCT FROM 'true'
- AND (snapshot#>>'{Video,Unknown}'='true' OR created_at < NOW()-INTERVAL '1 hour') AND COALESCE(snapshot#>>'{Video,CandidateID}','') IN ('',$4::text)`
-		args = append(args, string(data), change.UpstreamID)
+ AND (snapshot#>>'{Video,Unknown}'='true' OR created_at < NOW()-INTERVAL '1 hour') AND COALESCE(snapshot#>>'{Video,CandidateID}','') =$4::text`
+		args = append(args, string(data), change.Decision.CandidateID)
 	}
 	t, err := scanAudioTask(r.db.QueryRowContext(ctx, "UPDATE audio_generation_tasks SET "+query+" AND task_id=$1 AND video_protocol IS NOT NULL RETURNING "+audioTaskColumns, args...))
 	if err != nil || t != nil {

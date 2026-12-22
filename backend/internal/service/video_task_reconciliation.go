@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -27,6 +29,8 @@ type VideoTaskIdentity struct {
 }
 
 type VideoTaskRecovery struct {
+	CandidateID string `json:"candidate_id,omitempty"`
+	Reason      string `json:"reason,omitempty"`
 	VideoTaskIdentity
 	Action     string `json:"action"`
 	Confirmed  bool   `json:"confirmed"`
@@ -69,10 +73,16 @@ func (s *AudioTaskService) ReconcileVideo(ctx context.Context, ref string, in *V
 	if in == nil {
 		return status, nil
 	}
-	if !in.Confirmed || !status.Unknown || in.VideoTaskIdentity != status.VideoTaskIdentity || status.CandidateID != "" && in.UpstreamID != status.CandidateID {
+	if !in.Confirmed || !status.Unknown || in.VideoTaskIdentity != status.VideoTaskIdentity || in.CandidateID != "" && in.CandidateID != status.CandidateID {
 		return nil, errVideoConflict
 	}
-	d := &VideoTaskDecision{Action: in.Action, ActorID: actorID, AdminKeyID: adminKeyID, At: time.Now().UTC()}
+	// Changing or rejecting a provider candidate requires explicit evidence.
+	// Compare the observed value again in SQL before replacing the binding.
+	reason := strings.TrimSpace(in.Reason)
+	if len(reason) > 512 || strings.ContainsFunc(reason, unicode.IsControl) || status.CandidateID != "" && status.CandidateID != in.UpstreamID && (in.CandidateID != status.CandidateID || reason == "") {
+		return nil, errVideoConflict
+	}
+	d := &VideoTaskDecision{CandidateID: status.CandidateID, Reason: reason, Action: in.Action, ActorID: actorID, AdminKeyID: adminKeyID, At: time.Now().UTC()}
 	change := VideoTaskChange{Decision: d}
 	switch {
 	case in.Action == "bind" && isSafeUpstreamPathSegment(in.UpstreamID):

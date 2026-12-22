@@ -35,7 +35,10 @@ const (
 	modelPlazaOriginalPriceSourceMigration   = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                   = "265_support_tickets.sql"
 	videoRequestPriceTiersMigration          = "266_video_request_price_tiers.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 12
+	videoGenerationTasksMigration            = "267_video_generation_tasks.sql"
+	videoBillingMetadataMigration            = "268_video_billing_metadata.sql"
+	videoTaskOwnershipMigration              = "269_video_task_ownership.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 15
 )
 
 type baselineV0228MigrationRecord struct {
@@ -115,7 +118,8 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				prior := make(fstest.MapFS)
 				for _, name := range names {
 					if name != baselineV0232ImagePrice8KMigration && name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
-						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration {
+						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration &&
+						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -137,6 +141,28 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				_, err = insertTemplate("new", "ollama_cloud")
 				requireRejected(err, "channel_monitor_request_templates_provider_check")
 				requireRejected(insertMonitor("new", "ollama_cloud", nil), "channel_monitors_provider_check")
+
+				// Exercise the deployed audio-only schema, then the initial public-ID
+				// ledger, before applying the alias and source identity backfill.
+				for _, name := range names {
+					if name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration {
+						continue
+					}
+					data, err := dbmigrations.FS.ReadFile(name)
+					require.NoError(t, err)
+					prior[name] = &fstest.MapFile{Data: data}
+				}
+				require.NoError(t, applyMigrationsFS(ctx, db, prior))
+				_, err = db.ExecContext(ctx, `INSERT INTO audio_generation_tasks(task_id,upstream_id,user_id,api_key_id,group_id,account_id,snapshot,state,duration_ms) VALUES('legacy-audio','legacy-source',1,2,3,4,'{}','settled',5000)`)
+				require.NoError(t, err)
+				for _, name := range []string{videoGenerationTasksMigration, videoBillingMetadataMigration} {
+					data, err := dbmigrations.FS.ReadFile(name)
+					require.NoError(t, err)
+					prior[name] = &fstest.MapFile{Data: data}
+				}
+				require.NoError(t, applyMigrationsFS(ctx, db, prior))
+				_, err = db.ExecContext(ctx, `INSERT INTO audio_generation_tasks(task_id,user_id,api_key_id,group_id,account_id,snapshot,state,duration_ms,video_protocol,video_id) VALUES('legacy-video',1,2,3,4,'{"Video":{"Protocol":"grok"}}','pending',NULL,'grok','legacy-job')`)
+				require.NoError(t, err)
 			}
 
 			require.NoError(t, ApplyMigrations(ctx, db))
@@ -177,6 +203,34 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			ticketSum := sha256.Sum256([]byte(strings.TrimSpace(string(ticketMigration))))
 			require.Equal(t, hex.EncodeToString(ticketSum[:]), after[supportTicketMigration].Checksum)
 			require.Contains(t, after, videoRequestPriceTiersMigration)
+			for _, name := range []string{videoGenerationTasksMigration, videoBillingMetadataMigration, videoTaskOwnershipMigration} {
+				data, err := dbmigrations.FS.ReadFile(name)
+				require.NoError(t, err)
+				sum := sha256.Sum256([]byte(strings.TrimSpace(string(data))))
+				require.Equal(t, hex.EncodeToString(sum[:]), after[name].Checksum)
+				require.False(t, after[name].AppliedAt.IsZero())
+			}
+			var videoColumns int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND (
+ (table_name='usage_logs' AND column_name IN ('video_request_resolution','video_request_duration_seconds','video_pricing_unit','video_actual_resolution','video_actual_duration_seconds','account_stats_cost_unknown','video_profit_deviation') AND is_nullable='YES')
+ OR (table_name='audio_generation_tasks' AND column_name IN ('video_id','video_protocol','video_upstream_id') AND is_nullable='YES')
+ OR (table_name IN ('usage_dashboard_hourly','usage_dashboard_daily') AND column_name='account_cost_unknown_count' AND is_nullable='NO'))`).Scan(&videoColumns))
+			require.Equal(t, 12, videoColumns)
+			if upgrade {
+				repo := NewAudioTaskRepository(db)
+				audio, err := repo.Get(ctx, "legacy-audio")
+				require.NoError(t, err)
+				require.Equal(t, "legacy-source", audio.UpstreamID)
+				require.Empty(t, audio.PublicID)
+				require.Equal(t, int64(5000), audio.DurationMS)
+				require.Nil(t, audio.Snapshot.Video)
+				video, err := repo.FindVideo(ctx, "grok", "legacy-job", 1, 2, 3)
+				require.NoError(t, err)
+				require.Equal(t, "legacy-job", video.PublicID)
+				require.Equal(t, "legacy-job", video.UpstreamID)
+				require.Equal(t, "pending", video.State)
+			}
+
 			var tierColumns int
 			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('channel_model_pricing','channel_account_stats_model_pricing') AND column_name='video_request_price_tiers' AND data_type='jsonb' AND is_nullable='NO'`).Scan(&tierColumns))
 			require.Equal(t, 2, tierColumns)

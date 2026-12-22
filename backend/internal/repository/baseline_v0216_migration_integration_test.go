@@ -55,6 +55,9 @@ var baselineV0216CurrentMigrationNames = []string{
 	modelPlazaOriginalPriceSourceMigration,
 	supportTicketMigration,
 	videoRequestPriceTiersMigration,
+	videoGenerationTasksMigration,
+	videoBillingMetadataMigration,
+	videoTaskOwnershipMigration,
 }
 
 type baselineV0216MigrationRecord struct {

@@ -1521,6 +1521,10 @@ func (r *authAudioTaskLedger) FindVideo(_ context.Context, protocol, id string, 
 	}
 	return nil, nil
 }
+func (r *authAudioTaskLedger) VideoIdentityOccupied(_ context.Context, protocol, id string, accountID int64) (bool, error) {
+	return r.task.VideoProtocol() == protocol && r.task.UpstreamID == id && (accountID == 0 || r.task.AccountID == accountID), nil
+}
+
 func (r *authAudioTaskLedger) Get(_ context.Context, id string) (*service.AudioTask, error) {
 	if id != r.task.ID {
 		return nil, nil

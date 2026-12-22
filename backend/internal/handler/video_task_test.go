@@ -301,3 +301,112 @@ func TestVideoTaskAdminReconcile(t *testing.T) {
 	require.Equal(t, "test", task.Snapshot.Video.Decision.AdminKeyID)
 	require.Equal(t, 1, u.calls)
 }
+
+func TestVideoTaskLegacyOtherOwnerCollision(t *testing.T) {
+	for _, withPending := range []bool{true, false} {
+		h, _, _, up := newGrokMediaSlotHandler(t, false, false)
+		task := &service.AudioTask{ID: "foreign", PublicID: "task", UpstreamID: "task", UserID: 11, APIKeyID: 21, GroupID: 24, AccountID: 2, Snapshot: service.AudioTaskSnapshot{Video: &service.VideoTaskSnapshot{Protocol: service.VideoProtocolGrok, Quote: service.VideoQuote{AccountID: 2}}}}
+		ledger := &testAudioLedger{task: task, tasks: map[string]*service.AudioTask{"foreign": task}}
+		service.NewAudioTaskService(ledger, h.gatewayService, h.apiKeyService)
+		if withPending {
+			require.NoError(t, h.gatewayService.StoreGrokVideoPendingBilling(t.Context(), "task", 10, 20, service.GrokVideoPendingBilling{Model: "grok-imagine-video", VideoDurationSeconds: 5}))
+		}
+		up.call = func(r *http.Request, a int64) (*http.Response, error) {
+			require.Equal(t, int64(1), a)
+			return audioTaskResponse(`{"request_id":"task","status":"pending"}`)
+		}
+		c, w := grokMediaSlotContext(t.Context(), false)
+		h.GrokVideoStatus(c)
+		if withPending {
+			require.Equal(t, 200, w.Code)
+			require.Equal(t, 1, up.calls)
+		} else {
+			require.Equal(t, 404, w.Code)
+			require.Zero(t, up.calls)
+		}
+	}
+}
+
+func TestVideoTaskNestedID(t *testing.T) {
+	for _, path := range []string{"id", "task_id", "request_id"} {
+		l := &testAudioLedger{}
+		h, u := createMockVideo(t, l)
+		l.task.PublicID = "va-video-alias"
+		u.call = func(r *http.Request, a int64) (*http.Response, error) {
+			return audioTaskResponse(strings.Replace(mockVideoDone, `"video":{`, `"video":{"`+path+`":"other",`, 1))
+		}
+		_, err := h.gatewayService.AudioTasks().RunOnce(t.Context())
+		require.Error(t, err)
+		require.False(t, l.released)
+		require.Empty(t, u.usage.created)
+	}
+}
+
+func TestVideoTaskLegacySelfCollision(t *testing.T) {
+	h, _, bindings, up := newGrokMediaSlotHandler(t, false, false)
+	l := &testAudioLedger{}
+	service.NewAudioTaskService(l, h.gatewayService, h.apiKeyService)
+	require.NoError(t, h.gatewayService.StoreGrokVideoPendingBilling(t.Context(), "task", 10, 20, service.GrokVideoPendingBilling{Model: "grok-imagine-video", VideoDurationSeconds: 5}))
+	c, w := grokMediaSlotContext(t.Context(), true)
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	key.Group.RateMultiplier = 2
+	key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: new(.2)}}}}
+	var oldID, newID int64
+	up.call = func(r *http.Request, a int64) (*http.Response, error) {
+		require.Equal(t, http.MethodPost, r.Method)
+		newID = a
+		oldID = a%3 + 1
+		bindings.owner = oldID
+		return audioTaskResponse(`{"request_id":"task","status":"pending"}`)
+	}
+	h.GrokVideoGeneration(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.NotEqual(t, "task", l.task.PublicID)
+	require.Contains(t, w.Body.String(), l.task.PublicID)
+	for _, tt := range []struct {
+		id      string
+		account int64
+	}{{"task", oldID}, {l.task.PublicID, newID}} {
+		up.call = func(r *http.Request, a int64) (*http.Response, error) {
+			require.Equal(t, tt.account, a)
+			require.Equal(t, "/v1/videos/task", r.URL.Path)
+			return audioTaskResponse(`{"request_id":"task","status":"pending"}`)
+		}
+		c, w = grokMediaSlotContext(t.Context(), false)
+		c.Params[0].Value = tt.id
+		h.GrokVideoStatus(c)
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), tt.id)
+	}
+	// A changed legacy binding must not route a guessed raw ID to the new job.
+	bindings.owner = newID
+	c, w = grokMediaSlotContext(t.Context(), false)
+	h.GrokVideoStatus(c)
+	require.Equal(t, 404, w.Code)
+	require.Equal(t, 3, up.calls)
+}
+
+func TestVideoTaskConfiguredRelayContent(t *testing.T) {
+	l := &testAudioLedger{}
+	h, u := createMockVideo(t, l)
+	base := "https://relay.example:8443/tenant/api/v1"
+	l.task.Snapshot.OriginHash = service.HashUsageRequestPayload([]byte(base))
+	a := &service.Account{ID: l.task.AccountID, Type: service.AccountTypeAPIKey, Platform: service.PlatformGrok, Credentials: map[string]any{"api_key": "test-key", "base_url": base}}
+	u.call = func(r *http.Request, id int64) (*http.Response, error) {
+		require.Equal(t, http.MethodGet, r.Method)
+		require.Equal(t, "Bearer test-key", r.Header.Get("Authorization"))
+		require.Equal(t, a.ID, id)
+		if strings.HasSuffix(r.URL.Path, "/content") {
+			require.Equal(t, base+"/videos/task/content", r.URL.String())
+			require.Equal(t, "settled", l.task.State)
+			return audioTaskResponse("download")
+		}
+		require.Equal(t, base+"/videos/task", r.URL.String())
+		return audioTaskResponse(strings.Replace(mockVideoDone, "https://vidgen.x.ai/demo.mp4?signature=secret", base+"/videos/task/content", 1))
+	}
+	c, w := grokMediaSlotContext(t.Context(), false)
+	_, err := h.gatewayService.ForwardGrokMedia(service.WithVideoTask(t.Context(), l.task), c, a, service.GrokMediaEndpointVideoContent, "task", nil, "")
+	require.NoError(t, err)
+	require.Equal(t, "download", w.Body.String())
+	require.Len(t, u.usage.created, 1)
+}
