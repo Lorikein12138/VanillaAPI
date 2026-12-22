@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"errors"
+
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
@@ -32,6 +34,9 @@ func (videoMockTransport) Do(r *http.Request, _ string, _ int64, _ int) (*http.R
 		return nil, errors.New("unexpected generation request")
 	}
 	body := `{"request_id":"job","status":"done","video":{"url":"https://vidgen.x.ai/v.mp4?sig=private","duration":20,"resolution":"720p"}}`
+	if strings.HasSuffix(r.URL.Path, "/videos/collision") {
+		body = `{"request_id":"collision","status":"done","video":{"url":"/v1/videos/collision/content","duration":5,"resolution":"720p"}}`
+	}
 	if r.URL.Host == "vidgen.x.ai" {
 		body = "download"
 	}
@@ -50,7 +55,49 @@ func (l *videoLogFault) Create(ctx context.Context, log *service.UsageLog) (bool
 	return l.UsageLogRepository.Create(ctx, log)
 }
 
+type lostVideoAck struct {
+	service.AudioTaskRepository
+	inserts, supplements int
+	failReads            bool
+	id                   string
+}
+
+func (l *lostVideoAck) Get(ctx context.Context, id string) (*service.AudioTask, error) {
+	if l.failReads {
+		return nil, context.DeadlineExceeded
+	}
+	return l.AudioTaskRepository.Get(ctx, id)
+}
+
+func (l *lostVideoAck) Insert(ctx context.Context, t *service.AudioTask) (bool, error) {
+	l.id = t.ID
+	l.inserts++
+	if l.inserts == 1 {
+		_, err := l.AudioTaskRepository.Insert(ctx, t)
+		if err != nil {
+			return false, err
+		}
+	}
+	return false, context.DeadlineExceeded
+}
+func (l *lostVideoAck) SaveVideo(ctx context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
+	if c.Additional == nil {
+		return l.AudioTaskRepository.SaveVideo(ctx, id, c)
+	}
+	l.supplements++
+	if l.supplements == 1 {
+		_, err := l.AudioTaskRepository.SaveVideo(ctx, id, c)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nil, context.DeadlineExceeded
+}
+
 func TestPostgresVideoTaskSettlement(t *testing.T) {
+	if timezone.Name() == "Local" {
+		require.NoError(t, timezone.Init("UTC"))
+	}
 	ctx := t.Context()
 	db := openBaselineV0228Postgres(t, ctx)
 	require.NoError(t, ApplyMigrations(ctx, db))
@@ -83,11 +130,104 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 	}
 	worker := func() *service.AudioTaskService { return gatewayForTest().AudioTasks() }
 	s := worker()
+	realLedger := ledger
 	in := &service.OpenAIRecordUsageInput{APIKey: key, User: user, Account: a, RequestPayloadHash: service.HashUsageRequestPayload([]byte("private prompt"))}
 	quote := &service.VideoQuote{Input: service.VideoPricingInput{Model: "public", Resolution: "480p", DurationSeconds: 5, Count: 1, RateMultiplier: 2, PricingAt: time.Now()},
 		Customer:            service.VideoPriceSelection{Unit: service.VideoPricingUnitPerSecond, Matched: true, UnitPrice: .1},
 		AccountSelection:    &service.VideoPriceSelection{Unit: service.VideoPricingUnitPerSecond, Matched: true, UnitPrice: .12},
 		AccountSecondPrices: map[string]float64{"720p": .14}, AccountMultiplier: 1.5, AccountID: a.ID, OriginalModel: "public", UpstreamModel: "upstream", ChannelMappedModel: "mapped", QuotedAmount: 1, ReservedAmount: 3, ProfitThreshold: new(.9), ProfitRevenueFactor: .9}
+	t.Run("abandoned preparation", func(t *testing.T) {
+		lost := &lostVideoAck{AudioTaskRepository: realLedger, failReads: true}
+		ledger = lost
+		w := worker()
+		ledger = realLedger
+		h, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 3)
+		require.NoError(t, err)
+		_, err = w.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, h)
+		h.HandlerDone()
+		require.Error(t, err)
+		_, err = db.ExecContext(ctx, "UPDATE audio_generation_tasks SET next_attempt_at=NOW() WHERE task_id=$1", lost.id)
+		require.NoError(t, err)
+		found, err := worker().RunOnce(ctx)
+		require.NoError(t, err)
+		require.True(t, found)
+		var released bool
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT released_at IS NOT NULL AND state='failed' FROM audio_generation_tasks WHERE task_id=$1", lost.id).Scan(&released))
+		require.True(t, released)
+	})
+	t.Run("manual recovery", func(t *testing.T) {
+		for _, action := range []string{"bind", "reject"} {
+			h, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 3)
+			require.NoError(t, err)
+			v, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, h)
+			h.HandlerDone()
+			require.NoError(t, err)
+			ref := v.Snapshot.ReconciliationID
+			status, err := s.ReconcileVideo(ctx, ref, nil, 99, "admin")
+			require.NoError(t, err)
+			req := &service.VideoTaskRecovery{VideoTaskIdentity: status.VideoTaskIdentity, Action: action, Confirmed: true}
+			if action == "bind" {
+				req.UpstreamID = "manual"
+			}
+			_, err = s.ReconcileVideo(ctx, ref, req, 99, "admin")
+			require.Error(t, err)
+			s.MarkVideoUnknown(ctx, v, "")
+			req.AccountID++
+			_, err = s.ReconcileVideo(ctx, ref, req, 99, "admin")
+			require.Error(t, err)
+			req.AccountID--
+			recovered, err := worker().ReconcileVideo(ctx, ref, req, 99, "admin")
+			require.NoError(t, err)
+			_, err = s.ReconcileVideo(ctx, ref, req, 99, "admin")
+			require.Error(t, err)
+			row, err := ledger.Get(ctx, v.ID)
+			require.NoError(t, err)
+			require.Equal(t, "admin", row.Snapshot.Video.Decision.AdminKeyID)
+			if action == "bind" {
+				require.Equal(t, "manual", recovered.PublicID)
+				require.NoError(t, s.RejectVideo(ctx, row))
+			} else {
+				require.Equal(t, "failed", recovered.State)
+			}
+		}
+	})
+	t.Run("reconciliation and automatic binding race", func(t *testing.T) {
+		v, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, nil)
+		require.NoError(t, err)
+		s.MarkVideoUnknown(ctx, v, "race-job")
+		ref := v.Snapshot.ReconciliationID
+		status, err := s.ReconcileVideo(ctx, ref, nil, 99, "admin")
+		require.NoError(t, err)
+		req := &service.VideoTaskRecovery{VideoTaskIdentity: status.VideoTaskIdentity, Action: "reject", Confirmed: true}
+		_, err = s.ReconcileVideo(ctx, ref, req, 99, "admin")
+		require.Error(t, err)
+		req.Action = "bind"
+		req.UpstreamID = "race-job"
+		result := make(chan error, 1)
+		go func() { _, e := worker().ReconcileVideo(ctx, ref, req, 99, "admin"); result <- e }()
+		bound, err := worker().AcceptVideo(ctx, v, req.UpstreamID)
+		require.NoError(t, err)
+		manualErr := <-result
+		final, err := ledger.Get(ctx, bound.ID)
+		require.NoError(t, err)
+		require.Equal(t, "race-job", final.UpstreamID)
+		require.Equal(t, manualErr == nil, final.Snapshot.Video.Decision != nil)
+		require.NoError(t, worker().RejectVideo(ctx, final))
+	})
+	t.Run("lost insert acknowledgements", func(t *testing.T) {
+		ledger = &lostVideoAck{AudioTaskRepository: realLedger}
+		defer func() { ledger = realLedger }()
+		w := worker()
+		h, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 3)
+		require.NoError(t, err)
+		candidate, err := w.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, h)
+		h.HandlerDone()
+		require.NoError(t, err)
+		other, e := billing.ReserveMediaCharge(ctx, user, key, group, nil, 8)
+		require.Error(t, e)
+		require.Nil(t, other)
+		require.NoError(t, w.RejectVideo(ctx, candidate))
+	})
 	hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 3)
 	require.NoError(t, err)
 	intent, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, hold)
@@ -115,6 +255,14 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, other)
 	obs := service.VideoObservation{Count: 1, Resolution: "720p", DurationSeconds: 20}
+	ledger = &lostVideoAck{AudioTaskRepository: realLedger, failReads: true}
+	lostWriter := worker()
+	ledger = realLedger
+	require.ErrorIs(t, lostWriter.ObserveVideo(ctx, task, obs), context.DeadlineExceeded)
+	extra, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 7)
+	require.Error(t, err)
+	require.Nil(t, extra)
+	redisServer.FlushAll()
 	fault.fail.Store(true)
 	require.ErrorContains(t, s.ObserveVideo(ctx, task, obs), "crash after financial commit")
 	saved, err := ledger.Get(ctx, task.ID)
@@ -122,6 +270,9 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 	require.Equal(t, "ready", saved.State)
 	require.NotNil(t, saved.Snapshot.Video.Additional)
 	require.InDelta(t, 1, saved.Snapshot.Video.Additional.Amount, 1e-8)
+	alive, err = renewer.RenewInflightBalance(ctx, user.ID, saved.Snapshot.Video.Additional.Hold.RequestID, time.Hour)
+	require.NoError(t, err)
+	require.True(t, alive)
 	require.Error(t, s.RejectVideo(ctx, task))
 	_, err = db.ExecContext(ctx, "UPDATE audio_generation_tasks SET next_attempt_at=NOW() WHERE task_id=$1", task.ID)
 	require.NoError(t, err)
@@ -224,8 +375,37 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 		stats, err := logs.GetAccountWindowStats(ctx, a.ID, time.Now().Add(-time.Hour))
 		require.NoError(t, err)
 		require.InDelta(t, 14.2, stats.Cost, 1e-8)
+		require.Equal(t, int64(1), stats.AccountCostUnknownCount)
+		start, end := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+		filtered, err := logs.GetStatsWithFilters(ctx, UsageLogFilters{AccountID: a.ID})
+		require.NoError(t, err)
+		require.Equal(t, int64(1), filtered.TotalAccountCostUnknownCount)
+		usageHistory, err := logs.GetAccountUsageStats(ctx, a.ID, start, end)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), usageHistory.Summary.AccountCostUnknownCount)
+		require.NotEmpty(t, usageHistory.Models)
+		require.Equal(t, int64(1), usageHistory.Models[0].AccountCostUnknownCount)
+		require.NotEmpty(t, usageHistory.Endpoints)
+		require.Equal(t, int64(1), usageHistory.Endpoints[0].AccountCostUnknownCount)
+		gemini, err := logs.GetGeminiUsageTotalsBatch(ctx, []int64{a.ID}, start, end)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), gemini[a.ID].ProUnknownCount)
+		agg := newDashboardAggregationRepositoryWithSQL(db)
+		require.NoError(t, agg.upsertHourlyAggregates(ctx, start.Truncate(time.Hour), end.Add(time.Hour)))
+		require.NoError(t, agg.upsertDailyAggregates(ctx, start.Add(-time.Hour*24), end.Add(time.Hour*24)))
+		direct, cached := &DashboardStats{}, &DashboardStats{}
+		require.NoError(t, logs.fillDashboardUsageStatsFromUsageLogs(ctx, direct, start, end, start, time.Now()))
+		require.NoError(t, logs.fillDashboardUsageStatsAggregated(ctx, cached, time.Now(), time.Now()))
+		for _, d := range []*DashboardStats{direct, cached} {
+			require.Equal(t, int64(1), d.TotalAccountCostUnknownCount)
+			require.InDelta(t, 14.2, d.TotalAccountCost, 1e-8)
+		}
+
 	})
 	t.Run("additional approval survives disabled reservations and exhausted balance", func(t *testing.T) {
+		ledger = &lostVideoAck{AudioTaskRepository: realLedger}
+		s = worker()
+		ledger = realLedger
 		cfg.Billing.InflightReservation.Enabled = false
 		quote.Customer.UnitPrice = .1
 		hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 3)
@@ -241,5 +421,70 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 		require.NoError(t, worker().ObserveVideo(ctx, task, obs))
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1", user.ID).Scan(&balance))
 		require.Zero(t, balance)
+	})
+	t.Run("same provider ID on independent accounts", func(t *testing.T) {
+		var owner service.User
+		owner.Balance = 10
+		require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO users(email,password_hash,balance) VALUES('video-other@example.test','fixture',10) RETURNING id").Scan(&owner.ID))
+		otherKey := &service.APIKey{User: &owner, UserID: owner.ID, Group: group, GroupID: &group.ID}
+		require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO api_keys(user_id,group_id,key,name) VALUES($1,$2,'other-private','other') RETURNING id", owner.ID, group.ID).Scan(&otherKey.ID))
+		for i, k := range []*service.APIKey{otherKey, otherKey, key} {
+			other := *a
+			require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO accounts(name,platform,type) VALUES('collision','grok','apikey') RETURNING id").Scan(&other.ID))
+			next := *in
+			next.Account = &other
+			next.APIKey = k
+			next.User = k.User
+			q := *quote
+			q.AccountID = other.ID
+			v, err := worker().BeginVideo(ctx, service.VideoProtocolGrok, &next, &q, nil)
+			require.NoError(t, err)
+			bound, err := worker().AcceptVideo(ctx, v, "collision")
+			require.NoError(t, err)
+			require.Equal(t, "collision", bound.UpstreamID)
+			if i == 1 {
+				require.True(t, strings.HasPrefix(bound.PublicID, "va-video-"))
+			} else {
+				require.Equal(t, "collision", bound.PublicID)
+			}
+			restored, err := worker().LookupVideo(ctx, service.VideoProtocolGrok, bound.PublicID, k.UserID, k.ID, k.GroupID)
+			require.NoError(t, err)
+			require.Equal(t, other.ID, restored.AccountID)
+			if i == 2 {
+				require.NoError(t, worker().RejectVideo(ctx, restored))
+				continue
+			}
+			done := service.VideoObservation{Count: 1, DurationSeconds: 5, Resolution: "720p"}
+			if i == 0 {
+				result := make(chan error, 2)
+				for _, n := range []int{5, 10} {
+					go func() { o := done; o.DurationSeconds = n; result <- worker().ObserveVideo(ctx, restored, o) }()
+				}
+				first, second := <-result, <-result
+				require.NotEqual(t, first == nil, second == nil)
+			} else {
+				require.NoError(t, worker().ObserveVideo(ctx, restored, done))
+			}
+			final, err := worker().LookupVideo(ctx, service.VideoProtocolGrok, bound.PublicID, k.UserID, k.ID, k.GroupID)
+			require.NoError(t, err)
+			require.Equal(t, "settled", final.State)
+			winner := *final.Snapshot.Video.Observation
+			require.NoError(t, worker().ObserveVideo(ctx, final, winner))
+			if i == 1 {
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodGet, "/v1/videos/"+final.PublicID, nil)
+				_, err = gatewayForTest().ForwardGrokMedia(service.WithVideoTask(ctx, final), c, &other, service.GrokMediaEndpointVideoStatus, final.PublicID, nil, "")
+				require.NoError(t, err)
+				require.Contains(t, recorder.Body.String(), `"request_id":"`+final.PublicID+`"`)
+				require.Contains(t, recorder.Body.String(), "/v1/videos/"+final.PublicID+"/content")
+			}
+			var actual, upstream float64
+			require.NoError(t, db.QueryRowContext(ctx, "SELECT actual_cost,account_stats_cost FROM usage_logs WHERE request_id=$1 AND account_id=$2", v.ID, other.ID).Scan(&actual, &upstream))
+			require.InDelta(t, float64(winner.DurationSeconds)*.2, actual, 1e-8)
+			require.InDelta(t, float64(winner.DurationSeconds)*.14, upstream, 1e-8)
+		}
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM usage_logs WHERE user_id=$1", owner.ID).Scan(&count))
+		require.Equal(t, 2, count)
 	})
 }

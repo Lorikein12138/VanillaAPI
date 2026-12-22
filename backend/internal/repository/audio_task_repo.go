@@ -33,12 +33,12 @@ func (r *audioTaskRepository) Insert(ctx context.Context, t *service.AudioTask) 
 	return n == 1, err
 }
 
-const audioTaskColumns = "task_id, COALESCE(video_id,upstream_id,''), user_id, api_key_id, group_id, account_id, snapshot, state, COALESCE(duration_ms,0)"
+const audioTaskColumns = "task_id, COALESCE(video_upstream_id,upstream_id,''),COALESCE(video_id,''), user_id, api_key_id, group_id, account_id, snapshot, state, COALESCE(duration_ms,0)"
 
 func scanAudioTask(row *sql.Row) (*service.AudioTask, error) {
 	var t service.AudioTask
 	var data []byte
-	err := row.Scan(&t.ID, &t.UpstreamID, &t.UserID, &t.APIKeyID, &t.GroupID, &t.AccountID, &data, &t.State, &t.DurationMS)
+	err := row.Scan(&t.ID, &t.UpstreamID, &t.PublicID, &t.UserID, &t.APIKeyID, &t.GroupID, &t.AccountID, &data, &t.State, &t.DurationMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -120,8 +120,15 @@ func (r *audioTaskRepository) SyncReservation(ctx context.Context, id string, up
 	return tx.Commit()
 }
 
-func (r *audioTaskRepository) FindVideo(ctx context.Context, protocol, id string) (*service.AudioTask, error) {
-	return scanAudioTask(r.db.QueryRowContext(ctx, "SELECT "+audioTaskColumns+" FROM audio_generation_tasks WHERE video_protocol=$1 AND video_id=$2", protocol, id))
+func (r *audioTaskRepository) FindVideo(ctx context.Context, protocol, id string, userID, keyID, groupID int64) (*service.AudioTask, error) {
+	// A different owner's binding is a conflict, not a legacy cache miss.
+	return scanAudioTask(r.db.QueryRowContext(ctx, "SELECT "+audioTaskColumns+` FROM audio_generation_tasks
+ WHERE video_protocol=$1 AND video_id=$2
+ ORDER BY (user_id=$3 AND api_key_id=$4 AND group_id=$5) DESC LIMIT 1`, protocol, id, userID, keyID, groupID))
+}
+
+func (r *audioTaskRepository) FindVideoReference(ctx context.Context, ref string) (*service.AudioTask, error) {
+	return scanAudioTask(r.db.QueryRowContext(ctx, "SELECT "+audioTaskColumns+" FROM audio_generation_tasks WHERE video_protocol IS NOT NULL AND snapshot->>'ReconciliationID'=$1", ref))
 }
 
 // Only fill previously absent evidence. A lost acknowledgement or competing
@@ -130,8 +137,20 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 	var query string
 	var value any
 	switch {
+	case change.Arm || change.AbortPreparation:
+		query = `snapshot=jsonb_set(snapshot,'{Video,Preparing}','false'),state=CASE WHEN $2::boolean THEN 'pending' ELSE 'failed' END
+ WHERE state='pending' AND snapshot#>>'{Video,Preparing}'='true'`
+		value = change.Arm
+	case change.Unknown:
+		query = `snapshot=jsonb_set(jsonb_set(snapshot,'{Video,Unknown}','true'),'{Video,CandidateID}',to_jsonb($2::text)) WHERE state='pending' AND video_id IS NULL AND COALESCE(snapshot#>>'{Video,CandidateID}','')=''`
+		value = change.CandidateID
 	case change.UpstreamID != "":
-		query = "video_id=$2 WHERE video_id IS NULL AND state='pending'"
+		query = `video_upstream_id=$2::text, video_id=CASE WHEN EXISTS (
+ SELECT 1 FROM audio_generation_tasks prior WHERE prior.video_protocol=audio_generation_tasks.video_protocol
+ AND prior.user_id=audio_generation_tasks.user_id AND prior.api_key_id=audio_generation_tasks.api_key_id
+ AND prior.group_id=audio_generation_tasks.group_id AND prior.video_id=$2
+ ) THEN 'va-video-' || (snapshot->>'ReconciliationID') ELSE $2 END
+ WHERE video_id IS NULL AND state='pending'`
 		value = change.UpstreamID
 	case change.Observation != nil:
 		query = `snapshot=jsonb_set(snapshot,'{Video,Observation}',$2::jsonb),
@@ -153,7 +172,22 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 	default:
 		return nil, errors.New("empty video task change")
 	}
-	t, err := scanAudioTask(r.db.QueryRowContext(ctx, "UPDATE audio_generation_tasks SET "+query+" AND task_id=$1 AND video_protocol IS NOT NULL RETURNING "+audioTaskColumns, id, value))
+	args := []any{id, value}
+	if change.Decision != nil {
+		data, err := json.Marshal(change.Decision)
+		if err != nil {
+			return nil, err
+		}
+		// Manual reconciliation only ever applies to a dispatched, unbound intent.
+		query = "snapshot=jsonb_set(snapshot,'{Video,Decision}',$3::jsonb)," + query
+		if change.Observation != nil {
+			query = `snapshot=jsonb_set(jsonb_set(snapshot,'{Video,Decision}',$3::jsonb),'{Video,Observation}',$2::jsonb),state='failed' WHERE state='pending'`
+		}
+		query += ` AND video_id IS NULL AND snapshot#>>'{Video,Preparing}' IS DISTINCT FROM 'true'
+ AND (snapshot#>>'{Video,Unknown}'='true' OR created_at < NOW()-INTERVAL '1 hour') AND COALESCE(snapshot#>>'{Video,CandidateID}','') IN ('',$4::text)`
+		args = append(args, string(data), change.UpstreamID)
+	}
+	t, err := scanAudioTask(r.db.QueryRowContext(ctx, "UPDATE audio_generation_tasks SET "+query+" AND task_id=$1 AND video_protocol IS NOT NULL RETURNING "+audioTaskColumns, args...))
 	if err != nil || t != nil {
 		return t, err
 	}

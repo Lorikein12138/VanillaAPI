@@ -107,6 +107,9 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	if err != nil {
 		return nil, err
 	}
+	if videoTask != nil {
+		upstreamTaskID = videoTask.UpstreamID
+	}
 	target, err := buildSeedanceURL(base, endpoint, upstreamTaskID)
 	if err != nil {
 		return nil, err
@@ -356,7 +359,11 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		}
 		// A DELETE acknowledgement alone cannot prove cancellation.
 		if endpoint != SeedanceEndpointDelete || len(responseBody) > 0 {
-			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, responseBody, false); err != nil {
+			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, account, responseBody, false); err != nil {
+				return nil, err
+			}
+			responseBody, err = rewriteVideoTaskIdentity(videoTask, responseBody)
+			if err != nil {
 				return nil, err
 			}
 		}

@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,6 +34,7 @@ func createMockVideo(t *testing.T, l *testAudioLedger) (*OpenAIGatewayHandler, *
 		require.Equal(t, 1, upstream.calls)
 		if l.failTransition {
 			require.Equal(t, 503, w.Code)
+			require.Equal(t, l.task.Snapshot.ReconciliationID, w.Header().Get("X-Video-Task-Ref"))
 			require.Empty(t, l.task.UpstreamID)
 			require.NotContains(t, w.Body.String(), "request_id")
 		} else {
@@ -53,7 +56,11 @@ func TestVideoTaskLedgerFailureNoReplay(t *testing.T) {
 	h, u := createMockVideo(t, l)
 	found, err := h.gatewayService.AudioTasks().RunOnce(t.Context())
 	require.True(t, found)
+	require.Error(t, err)
+	l.failTransition = false
+	_, err = h.gatewayService.AudioTasks().RunOnce(t.Context())
 	require.NoError(t, err)
+	require.Equal(t, "task", l.task.UpstreamID)
 	require.Equal(t, 1, u.calls)
 	require.False(t, l.released)
 }
@@ -184,4 +191,113 @@ func TestVideoTaskLegacyBindingMissingQuoteUnderTier(t *testing.T) {
 			require.Zero(t, upstream.calls)
 		}
 	}
+}
+
+func TestVideoTaskRelayAndConflictingSpec(t *testing.T) {
+	for _, path := range []string{"/v1/videos/task/content", "/videos/task/content", "/v1/videos/other/content", "//evil.test/videos/task/content", "/foo/videos/task/content", "https://evil.test/video.mp4", "https://evil.test/v1/videos/task/content", "https://api.x.ai/v1/videos/task/content"} {
+		t.Run(path, func(t *testing.T) {
+			l := &testAudioLedger{}
+			h, u := createMockVideo(t, l)
+			ok := path == "/v1/videos/task/content" || path == "/videos/task/content" || path == "https://api.x.ai/v1/videos/task/content"
+			body := strings.Replace(mockVideoDone, "https://vidgen.x.ai/demo.mp4?signature=secret", path, 1)
+			u.call = func(req *http.Request, id int64) (*http.Response, error) {
+				require.Equal(t, http.MethodGet, req.Method)
+				require.Equal(t, "Bearer test-key", req.Header.Get("Authorization"))
+				if strings.HasSuffix(req.URL.Path, "/content") {
+					require.True(t, ok)
+					return audioTaskResponse("download")
+				}
+				return audioTaskResponse(body)
+			}
+			_, err := h.gatewayService.AudioTasks().RunOnce(t.Context())
+			if !ok {
+				require.Error(t, err)
+				require.False(t, l.released)
+				return
+			}
+			require.NoError(t, err)
+			for _, download := range []bool{false, true} {
+				c, w := grokMediaSlotContext(t.Context(), false)
+				if download {
+					h.GrokVideoContent(c)
+					require.Equal(t, "download", w.Body.String())
+				} else {
+					h.GrokVideoStatus(c)
+				}
+				require.Equal(t, 200, w.Code)
+			}
+			require.Len(t, u.usage.created, 1)
+		})
+	}
+	for _, spec := range []string{"", ",\"duration\":5,\"resolution\":\"720p\"", ",\"duration\":20,\"resolution\":\"480p\"", ",\"duration\":0"} {
+		t.Run("conflict"+spec, func(t *testing.T) {
+			l := &testAudioLedger{}
+			h, u := createMockVideo(t, l)
+			body := strings.Replace(mockVideoDone, ",\"duration\":20,\"resolution\":\"720p\"", spec, 1)
+			u.call = func(req *http.Request, id int64) (*http.Response, error) { return audioTaskResponse(body) }
+			_, err := h.gatewayService.AudioTasks().RunOnce(t.Context())
+			require.NoError(t, err)
+			body = mockVideoDone
+			for _, download := range []bool{false, true} {
+				c, w := grokMediaSlotContext(t.Context(), false)
+				if download {
+					h.GrokVideoContent(c)
+				} else {
+					h.GrokVideoStatus(c)
+				}
+				require.NotEqual(t, 200, w.Code)
+			}
+			require.Len(t, u.usage.created, 1)
+		})
+	}
+}
+
+func TestVideoTaskAdminReconcile(t *testing.T) {
+	l := &testAudioLedger{failTransition: true}
+	h, u := createMockVideo(t, l)
+	l.failTransition = false
+	task := l.task
+	ref := task.Snapshot.ReconciliationID
+	r := gin.New()
+	var perm string
+	r.Use(func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 999})
+		c.Set(string(middleware.ContextKeyUserRole), service.RoleAdmin)
+		c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{KeyID: "test", Policy: adminaccess.Policy{GlobalPermissions: []string{perm}}}))
+	})
+	base := "/api/v1/admin/usage/video-tasks/"
+	r.GET(base+":ref", h.VideoTaskReconciliation)
+	r.POST(base+":ref/reconcile", h.ReconcileVideoTask)
+	send := func(in *service.VideoTaskRecovery, want int) string {
+		b, e := json.Marshal(in)
+		require.NoError(t, e)
+		method, path := http.MethodGet, base+ref
+		if in != nil {
+			method = http.MethodPost
+			path += "/reconcile"
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(string(b))))
+		require.Equal(t, want, w.Code, w.Body.String())
+		require.NotContains(t, w.Body.String(), "snapshot")
+		return w.Body.String()
+	}
+	perm = "usage.read"
+	send(nil, 403)
+	perm = "usage.video_tasks.read"
+	require.Contains(t, send(nil, 200), ref)
+	in := &service.VideoTaskRecovery{VideoTaskIdentity: service.VideoTaskIdentity{Protocol: task.VideoProtocol(), AccountID: task.AccountID, APIKeyID: task.APIKeyID, GroupID: task.GroupID, UserID: task.UserID}, Action: "bind", Confirmed: true, UpstreamID: "task"}
+	send(in, 403)
+	perm = "usage.video_tasks.reconcile"
+	in.UserID++
+	send(in, 409)
+	in.UserID--
+	in.UpstreamID = "wrong"
+	send(in, 409)
+	in.UpstreamID = "task"
+	send(in, 200)
+	send(in, 409)
+	require.Equal(t, "task", task.UpstreamID)
+	require.Equal(t, "test", task.Snapshot.Video.Decision.AdminKeyID)
+	require.Equal(t, 1, u.calls)
 }

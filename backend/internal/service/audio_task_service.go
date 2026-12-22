@@ -43,14 +43,15 @@ type AudioTaskSnapshot struct {
 }
 
 type AudioTask struct {
-	ID, UpstreamID, State                string
+	ID, UpstreamID, PublicID, State      string
 	UserID, APIKeyID, GroupID, AccountID int64
 	DurationMS                           int64
 	Snapshot                             AudioTaskSnapshot
 }
 
 type AudioTaskRepository interface {
-	FindVideo(context.Context, string, string) (*AudioTask, error)
+	FindVideo(context.Context, string, string, int64, int64, int64) (*AudioTask, error)
+	FindVideoReference(context.Context, string) (*AudioTask, error)
 	SaveVideo(context.Context, string, VideoTaskChange) (*AudioTask, error)
 	Insert(context.Context, *AudioTask) (bool, error)
 	Get(context.Context, string) (*AudioTask, error)
@@ -442,6 +443,15 @@ func (s *AudioTaskService) RunOnce(ctx context.Context) (bool, error) {
 		}
 		return true, err
 	}
+	if v := t.Snapshot.Video; v != nil && v.Preparing {
+		// An insert can commit without its acknowledgement. Only an armed
+		// attempt can issue a POST. Cancel an abandoned preparation by CAS.
+		current, e := s.saveVideo(ctx, t, VideoTaskChange{AbortPreparation: true})
+		if e != nil {
+			return true, e
+		}
+		return true, s.syncReservation(ctx, current)
+	}
 	renewErr := s.syncReservation(ctx, t)
 	if t.State == audioReady {
 		err = errors.Join(renewErr, s.settle(ctx, t))
@@ -451,6 +461,13 @@ func (s *AudioTaskService) RunOnce(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	if t.Snapshot.Video != nil && t.UpstreamID == "" {
+		if id := t.Snapshot.Video.CandidateID; id != "" {
+			_, e := s.AcceptVideo(ctx, t, id)
+			if e != nil {
+				report("video_binding_failed")
+			}
+			return true, errors.Join(e, renewErr)
+		}
 		report("unknown_create_outcome")
 		return true, renewErr
 	}

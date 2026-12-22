@@ -75,7 +75,18 @@ func sameAudioTaskUpstreamIdentity(a, b *service.AudioTask) bool {
 		a.UserID == b.UserID && a.APIKeyID == b.APIKeyID && a.GroupID == b.GroupID
 }
 
-func (l *testAudioLedger) FindVideo(_ context.Context, protocol, id string) (*service.AudioTask, error) {
+func (l *testAudioLedger) FindVideoReference(_ context.Context, ref string) (*service.AudioTask, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.tasks {
+		if v.Snapshot.ReconciliationID == ref {
+			t := *v
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+func (l *testAudioLedger) FindVideo(_ context.Context, protocol, id string, _, _, _ int64) (*service.AudioTask, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, v := range l.tasks {
@@ -93,12 +104,23 @@ func (l *testAudioLedger) SaveVideo(_ context.Context, id string, c service.Vide
 		l.transientBind = false
 		return nil, errors.New("transient bind failure")
 	}
-	if l.failTransition {
+	if l.failTransition && !c.Arm && !c.Unknown {
 		return nil, errors.New("video transition unavailable")
 	}
 	v := l.tasks[id]
 	if v.State == "pending" {
+		if c.Arm {
+			v.Snapshot.Video.Preparing = false
+		}
+		if c.Unknown {
+			v.Snapshot.Video.Unknown = true
+			v.Snapshot.Video.CandidateID = c.CandidateID
+		}
+		if c.Decision != nil {
+			v.Snapshot.Video.Decision = c.Decision
+		}
 		if c.UpstreamID != "" && v.UpstreamID == "" {
+			v.PublicID = c.UpstreamID
 			v.UpstreamID = c.UpstreamID
 		}
 		if c.Observation != nil {

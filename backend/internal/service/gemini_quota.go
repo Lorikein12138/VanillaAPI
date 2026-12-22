@@ -46,12 +46,13 @@ type GeminiQuotaPolicy struct {
 }
 
 type GeminiUsageTotals struct {
-	ProRequests   int64
-	FlashRequests int64
-	ProTokens     int64
-	FlashTokens   int64
-	ProCost       float64
-	FlashCost     float64
+	ProUnknownCount, FlashUnknownCount int64
+	ProRequests                        int64
+	FlashRequests                      int64
+	ProTokens                          int64
+	FlashTokens                        int64
+	ProCost                            float64
+	FlashCost                          float64
 }
 
 const geminiQuotaCacheTTL = time.Minute
@@ -417,10 +418,12 @@ func geminiAggregateUsage(stats []usagestats.ModelStat) GeminiUsageTotals {
 			totals.FlashRequests += stat.Requests
 			totals.FlashTokens += stat.TotalTokens
 			totals.FlashCost += stat.AccountCost
+			totals.FlashUnknownCount += stat.AccountCostUnknownCount
 		default:
 			totals.ProRequests += stat.Requests
 			totals.ProTokens += stat.TotalTokens
 			totals.ProCost += stat.AccountCost
+			totals.ProUnknownCount += stat.AccountCostUnknownCount
 		}
 	}
 	return totals

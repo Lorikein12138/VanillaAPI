@@ -281,6 +281,7 @@ func (r *usageLogRepository) GetAccountTodayStats(ctx context.Context, accountID
 			COUNT(*) as requests,
 			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens,
 			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown) AS account_cost_unknown_count,
 			COALESCE(SUM(total_cost), 0) as standard_cost,
 			COALESCE(SUM(actual_cost), 0) as user_cost
 		FROM usage_logs
@@ -296,6 +297,7 @@ func (r *usageLogRepository) GetAccountTodayStats(ctx context.Context, accountID
 		&stats.Requests,
 		&stats.Tokens,
 		&stats.Cost,
+		&stats.AccountCostUnknownCount,
 		&stats.StandardCost,
 		&stats.UserCost,
 	); err != nil {
@@ -311,6 +313,7 @@ func (r *usageLogRepository) GetAccountWindowStats(ctx context.Context, accountI
 			COUNT(*) as requests,
 			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens,
 			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown) AS account_cost_unknown_count,
 			COALESCE(SUM(total_cost), 0) as standard_cost,
 			COALESCE(SUM(actual_cost), 0) as user_cost
 		FROM usage_logs
@@ -326,6 +329,7 @@ func (r *usageLogRepository) GetAccountWindowStats(ctx context.Context, accountI
 		&stats.Requests,
 		&stats.Tokens,
 		&stats.Cost,
+		&stats.AccountCostUnknownCount,
 		&stats.StandardCost,
 		&stats.UserCost,
 	); err != nil {
@@ -348,6 +352,7 @@ func (r *usageLogRepository) GetAccountWindowStatsBatch(ctx context.Context, acc
 			COUNT(*) as requests,
 			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens,
 			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown) AS account_cost_unknown_count,
 			COALESCE(SUM(total_cost), 0) as standard_cost,
 			COALESCE(SUM(actual_cost), 0) as user_cost
 		FROM usage_logs
@@ -368,6 +373,7 @@ func (r *usageLogRepository) GetAccountWindowStatsBatch(ctx context.Context, acc
 			&stats.Requests,
 			&stats.Tokens,
 			&stats.Cost,
+			&stats.AccountCostUnknownCount,
 			&stats.StandardCost,
 			&stats.UserCost,
 		); err != nil {
@@ -478,7 +484,9 @@ func (r *usageLogRepository) GetGeminiUsageTotalsBatch(ctx context.Context, acco
 			COALESCE(SUM(CASE WHEN LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%' THEN (input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens) ELSE 0 END), 0) AS flash_tokens,
 			COALESCE(SUM(CASE WHEN LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%' THEN 0 ELSE (input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens) END), 0) AS pro_tokens,
 			COALESCE(SUM(CASE WHEN LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%' THEN CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1) ELSE 0 END), 0) AS flash_cost,
-			COALESCE(SUM(CASE WHEN LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%' THEN 0 ELSE CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1) END), 0) AS pro_cost
+			COALESCE(SUM(CASE WHEN LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%' THEN 0 ELSE CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1) END), 0) AS pro_cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown AND (LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%')) AS flash_unknown_count,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown AND NOT (LOWER(COALESCE(model, '')) LIKE '%flash%' OR LOWER(COALESCE(model, '')) LIKE '%lite%')) AS pro_unknown_count
 		FROM usage_logs
 		WHERE account_id = ANY($1) AND created_at >= $2 AND created_at < $3
 		GROUP BY account_id
@@ -500,6 +508,7 @@ func (r *usageLogRepository) GetGeminiUsageTotalsBatch(ctx context.Context, acco
 			&totals.ProTokens,
 			&totals.FlashCost,
 			&totals.ProCost,
+			&totals.FlashUnknownCount, &totals.ProUnknownCount,
 		); err != nil {
 			return nil, err
 		}
@@ -799,6 +808,7 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			COALESCE(SUM(total_cost), 0) AS cost,
 			COALESCE(SUM(actual_cost), 0) AS actual_cost,
 			COALESCE(SUM(account_cost), 0) AS account_cost,
+			COUNT(*) FILTER (WHERE account_cost IS NULL) AS account_cost_unknown_count,
 			COALESCE(AVG(duration_ms), 0) AS avg_duration_ms
 		FROM scoped
 		GROUP BY GROUPING SETS (
@@ -822,6 +832,7 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			inboundGrouped, upstreamGrouped                                      int
 			inboundEndpoint, upstreamEndpoint                                    sql.NullString
 			requests, inputTokens, outputTokens, cacheCreationTokens, cacheReads int64
+			unknownCount                                                         int64
 			cost, actualCost, accountCost, averageDurationMs                     float64
 		)
 		if err := rows.Scan(
@@ -836,8 +847,7 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			&cacheReads,
 			&cost,
 			&actualCost,
-			&accountCost,
-			&averageDurationMs,
+			&accountCost, &unknownCount, &averageDurationMs,
 		); err != nil {
 			return nil, err
 		}
@@ -855,21 +865,22 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 			stats.TotalCost = cost
 			stats.TotalActualCost = actualCost
 			totalAccountCost = accountCost
+			stats.TotalAccountCostUnknownCount = unknownCount
 			stats.AverageDurationMs = averageDurationMs
 		case inboundGrouped == 0 && upstreamGrouped == 1:
 			stats.Endpoints = append(stats.Endpoints, EndpointStat{
 				Endpoint: inboundEndpoint.String, Requests: requests, TotalTokens: totalTokens,
-				Cost: cost, ActualCost: actualCost, AccountCost: accountCost,
+				Cost: cost, ActualCost: actualCost, AccountCost: accountCost, AccountCostUnknownCount: unknownCount,
 			})
 		case inboundGrouped == 1 && upstreamGrouped == 0:
 			stats.UpstreamEndpoints = append(stats.UpstreamEndpoints, EndpointStat{
 				Endpoint: upstreamEndpoint.String, Requests: requests, TotalTokens: totalTokens,
-				Cost: cost, ActualCost: actualCost, AccountCost: accountCost,
+				Cost: cost, ActualCost: actualCost, AccountCost: accountCost, AccountCostUnknownCount: unknownCount,
 			})
 		case inboundGrouped == 0 && upstreamGrouped == 0:
 			stats.EndpointPaths = append(stats.EndpointPaths, EndpointStat{
 				Endpoint: inboundEndpoint.String + " -> " + upstreamEndpoint.String,
-				Requests: requests, TotalTokens: totalTokens, Cost: cost, ActualCost: actualCost, AccountCost: accountCost,
+				Requests: requests, TotalTokens: totalTokens, Cost: cost, ActualCost: actualCost, AccountCost: accountCost, AccountCostUnknownCount: unknownCount,
 			})
 		}
 	}
@@ -915,7 +926,8 @@ func (r *usageLogRepository) getEndpointStatsByColumnWithFilters(ctx context.Con
 			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) AS total_tokens,
 			COALESCE(SUM(total_cost), 0) as cost,
 			COALESCE(SUM(actual_cost), 0) as actual_cost,
-			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as account_cost
+			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as account_cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown) AS account_cost_unknown_count
 		FROM usage_logs
 		WHERE created_at >= $1 AND created_at < $2
 	`, endpointColumn)
@@ -960,7 +972,7 @@ func (r *usageLogRepository) getEndpointStatsByColumnWithFilters(ctx context.Con
 	results = make([]EndpointStat, 0)
 	for rows.Next() {
 		var row EndpointStat
-		if err := rows.Scan(&row.Endpoint, &row.Requests, &row.TotalTokens, &row.Cost, &row.ActualCost, &row.AccountCost); err != nil {
+		if err := rows.Scan(&row.Endpoint, &row.Requests, &row.TotalTokens, &row.Cost, &row.ActualCost, &row.AccountCost, &row.AccountCostUnknownCount); err != nil {
 			return nil, err
 		}
 		results = append(results, row)
@@ -995,6 +1007,7 @@ func (r *usageLogRepository) GetAccountUsageStats(ctx context.Context, accountID
 			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as tokens,
 			COALESCE(SUM(total_cost), 0) as cost,
 			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as actual_cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown) AS account_cost_unknown_count,
 			COALESCE(SUM(actual_cost), 0) as user_cost
 		FROM usage_logs
 		WHERE account_id = $1 AND created_at >= $2 AND created_at < $3
@@ -1022,25 +1035,28 @@ func (r *usageLogRepository) GetAccountUsageStats(ctx context.Context, accountID
 		var tokens int64
 		var cost float64
 		var actualCost float64
+		var unknownCount int64
 		var userCost float64
-		if err = rows.Scan(&date, &requests, &tokens, &cost, &actualCost, &userCost); err != nil {
+		if err = rows.Scan(&date, &requests, &tokens, &cost, &actualCost, &unknownCount, &userCost); err != nil {
 			return nil, err
 		}
 		t, _ := time.Parse("2006-01-02", date)
 		history = append(history, AccountUsageHistory{
-			Date:       date,
-			Label:      t.Format("01/02"),
-			Requests:   requests,
-			Tokens:     tokens,
-			Cost:       cost,
-			ActualCost: actualCost,
-			UserCost:   userCost,
+			AccountCostUnknownCount: unknownCount,
+			Date:                    date,
+			Label:                   t.Format("01/02"),
+			Requests:                requests,
+			Tokens:                  tokens,
+			Cost:                    cost,
+			ActualCost:              actualCost,
+			UserCost:                userCost,
 		})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
 
+	var totalUnknown int64
 	var totalAccountCost, totalUserCost, totalStandardCost float64
 	var totalRequests, totalTokens int64
 	var highestCostDay, highestRequestDay *AccountUsageHistory
@@ -1048,6 +1064,7 @@ func (r *usageLogRepository) GetAccountUsageStats(ctx context.Context, accountID
 	for i := range history {
 		h := &history[i]
 		totalAccountCost += h.ActualCost
+		totalUnknown += h.AccountCostUnknownCount
 		totalUserCost += h.UserCost
 		totalStandardCost += h.Cost
 		totalRequests += h.Requests
@@ -1073,35 +1090,38 @@ func (r *usageLogRepository) GetAccountUsageStats(ctx context.Context, accountID
 	}
 
 	summary := AccountUsageSummary{
-		Days:              daysCount,
-		ActualDaysUsed:    actualDaysUsed,
-		TotalCost:         totalAccountCost,
-		TotalUserCost:     totalUserCost,
-		TotalStandardCost: totalStandardCost,
-		TotalRequests:     totalRequests,
-		TotalTokens:       totalTokens,
-		AvgDailyCost:      totalAccountCost / float64(actualDaysUsed),
-		AvgDailyUserCost:  totalUserCost / float64(actualDaysUsed),
-		AvgDailyRequests:  float64(totalRequests) / float64(actualDaysUsed),
-		AvgDailyTokens:    float64(totalTokens) / float64(actualDaysUsed),
-		AvgDurationMs:     avgDuration,
+		AccountCostUnknownCount: totalUnknown,
+		Days:                    daysCount,
+		ActualDaysUsed:          actualDaysUsed,
+		TotalCost:               totalAccountCost,
+		TotalUserCost:           totalUserCost,
+		TotalStandardCost:       totalStandardCost,
+		TotalRequests:           totalRequests,
+		TotalTokens:             totalTokens,
+		AvgDailyCost:            totalAccountCost / float64(actualDaysUsed),
+		AvgDailyUserCost:        totalUserCost / float64(actualDaysUsed),
+		AvgDailyRequests:        float64(totalRequests) / float64(actualDaysUsed),
+		AvgDailyTokens:          float64(totalTokens) / float64(actualDaysUsed),
+		AvgDurationMs:           avgDuration,
 	}
 
 	todayStr := timezone.Now().Format("2006-01-02")
 	for i := range history {
 		if history[i].Date == todayStr {
 			summary.Today = &struct {
-				Date     string  `json:"date"`
-				Cost     float64 `json:"cost"`
-				UserCost float64 `json:"user_cost"`
-				Requests int64   `json:"requests"`
-				Tokens   int64   `json:"tokens"`
+				AccountCostUnknownCount int64   `json:"account_cost_unknown_count,omitempty"`
+				Date                    string  `json:"date"`
+				Cost                    float64 `json:"cost"`
+				UserCost                float64 `json:"user_cost"`
+				Requests                int64   `json:"requests"`
+				Tokens                  int64   `json:"tokens"`
 			}{
-				Date:     history[i].Date,
-				Cost:     history[i].ActualCost,
-				UserCost: history[i].UserCost,
-				Requests: history[i].Requests,
-				Tokens:   history[i].Tokens,
+				Date:                    history[i].Date,
+				AccountCostUnknownCount: history[i].AccountCostUnknownCount,
+				Cost:                    history[i].ActualCost,
+				UserCost:                history[i].UserCost,
+				Requests:                history[i].Requests,
+				Tokens:                  history[i].Tokens,
 			}
 			break
 		}
@@ -1109,33 +1129,37 @@ func (r *usageLogRepository) GetAccountUsageStats(ctx context.Context, accountID
 
 	if highestCostDay != nil {
 		summary.HighestCostDay = &struct {
-			Date     string  `json:"date"`
-			Label    string  `json:"label"`
-			Cost     float64 `json:"cost"`
-			UserCost float64 `json:"user_cost"`
-			Requests int64   `json:"requests"`
+			AccountCostUnknownCount int64   `json:"account_cost_unknown_count,omitempty"`
+			Date                    string  `json:"date"`
+			Label                   string  `json:"label"`
+			Cost                    float64 `json:"cost"`
+			UserCost                float64 `json:"user_cost"`
+			Requests                int64   `json:"requests"`
 		}{
-			Date:     highestCostDay.Date,
-			Label:    highestCostDay.Label,
-			Cost:     highestCostDay.ActualCost,
-			UserCost: highestCostDay.UserCost,
-			Requests: highestCostDay.Requests,
+			Date:                    highestCostDay.Date,
+			AccountCostUnknownCount: highestCostDay.AccountCostUnknownCount,
+			Label:                   highestCostDay.Label,
+			Cost:                    highestCostDay.ActualCost,
+			UserCost:                highestCostDay.UserCost,
+			Requests:                highestCostDay.Requests,
 		}
 	}
 
 	if highestRequestDay != nil {
 		summary.HighestRequestDay = &struct {
-			Date     string  `json:"date"`
-			Label    string  `json:"label"`
-			Requests int64   `json:"requests"`
-			Cost     float64 `json:"cost"`
-			UserCost float64 `json:"user_cost"`
+			AccountCostUnknownCount int64   `json:"account_cost_unknown_count,omitempty"`
+			Date                    string  `json:"date"`
+			Label                   string  `json:"label"`
+			Requests                int64   `json:"requests"`
+			Cost                    float64 `json:"cost"`
+			UserCost                float64 `json:"user_cost"`
 		}{
-			Date:     highestRequestDay.Date,
-			Label:    highestRequestDay.Label,
-			Requests: highestRequestDay.Requests,
-			Cost:     highestRequestDay.ActualCost,
-			UserCost: highestRequestDay.UserCost,
+			Date:                    highestRequestDay.Date,
+			AccountCostUnknownCount: highestRequestDay.AccountCostUnknownCount,
+			Label:                   highestRequestDay.Label,
+			Requests:                highestRequestDay.Requests,
+			Cost:                    highestRequestDay.ActualCost,
+			UserCost:                highestRequestDay.UserCost,
 		}
 	}
 

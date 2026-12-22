@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const (
@@ -27,6 +28,9 @@ var errVideoConflict = errors.New("video task identity or state conflict")
 type VideoTask = AudioTask
 
 type VideoTaskSnapshot struct {
+	Preparing, Unknown                    bool
+	CandidateID                           string             `json:",omitempty"`
+	Decision                              *VideoTaskDecision `json:",omitempty"`
 	Protocol, AccountPlatform             string
 	Quote                                 VideoQuote
 	DailyLimit, WeeklyLimit, MonthlyLimit *float64
@@ -51,10 +55,20 @@ type VideoObservation struct {
 	ObservedAt      time.Time
 }
 
+type VideoTaskDecision struct {
+	Action     string
+	ActorID    int64
+	AdminKeyID string
+	At         time.Time
+}
+
 type VideoTaskChange struct {
-	UpstreamID  string
-	Observation *VideoObservation
-	Additional  *VideoSupplement
+	Arm, AbortPreparation, Unknown bool
+	CandidateID                    string
+	Decision                       *VideoTaskDecision
+	UpstreamID                     string
+	Observation                    *VideoObservation
+	Additional                     *VideoSupplement
 }
 
 func (t *AudioTask) VideoProtocol() string {
@@ -72,7 +86,7 @@ func WithVideoTask(ctx context.Context, t *VideoTask) context.Context {
 
 func videoTaskForRequest(ctx context.Context, account *Account, protocol, id string) (*VideoTask, error) {
 	t, _ := ctx.Value(videoTaskContextKey{}).(*VideoTask)
-	if t != nil && (t.VideoProtocol() != protocol || t.AccountID != account.ID || t.Snapshot.Video.AccountPlatform != account.Platform || t.Snapshot.OriginHash != audioTaskOrigin(account) || t.UpstreamID != id || !isSafeUpstreamPathSegment(id)) {
+	if t != nil && (t.VideoProtocol() != protocol || t.AccountID != account.ID || t.Snapshot.Video.AccountPlatform != account.Platform || t.Snapshot.OriginHash != audioTaskOrigin(account) || t.PublicID != id || !isSafeUpstreamPathSegment(t.UpstreamID) || !isSafeUpstreamPathSegment(id)) {
 		return nil, errVideoConflict
 	}
 	return t, nil
@@ -85,8 +99,8 @@ func (s *AudioTaskService) LookupVideo(ctx context.Context, protocol, id string,
 	if !isSafeUpstreamPathSegment(id) {
 		return nil, errVideoConflict
 	}
-	t, err := s.repo.FindVideo(ctx, protocol, id)
-	if t != nil && (t.VideoProtocol() != protocol || t.UpstreamID != id || t.UserID != userID || t.APIKeyID != keyID || t.GroupID != derefGroupID(groupID) || t.AccountID != t.Snapshot.Video.Quote.AccountID) {
+	t, err := s.repo.FindVideo(ctx, protocol, id, userID, keyID, derefGroupID(groupID))
+	if t != nil && (t.VideoProtocol() != protocol || t.PublicID != id || t.UserID != userID || t.APIKeyID != keyID || t.GroupID != derefGroupID(groupID) || t.AccountID != t.Snapshot.Video.Quote.AccountID) {
 		return nil, errVideoConflict
 	}
 	return t, err
@@ -154,38 +168,54 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 	}
 	t := newMediaTask(in, "video:"+uuid.NewString(), GrokVideoPendingBilling{CreatedAt: q.Input.PricingAt.UTC().Format(time.RFC3339Nano), AudioReservation: hold.SnapshotForTask()})
 	t.Snapshot.UserAgent, t.Snapshot.SessionID = "", ""
-	t.Snapshot.Video = &VideoTaskSnapshot{Protocol: protocol, AccountPlatform: a.Platform, Quote: *q, DailyLimit: key.Group.DailyLimitUSD, WeeklyLimit: key.Group.WeeklyLimitUSD, MonthlyLimit: key.Group.MonthlyLimitUSD}
+	t.Snapshot.Video = &VideoTaskSnapshot{Preparing: true, Protocol: protocol, AccountPlatform: a.Platform, Quote: *q, DailyLimit: key.Group.DailyLimitUSD, WeeklyLimit: key.Group.WeeklyLimitUSD, MonthlyLimit: key.Group.MonthlyLimitUSD}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	inserted, err := s.repo.Insert(ctx, t)
 	if err != nil {
-		inserted, err = s.repo.Insert(ctx, t)
+		retry, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		inserted, err = s.repo.Insert(retry, t)
+		done()
 	}
-	if err != nil {
-		return nil, err
-	}
-	if !inserted {
-		existing, err := s.repo.Get(ctx, t.ID)
-		if err != nil || existing == nil || existing.Snapshot.ReconciliationID != t.Snapshot.ReconciliationID {
-			return nil, errVideoConflict
+	if err != nil || !inserted {
+		check, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		existing, readErr := s.repo.Get(check, t.ID)
+		stop()
+		if readErr != nil || existing == nil || existing.Snapshot.ReconciliationID != t.Snapshot.ReconciliationID {
+			// A possibly committed preparation cannot be dispatched by the worker.
+			// If no decision can be read, it will be aborted by CAS on its due lease.
+			return nil, errors.Join(err, readErr, errVideoConflict)
 		}
 		t = existing
 	}
 	hold.DetachForTask()
+	ctx, finish := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer finish()
 	if err = s.syncReservation(ctx, t); err != nil {
-		// This POST has certainly not happened yet.
 		return nil, errors.Join(err, s.RejectVideo(ctx, t))
 	}
-	return t, nil
+	armed, err := s.saveVideo(ctx, t, VideoTaskChange{Arm: true})
+	if err != nil || armed.State != audioPending || armed.Snapshot.Video.Preparing {
+		return nil, errors.Join(err, errVideoConflict, s.RejectVideo(ctx, t))
+	}
+	return armed, nil
 }
 
 func (s *AudioTaskService) saveVideo(ctx context.Context, t *VideoTask, change VideoTaskChange) (*VideoTask, error) {
 	current, err := s.repo.SaveVideo(ctx, t.ID, change)
 	if err != nil {
-		current, err = s.repo.SaveVideo(ctx, t.ID, change)
-	}
-	if err != nil {
-		return nil, err
+		recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		current, err = s.repo.SaveVideo(recoverCtx, t.ID, change)
+		if err != nil {
+			check, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer stop()
+			previousErr := err
+			current, err = s.repo.Get(check, t.ID)
+			if err != nil || current == nil || (change.UpstreamID != "" && current.UpstreamID == "") {
+				return nil, errors.Join(err, previousErr)
+			}
+		}
 	}
 	if current == nil || current.ID != t.ID || current.VideoProtocol() != t.VideoProtocol() || current.Snapshot.ReconciliationID != t.Snapshot.ReconciliationID {
 		return nil, errVideoConflict
@@ -242,7 +272,7 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 		return err
 	}
 	winner := current.Snapshot.Video.Observation
-	if winner == nil || winner.Failed != o.Failed || winner.Count != o.Count {
+	if winner == nil || winner.Failed != o.Failed || winner.Count != o.Count || winner.DurationSeconds != o.DurationSeconds || winner.Resolution != o.Resolution || winner.InvalidSpec != o.InvalidSpec {
 		return errVideoConflict
 	}
 	return s.settle(ctx, current)
@@ -269,6 +299,10 @@ func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *Op
 		defer hold.HandlerDone()
 		current, err := s.saveVideo(ctx, t, VideoTaskChange{Additional: &VideoSupplement{Amount: delta, Hold: hold.SnapshotForTask()}})
 		if err != nil {
+			// The writer may have committed while every acknowledgement and read
+			// failed. Do not delete a hold that a peer may already be refreshing.
+			// A genuinely unclaimed candidate has a bounded Redis TTL.
+			hold.DetachForTask()
 			return err
 		}
 		if current.State == audioSettled {
@@ -276,14 +310,18 @@ func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *Op
 		}
 		extra := current.Snapshot.Video.Additional
 		if extra == nil || extra.Amount != delta {
+			hold.DetachForTask()
 			return errVideoConflict
 		}
 		if extra.Hold != nil && hold != nil && extra.Hold.RequestID == hold.requestID {
 			hold.DetachForTask()
 		}
-		if err = s.syncReservation(ctx, current); err != nil {
-			return err
-		}
+		t = current
+	}
+	// Under the row lock, restore the original and any committed supplement
+	// before each billing attempt, including retries by another process.
+	if err = s.syncReservation(ctx, t); err != nil {
+		return err
 	}
 	in.Result = &OpenAIForwardResult{RequestID: t.ID, Model: q.OriginalModel, BillingModel: q.Input.Model, UpstreamModel: q.UpstreamModel,
 		VideoQuote: q, VideoResolution: o.Resolution, VideoDurationSeconds: o.DurationSeconds, VideoCount: o.Count, VideoInvalidSpec: o.InvalidSpec,
@@ -295,10 +333,10 @@ func (s *AudioTaskService) pollVideo(ctx context.Context, t *VideoTask, a *Accou
 	ctx = WithVideoTask(ctx, t)
 	switch t.VideoProtocol() {
 	case VideoProtocolGrok:
-		_, err := s.gateway.ForwardGrokMedia(ctx, nil, a, GrokMediaEndpointVideoStatus, t.UpstreamID, nil, "")
+		_, err := s.gateway.ForwardGrokMedia(ctx, nil, a, GrokMediaEndpointVideoStatus, t.PublicID, nil, "")
 		return err
 	case VideoProtocolSeedance:
-		_, err := s.gateway.ForwardSeedance(ctx, nil, a, SeedanceEndpointStatus, SeedanceTaskKey(t.UpstreamID), nil)
+		_, err := s.gateway.ForwardSeedance(ctx, nil, a, SeedanceEndpointStatus, SeedanceTaskKey(t.PublicID), nil)
 		return err
 	default:
 		return errVideoConflict
@@ -307,7 +345,7 @@ func (s *AudioTaskService) pollVideo(ctx context.Context, t *VideoTask, a *Accou
 
 // Native status and content requests share this delivery gate. An unknown
 // status is safe to return only if it contains no consumable output.
-func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask, body []byte, content bool) error {
+func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask, account *Account, body []byte, content bool) error {
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return errVideoConflict
 	}
@@ -334,8 +372,7 @@ func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask,
 			o.Failed = true
 			break
 		}
-		parsed, err := url.Parse(artifact.String())
-		if artifact.Type != gjson.String || err != nil || parsed.Hostname() == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || seedanceAudioErrorPresent(body) {
+		if artifact.Type != gjson.String || !validNativeVideoURL(t, account, artifact.String()) || seedanceAudioErrorPresent(body) {
 			return errVideoConflict
 		}
 		o.Count = 1
@@ -366,6 +403,48 @@ func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask,
 	return nil
 }
 
+func validNativeVideoURL(t *VideoTask, account *Account, raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil {
+		return false
+	}
+	if t.VideoProtocol() == VideoProtocolSeedance {
+		return parsed.Hostname() != "" && (parsed.Scheme == "https" || parsed.Scheme == "http")
+	}
+	path := "/videos/" + t.UpstreamID + "/content"
+	if raw == path || raw == "/v1"+path {
+		return true
+	}
+	if parsed.Scheme != "https" || parsed.Hostname() == "" || (parsed.Port() != "" && parsed.Port() != "443") {
+		return false
+	}
+	if isGrokMediaVideoContentURL(raw, t.UpstreamID) {
+		base, err := url.Parse(account.GetGrokMediaBaseURL())
+		return err == nil && base.Scheme == "https" && strings.EqualFold(base.Hostname(), parsed.Hostname()) && (base.Port() == "" || base.Port() == "443") && (parsed.EscapedPath() == path || parsed.EscapedPath() == "/v1"+path)
+	}
+	return strings.EqualFold(parsed.Hostname(), "vidgen.x.ai") && !strings.HasSuffix(parsed.Path, "/content")
+}
+
+func rewriteVideoTaskIdentity(t *VideoTask, body []byte) ([]byte, error) {
+	if t.PublicID == t.UpstreamID {
+		return body, nil
+	}
+	paths := []string{"request_id", "id", "task_id", "data.id", "data.request_id", "data.task_id", "video.request_id", "video.task_id", "video.id"}
+	if t.VideoProtocol() == VideoProtocolSeedance {
+		paths = []string{"id"}
+	}
+	for _, path := range paths {
+		if gjson.GetBytes(body, path).String() == t.UpstreamID {
+			var err error
+			body, err = sjson.SetBytes(body, path, t.PublicID)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return body, nil
+}
+
 func hasVideoURL(v gjson.Result) bool {
 	if v.Type == gjson.String {
 		return strings.Contains(v.String(), "://")
@@ -378,18 +457,26 @@ func hasVideoURL(v gjson.Result) bool {
 }
 
 // DeliverVideoCreate binds the provider identity before exposing any bytes.
-func (s *AudioTaskService) DeliverVideoCreate(ctx context.Context, c *gin.Context, intent *VideoTask, result *OpenAIForwardResult) error {
+func (s *AudioTaskService) DeliverVideoCreate(ctx context.Context, c *gin.Context, intent *VideoTask, account *Account, result *OpenAIForwardResult) error {
 	id := videoCreateTaskID(result.VideoQuote.Endpoint, result.VideoResponseBody)
 	task, err := s.AcceptVideo(ctx, intent, id)
 	if err != nil {
 		if intent != nil {
+			s.MarkVideoUnknown(ctx, intent, id)
 			slog.Warn("video acceptance pending reconciliation", "task_ref", intent.Snapshot.ReconciliationID, "upstream_task_id", id)
 		}
 		return err
 	}
-	if err = s.observeNativeVideo(ctx, task, result.VideoResponseBody, false); err != nil {
+	if err = s.observeNativeVideo(ctx, task, account, result.VideoResponseBody, false); err != nil {
 		return err
 	}
-	writeGrokMediaResponse(c, &http.Response{Header: result.ResponseHeaders, StatusCode: result.VideoResponseStatus}, result.VideoResponseBody, s.gateway.responseHeaderFilter)
+	body, err := rewriteVideoTaskIdentity(task, result.VideoResponseBody)
+	if err != nil {
+		return err
+	}
+	if task.VideoProtocol() == VideoProtocolGrok {
+		body = rewriteGrokMediaVideoContentURLs(body, id, grokMediaContentProxyURL(c, task.PublicID))
+	}
+	writeGrokMediaResponse(c, &http.Response{Header: result.ResponseHeaders, StatusCode: result.VideoResponseStatus}, body, s.gateway.responseHeaderFilter)
 	return nil
 }

@@ -462,7 +462,8 @@ func (r *usageLogRepository) getModelStatsWithFiltersBySource(ctx context.Contex
 			COALESCE(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens), 0) as total_tokens,
 			COALESCE(SUM(total_cost), 0) as cost,
 			COALESCE(SUM(actual_cost), 0) as actual_cost,
-			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as account_cost
+			COALESCE(SUM(CASE WHEN account_stats_cost_unknown THEN NULL ELSE COALESCE(account_stats_cost, total_cost) END * COALESCE(account_rate_multiplier, 1)), 0) as account_cost,
+			COUNT(*) FILTER (WHERE account_stats_cost_unknown) AS account_cost_unknown_count
 		FROM usage_logs
 		WHERE created_at >= $1 AND created_at < $2
 	`, modelExpr)
@@ -538,7 +539,8 @@ func (r *usageLogRepository) getGroupStatsWithFilters(ctx context.Context, start
 			COALESCE(SUM(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens), 0) as total_tokens,
 			COALESCE(SUM(ul.total_cost), 0) as cost,
 			COALESCE(SUM(ul.actual_cost), 0) as actual_cost,
-			COALESCE(SUM(CASE WHEN ul.account_stats_cost_unknown THEN NULL ELSE COALESCE(ul.account_stats_cost, ul.total_cost) END * COALESCE(ul.account_rate_multiplier, 1)), 0) as account_cost
+			COALESCE(SUM(CASE WHEN ul.account_stats_cost_unknown THEN NULL ELSE COALESCE(ul.account_stats_cost, ul.total_cost) END * COALESCE(ul.account_rate_multiplier, 1)), 0) as account_cost,
+			COUNT(*) FILTER (WHERE ul.account_stats_cost_unknown) AS account_cost_unknown_count
 		FROM usage_logs ul
 		LEFT JOIN groups g ON g.id = ul.group_id
 		WHERE ul.created_at >= $1 AND ul.created_at < $2
@@ -600,6 +602,7 @@ func (r *usageLogRepository) getGroupStatsWithFilters(ctx context.Context, start
 			&row.Cost,
 			&row.ActualCost,
 			&row.AccountCost,
+			&row.AccountCostUnknownCount,
 		); err != nil {
 			return nil, err
 		}
@@ -624,7 +627,8 @@ func (r *usageLogRepository) GetUserBreakdownStats(ctx context.Context, startTim
 			COALESCE(SUM(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens), 0) as total_tokens,
 			COALESCE(SUM(ul.total_cost), 0) as cost,
 			COALESCE(SUM(ul.actual_cost), 0) as actual_cost,
-			COALESCE(SUM(CASE WHEN ul.account_stats_cost_unknown THEN NULL ELSE COALESCE(ul.account_stats_cost, ul.total_cost) END * COALESCE(ul.account_rate_multiplier, 1)), 0) as account_cost
+			COALESCE(SUM(CASE WHEN ul.account_stats_cost_unknown THEN NULL ELSE COALESCE(ul.account_stats_cost, ul.total_cost) END * COALESCE(ul.account_rate_multiplier, 1)), 0) as account_cost,
+			COUNT(*) FILTER (WHERE ul.account_stats_cost_unknown) AS account_cost_unknown_count
 		FROM usage_logs ul
 		LEFT JOIN users u ON u.id = ul.user_id
 		WHERE ul.created_at >= $1 AND ul.created_at < $2
@@ -707,6 +711,7 @@ func (r *usageLogRepository) GetUserBreakdownStats(ctx context.Context, startTim
 			&row.Cost,
 			&row.ActualCost,
 			&row.AccountCost,
+			&row.AccountCostUnknownCount,
 		); err != nil {
 			return nil, err
 		}
@@ -787,6 +792,7 @@ func scanModelStatsRows(rows *sql.Rows) ([]ModelStat, error) {
 			&row.Cost,
 			&row.ActualCost,
 			&row.AccountCost,
+			&row.AccountCostUnknownCount,
 		); err != nil {
 			return nil, err
 		}

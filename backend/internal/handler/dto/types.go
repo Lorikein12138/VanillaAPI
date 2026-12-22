@@ -670,6 +670,9 @@ type UsageLog struct {
 	ImageCount                  int            `json:"image_count"`
 	AudioDurationMS             *int64         `json:"audio_duration_ms,omitempty"`
 	AudioReferenceVideo         *bool          `json:"audio_reference_video,omitempty"`
+	VideoCount                  int            `json:"video_count,omitempty"`
+	VideoResolution             *string        `json:"video_resolution,omitempty"`
+	VideoDurationSeconds        *int           `json:"video_duration_seconds,omitempty"`
 	VideoRequestResolution      *string        `json:"video_request_resolution,omitempty"`
 	VideoRequestDurationSeconds *int           `json:"video_request_duration_seconds,omitempty"`
 	VideoPricingUnit            *string        `json:"video_pricing_unit,omitempty"`

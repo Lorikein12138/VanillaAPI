@@ -66,7 +66,7 @@ func TestGetUserBreakdownStatsRequestTypeIncludesLegacyFallback(t *testing.T) {
 		WithArgs(start, end, requestType).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"user_id", "email", "requests", "input_tokens", "output_tokens",
-			"cache_tokens", "total_tokens", "cost", "actual_cost", "account_cost",
+			"cache_tokens", "total_tokens", "cost", "actual_cost", "account_cost", "account_cost_unknown_count",
 		}))
 
 	rows, err := repo.GetUserBreakdownStats(context.Background(), start, end, usagestats.UserBreakdownDimension{
@@ -89,7 +89,7 @@ func TestGetUserBreakdownStatsFiltersNativeCompactionV2(t *testing.T) {
 		WithArgs(start, end, true).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"user_id", "email", "requests", "input_tokens", "output_tokens",
-			"cache_tokens", "total_tokens", "cost", "actual_cost", "account_cost",
+			"cache_tokens", "total_tokens", "cost", "actual_cost", "account_cost", "account_cost_unknown_count",
 		}))
 
 	rows, err := repo.GetUserBreakdownStats(context.Background(), start, end, usagestats.UserBreakdownDimension{

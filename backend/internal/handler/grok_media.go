@@ -543,6 +543,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 						InboundEndpoint: GetInboundEndpoint(c), UpstreamEndpoint: GetUpstreamEndpoint(c, account.Platform),
 						IPAddress: ip.GetClientIP(c), RequestPayloadHash: service.HashUsageRequestPayload(body), QuotaPlatform: quotaPlatform,
 					}, quote, videoReservation)
+					if intent != nil {
+						c.Header("X-Video-Task-Ref", intent.Snapshot.ReconciliationID)
+					}
 				}
 				return videoAdmissionErr
 			})
@@ -575,6 +578,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				if intent != nil {
 					if unknownVideoCreate.UpstreamTaskID != "" {
 						_, err = tasks.AcceptVideo(requestCtx, intent, unknownVideoCreate.UpstreamTaskID)
+					}
+					if err != nil {
+						tasks.MarkVideoUnknown(requestCtx, intent, unknownVideoCreate.UpstreamTaskID)
 					}
 					reqLog.Warn("video.create_outcome_unknown", zap.String("task_ref", intent.Snapshot.ReconciliationID), zap.Int64("account_id", account.ID), zap.String("upstream_task_id", unknownVideoCreate.UpstreamTaskID), zap.Int("upstream_status", unknownVideoCreate.StatusCode), zap.Bool("bound", err == nil))
 				}
@@ -701,7 +707,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 
 		h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, result), true, nil)
 		if result.VideoQuote != nil {
-			if err = tasks.DeliverVideoCreate(requestCtx, c, intent, result); err != nil {
+			if err = tasks.DeliverVideoCreate(requestCtx, c, intent, account, result); err != nil {
 				h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video settlement pending")
 			}
 			return

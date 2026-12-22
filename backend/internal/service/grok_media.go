@@ -692,6 +692,10 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	if err != nil {
 		return nil, err
 	}
+	publicID := requestID
+	if videoTask != nil {
+		requestID = videoTask.UpstreamID
+	}
 	token, _, err := s.getRequestCredential(ctx, c, account)
 	if err != nil {
 		return nil, err
@@ -883,14 +887,18 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	if endpoint == GrokMediaEndpointVideoStatus {
 		if videoTask != nil {
-			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, respBody, false); err != nil {
+			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, account, respBody, false); err != nil {
+				return nil, err
+			}
+			respBody, err = rewriteVideoTaskIdentity(videoTask, respBody)
+			if err != nil {
 				return nil, err
 			}
 		}
 		respBody = rewriteGrokMediaVideoContentURLs(
 			respBody,
 			requestID,
-			grokMediaContentProxyURL(c, requestID),
+			grokMediaContentProxyURL(c, publicID),
 		)
 	}
 	if videoQuote == nil {
@@ -1000,7 +1008,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	}
 
 	if task, _ := ctx.Value(videoTaskContextKey{}).(*VideoTask); task != nil {
-		if err = s.audioTasks.observeNativeVideo(ctx, task, statusBody, true); err != nil {
+		if err = s.audioTasks.observeNativeVideo(ctx, task, account, statusBody, true); err != nil {
 			return nil, err
 		}
 	}

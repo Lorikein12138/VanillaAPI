@@ -450,8 +450,10 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 		return
 	}
 	stats.TotalAccountCost = nil
+	stats.TotalAccountCostUnknownCount = 0
 	for i := range stats.Endpoints {
 		stats.Endpoints[i].AccountCost = 0
+		stats.Endpoints[i].AccountCostUnknownCount = 0
 	}
 	stats.UpstreamEndpoints = nil
 	stats.EndpointPaths = nil

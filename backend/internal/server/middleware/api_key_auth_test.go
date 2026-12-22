@@ -1514,8 +1514,9 @@ type authAudioTaskLedger struct {
 	task service.AudioTask
 }
 
-func (r *authAudioTaskLedger) FindVideo(_ context.Context, protocol, id string) (*service.AudioTask, error) {
+func (r *authAudioTaskLedger) FindVideo(_ context.Context, protocol, id string, _, _, _ int64) (*service.AudioTask, error) {
 	if r.task.VideoProtocol() == protocol && r.task.UpstreamID == id {
+		r.task.PublicID = id
 		return &r.task, nil
 	}
 	return nil, nil
