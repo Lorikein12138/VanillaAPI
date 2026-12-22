@@ -24,10 +24,10 @@ const (
 func isMigrationAfterV0219(name string) bool {
 	switch name {
 	case baselineV0232ImagePrice8KMigration, baselineV0220MCPOAuthMigration, baselineGroupDisplayMigration, baselineV0221CostIndexMigration, baselineV0221CacheTTLMigration, advisorRequestIDMigration, baselineV0228OllamaCloudMonitorMigration, extendedMediaResolutionPricingMigration, groupModelTypeMigration, groupDisplayPlatformMigration, groupDisplayPlatformIconsMigration, referenceImagePricingMigration,
-		audioDurationPricingMigration, audioGenerationTasksMigration, channelOriginalCurrencyMigration, modelPlazaOriginalPriceSourceMigration, supportTicketMigration, videoRequestPriceTiersMigration:
+		audioDurationPricingMigration, audioGenerationTasksMigration, channelOriginalCurrencyMigration, modelPlazaOriginalPriceSourceMigration, supportTicketMigration:
 		return true
 	default:
-		return name == baselineV0223UltrafastMultiplierMigration || (isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration) || isV0222UpstreamMigration(name)
+		return name == baselineV0223UltrafastMultiplierMigration || (isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration) || isV0222UpstreamMigration(name) || isVideoTaskMigration(name)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestBaselineV0221MigrationIdentity(t *testing.T) {
 	actual = slices.DeleteFunc(actual, func(name string) bool {
 		return name == baselineV0232ImagePrice8KMigration || name == advisorRequestIDMigration || name == baselineV0223UltrafastMultiplierMigration || name == baselineV0228OllamaCloudMonitorMigration ||
 			name == extendedMediaResolutionPricingMigration || name == groupModelTypeMigration || name == groupDisplayPlatformMigration || name == groupDisplayPlatformIconsMigration || name == referenceImagePricingMigration ||
-			name == audioDurationPricingMigration || name == audioGenerationTasksMigration || name == channelOriginalCurrencyMigration || name == modelPlazaOriginalPriceSourceMigration || name == supportTicketMigration || name == videoRequestPriceTiersMigration ||
+			name == audioDurationPricingMigration || name == audioGenerationTasksMigration || name == channelOriginalCurrencyMigration || name == modelPlazaOriginalPriceSourceMigration || name == supportTicketMigration || isVideoTaskMigration(name) ||
 			(isAccountTempUnschedulableMigration(name) || name == groupLifecycleMigration) || isV0222UpstreamMigration(name)
 	})
 	require.Equal(t, expected, actual)

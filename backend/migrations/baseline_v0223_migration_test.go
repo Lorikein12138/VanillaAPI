@@ -30,8 +30,15 @@ const (
 	modelPlazaOriginalPriceSourceMigration      = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                      = "265_support_tickets.sql"
 	videoRequestPriceTiersMigration             = "266_video_request_price_tiers.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 16
+	videoGenerationTasksMigration               = "267_video_generation_tasks.sql"
+	videoBillingMetadataMigration               = "268_video_billing_metadata.sql"
+	videoTaskOwnershipMigration                 = "269_video_task_ownership.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 19
 )
+
+func isVideoTaskMigration(name string) bool {
+	return name == videoRequestPriceTiersMigration || name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration
+}
 
 func isAccountTempUnschedulableMigration(name string) bool {
 	return name == accountTempUnschedulableProtectionMigration || name == accountTempUnschedulableRevisionMigration
@@ -58,7 +65,10 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		modelPlazaOriginalPriceSourceMigration,
 		supportTicketMigration,
 		videoRequestPriceTiersMigration,
-	}, names[len(names)-16:])
+		videoGenerationTasksMigration,
+		videoBillingMetadataMigration,
+		videoTaskOwnershipMigration,
+	}, names[len(names)-19:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -67,6 +77,20 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 	require.NoError(t, err)
 	sum = sha256.Sum256(data)
 	require.Equal(t, "33b93cd085c5667f93d79fc2535779396765e9e5abf054f092e2473075f587e5", hex.EncodeToString(sum[:]))
+}
+
+func TestVideoTaskMigrationIdentity(t *testing.T) {
+	for name, want := range map[string]string{
+		videoRequestPriceTiersMigration: "d430c6448a52c75ba05357fdf0db57103ef07d972787917dcc04f45f949cf1de",
+		videoGenerationTasksMigration:   "978971055837f0be32b7335758d8afced0360524dc2a320e105ad9f5075d0a23",
+		videoBillingMetadataMigration:   "703e1f7ccd31edef6260a8d607897035644190e9cb188a3fabe2d6b0ab1c2891",
+		videoTaskOwnershipMigration:     "e5a6630f5d6c8a97b604349b7c258adfb1d931910f98feccf9b65f340b6ca57b",
+	} {
+		data, err := FS.ReadFile(name)
+		require.NoError(t, err)
+		sum := sha256.Sum256(data)
+		require.Equal(t, want, hex.EncodeToString(sum[:]), name)
+	}
 }
 func TestBaselineV0228MigrationIdentity(t *testing.T) {
 	content, err := FS.ReadFile(baselineV0228OllamaCloudMonitorMigration)
