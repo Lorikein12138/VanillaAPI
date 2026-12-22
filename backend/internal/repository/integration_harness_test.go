@@ -263,7 +263,13 @@ func testEntSQLTx(t *testing.T) (*dbent.Client, *sql.Tx) {
 
 func testRedis(t *testing.T) *redisclient.Client {
 	t.Helper()
+	return testRedisClients(t, 1)[0]
+}
 
+// Clients share one isolated keyspace, but retain separate connection pools
+// for tests modeling independent workers connected to the same Redis server.
+func testRedisClients(t *testing.T, count int) []*redisclient.Client {
+	t.Helper()
 	prefix := fmt.Sprintf(
 		"it:%s:%d:%d:",
 		sanitizeRedisNamespace(t.Name()),
@@ -271,9 +277,14 @@ func testRedis(t *testing.T) *redisclient.Client {
 		atomic.AddUint64(&redisNamespaceSeq, 1),
 	)
 
-	opts := *integrationRedis.Options()
-	rdb := redisclient.NewClient(&opts)
-	rdb.AddHook(prefixHook{prefix: prefix})
+	clients := make([]*redisclient.Client, count)
+	for i := range clients {
+		opts := *integrationRedis.Options()
+		rdb := redisclient.NewClient(&opts)
+		rdb.AddHook(prefixHook{prefix: prefix})
+		clients[i] = rdb
+		t.Cleanup(func() { _ = rdb.Close() })
+	}
 
 	t.Cleanup(func() {
 		ctx := context.Background()
@@ -292,10 +303,9 @@ func testRedis(t *testing.T) *redisclient.Client {
 			}
 		}
 
-		_ = rdb.Close()
 	})
 
-	return rdb
+	return clients
 }
 
 func assertTTLWithin(t *testing.T, ttl time.Duration, min, max time.Duration) {
