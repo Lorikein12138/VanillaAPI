@@ -1038,6 +1038,7 @@ func NewGatewayService(
 	}
 	if compositeResolver != nil {
 		compositeResolver.SetModelOwnershipResolver(svc.resolveCompositeModelOwnership)
+		compositeResolver.SetCompatibleVideoModelOwnershipResolver(svc.resolveCompatibleVideoModelOwnership)
 	}
 	svc.userGroupRateResolver = newUserGroupRateResolver(
 		userGroupRateRepo,
@@ -1878,6 +1879,14 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 		}
 	}
 
+	ownership = compositeOwnershipFromClaims(ownership, strongPlatforms, wildcardPlatforms)
+	if s.modelsListCache != nil {
+		s.modelsListCache.Set(cacheKey, cloneCompositeModelOwnership(ownership), s.modelsListCacheTTL)
+	}
+	return ownership, nil
+}
+
+func compositeOwnershipFromClaims(ownership CompositeModelOwnership, strongPlatforms, wildcardPlatforms map[string]struct{}) CompositeModelOwnership {
 	claimedPlatforms := strongPlatforms
 	requiredStrength := CompositeClaimExplicit
 	if len(claimedPlatforms) == 0 {
@@ -1904,10 +1913,7 @@ func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, gro
 			ownership.CandidatePlatforms = normalizeCompositeCandidatePlatforms(candidates)
 		}
 	}
-	if s.modelsListCache != nil {
-		s.modelsListCache.Set(cacheKey, cloneCompositeModelOwnership(ownership), s.modelsListCacheTTL)
-	}
-	return ownership, nil
+	return ownership
 }
 
 // cloneCompositeModelOwnership 复制候选平台切片：缓存值与调用方互不共享底层数组。

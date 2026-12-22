@@ -862,6 +862,7 @@ export default {
         imageSizeTiersAtLeastOne: '至少保留一个档位',
         videoGenerations: "兼容视频生成（FluxToken）",
         videoGenerationsDesc: "启用兼容上游的 /v1/video/generations 和任务状态、事件接口。连接测试仅查询 /v1/models，渠道主动探测不可用。",
+        videoGenerationsTestHint: "仅查询上游模型列表（GET /v1/models），不发送生成请求。",
         videoGenerationsEnable: "启用",
         videoGenerationsDisable: "禁用",
         videoGenerationsUnchanged: "保持现有设置",

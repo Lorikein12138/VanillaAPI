@@ -38,7 +38,8 @@ const (
 	videoGenerationTasksMigration            = "267_video_generation_tasks.sql"
 	videoBillingMetadataMigration            = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration              = "269_video_task_ownership.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 15
+	supportTicketMessageEditsMigration       = "270_support_ticket_message_edits.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 16
 )
 
 type baselineV0228MigrationRecord struct {
@@ -79,6 +80,8 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			}
 
 			var oldLedger map[string]baselineV0228MigrationRecord
+			var preFinalLedger map[string]baselineV0228MigrationRecord
+			var legacyTicketMessageID int64
 			var oldConfig string
 			var oldRows string
 			readOldRows := func() string {
@@ -119,7 +122,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				for _, name := range names {
 					if name != baselineV0232ImagePrice8KMigration && name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
 						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration &&
-						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration {
+						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration && name != supportTicketMessageEditsMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -145,7 +148,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				// Exercise the deployed audio-only schema, then the initial public-ID
 				// ledger, before applying the alias and source identity backfill.
 				for _, name := range names {
-					if name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration {
+					if name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration || name == supportTicketMessageEditsMigration {
 						continue
 					}
 					data, err := dbmigrations.FS.ReadFile(name)
@@ -153,6 +156,20 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 					prior[name] = &fstest.MapFile{Data: data}
 				}
 				require.NoError(t, applyMigrationsFS(ctx, db, prior))
+				// The deployed ticket schema exists at migration 265, before
+				// migration 270 adds editing metadata to existing message rows.
+				var ticketID int64
+				require.NoError(t, db.QueryRowContext(ctx, `
+					INSERT INTO support_tickets(number,user_id,category_id,category_name,subject,status,priority,last_sequence,last_public_sequence)
+					SELECT 'legacy-ticket',1,id,name,'Legacy subject','closed','normal',1,1 FROM support_ticket_categories WHERE seed_key='api'
+					RETURNING id`).Scan(&ticketID))
+				require.NoError(t, db.QueryRowContext(ctx, `
+					INSERT INTO support_ticket_messages(ticket_id,sequence,public_sequence,author_id,author_role,author_name,actor_scope,visibility,body)
+					VALUES($1,1,1,1,'user','Legacy owner','user:1','public','Legacy message') RETURNING id`, ticketID).Scan(&legacyTicketMessageID))
+				var editedColumnExists bool
+				require.NoError(t, db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.columns
+					WHERE table_schema='public' AND table_name='support_ticket_messages' AND column_name='edited_at')`).Scan(&editedColumnExists))
+				require.False(t, editedColumnExists)
 				_, err = db.ExecContext(ctx, `INSERT INTO audio_generation_tasks(task_id,upstream_id,user_id,api_key_id,group_id,account_id,snapshot,state,duration_ms) VALUES('legacy-audio','legacy-source',1,2,3,4,'{}','settled',5000)`)
 				require.NoError(t, err)
 				for _, name := range []string{videoGenerationTasksMigration, videoBillingMetadataMigration} {
@@ -163,6 +180,10 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, applyMigrationsFS(ctx, db, prior))
 				_, err = db.ExecContext(ctx, `INSERT INTO audio_generation_tasks(task_id,user_id,api_key_id,group_id,account_id,snapshot,state,duration_ms,video_protocol,video_id) VALUES('legacy-video',1,2,3,4,'{"Video":{"Protocol":"grok"}}','pending',NULL,'grok','legacy-job')`)
 				require.NoError(t, err)
+				preFinalLedger = readLedger()
+				require.Contains(t, preFinalLedger, supportTicketMigration)
+				require.NotContains(t, preFinalLedger, supportTicketMessageEditsMigration)
+				require.Len(t, preFinalLedger, currentMigrationCount-2)
 			}
 
 			require.NoError(t, ApplyMigrations(ctx, db))
@@ -170,6 +191,9 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			require.Len(t, after, currentMigrationCount)
 			for name, entry := range oldLedger {
 				require.Equal(t, entry, after[name], "Preserve checksum and applied_at for %s", name)
+			}
+			for name, entry := range preFinalLedger {
+				require.Equal(t, entry, after[name], "Preserve staged checksum and applied_at for %s", name)
 			}
 			migration, err := dbmigrations.FS.ReadFile(baselineV0228OllamaCloudMonitorMigration)
 			require.NoError(t, err)
@@ -202,6 +226,23 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			require.NoError(t, err)
 			ticketSum := sha256.Sum256([]byte(strings.TrimSpace(string(ticketMigration))))
 			require.Equal(t, hex.EncodeToString(ticketSum[:]), after[supportTicketMigration].Checksum)
+			editedMigration, err := dbmigrations.FS.ReadFile(supportTicketMessageEditsMigration)
+			require.NoError(t, err)
+			editedSum := sha256.Sum256([]byte(strings.TrimSpace(string(editedMigration))))
+			require.Equal(t, hex.EncodeToString(editedSum[:]), after[supportTicketMessageEditsMigration].Checksum)
+			require.False(t, after[supportTicketMessageEditsMigration].AppliedAt.IsZero())
+			var editedColumnValid bool
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.columns
+				WHERE table_schema='public' AND table_name='support_ticket_messages' AND column_name='edited_at'
+				AND data_type='timestamp with time zone' AND is_nullable='YES')`).Scan(&editedColumnValid))
+			require.True(t, editedColumnValid)
+			if upgrade {
+				var body string
+				var editedAt sql.NullTime
+				require.NoError(t, db.QueryRowContext(ctx, "SELECT body,edited_at FROM support_ticket_messages WHERE id=$1", legacyTicketMessageID).Scan(&body, &editedAt))
+				require.Equal(t, "Legacy message", body)
+				require.False(t, editedAt.Valid)
+			}
 			require.Contains(t, after, videoRequestPriceTiersMigration)
 			for _, name := range []string{videoGenerationTasksMigration, videoBillingMetadataMigration, videoTaskOwnershipMigration} {
 				data, err := dbmigrations.FS.ReadFile(name)

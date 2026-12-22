@@ -3904,14 +3904,18 @@
             </label>
           </div>
           <p class="input-hint">{{ t('admin.accounts.openai.endpointCapabilitiesDesc') }}</p>
-          <div class="mt-3 flex items-start justify-between gap-4">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.openai.videoGenerations') }}</label>
-              <p class="input-hint">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
-            </div>
-            <Toggle v-model="openAIVideoGenerationsEnabled" data-testid="openai-video-generations-enabled" :aria-label="t('admin.accounts.openai.videoGenerations')" />
-          </div>
         </div>
+      </div>
+
+      <div
+        v-if="(form.platform === 'openai' || form.platform === 'grok') && accountCategory === 'apikey'"
+        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div>
+          <label class="input-label mb-0">{{ t('admin.accounts.openai.videoGenerations') }}</label>
+          <p class="input-hint">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
+        </div>
+        <Toggle v-model="openAIVideoGenerationsEnabled" data-testid="openai-video-generations-enabled" :aria-label="t('admin.accounts.openai.videoGenerations')" />
       </div>
 
       <!-- OpenAI APIKey images: backfill b64_json from url -->
@@ -6210,6 +6214,9 @@ const handleClose = () => {
 
 const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknown> | undefined => {
   if (form.platform !== 'openai') {
+    if (form.platform === 'grok' && accountCategory.value === 'apikey' && openAIVideoGenerationsEnabled.value) {
+      return { ...base, openai_video_generations_enabled: true }
+    }
     return base
   }
 

@@ -32,6 +32,8 @@ const (
 	FieldVisibility = "visibility"
 	// FieldBody holds the string denoting the body field in the database.
 	FieldBody = "body"
+	// FieldEditedAt holds the string denoting the edited_at field in the database.
+	FieldEditedAt = "edited_at"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// EdgeTicket holds the string denoting the ticket edge name in mutations.
@@ -68,6 +70,7 @@ var Columns = []string{
 	FieldActorScope,
 	FieldVisibility,
 	FieldBody,
+	FieldEditedAt,
 	FieldCreatedAt,
 }
 
@@ -145,6 +148,11 @@ func ByVisibility(opts ...sql.OrderTermOption) OrderOption {
 // ByBody orders the results by the body field.
 func ByBody(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBody, opts...).ToFunc()
+}
+
+// ByEditedAt orders the results by the edited_at field.
+func ByEditedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEditedAt, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

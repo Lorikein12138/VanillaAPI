@@ -1254,7 +1254,7 @@
         </div>
       </div>
 
-      <div v-if="allOpenAIAPIKey" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+      <div v-if="allCompatibleVideoAPIKey" class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <label class="input-label" id="bulk-video-generations-label">{{ t('admin.accounts.openai.videoGenerations') }}</label>
         <p class="input-hint mb-2">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
         <Select v-model="openAIVideoGenerationsSetting" :options="openAIVideoGenerationsOptions" aria-labelledby="bulk-video-generations-label" data-testid="bulk-video-generations-select" />
@@ -1789,6 +1789,13 @@ const allOpenAIAPIKey = computed(() => {
   )
 })
 
+const allCompatibleVideoAPIKey = computed(() =>
+  targetSelectedPlatforms.value.length > 0 &&
+  targetSelectedPlatforms.value.every(p => p === 'openai' || p === 'grok') &&
+  targetSelectedTypes.value.length > 0 &&
+  targetSelectedTypes.value.every(t => t === 'apikey')
+)
+
 const allOpenAIVideoReadCapable = computed(() => {
   return (
     targetSelectedPlatforms.value.length === 1 &&
@@ -2283,7 +2290,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
     credentialsChanged = true
   }
 
-  if (allOpenAIAPIKey.value && openAIVideoGenerationsSetting.value !== 'unchanged') {
+  if (allCompatibleVideoAPIKey.value && openAIVideoGenerationsSetting.value !== 'unchanged') {
     ensureExtra().openai_video_generations_enabled = openAIVideoGenerationsSetting.value === 'enabled'
   }
 
@@ -2515,7 +2522,7 @@ const handleSubmit = async () => {
     (enableOpenAIIgnoreDefaultServiceTierDowngrade.value && allOpenAIAPIKey.value) ||
     (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) ||
     (enableOpenAIEndpointCapabilities.value && allOpenAIAPIKey.value) ||
-    (openAIVideoGenerationsSetting.value !== 'unchanged' && allOpenAIAPIKey.value) ||
+    (openAIVideoGenerationsSetting.value !== 'unchanged' && allCompatibleVideoAPIKey.value) ||
     (enableOpenAIAstraAudioMode.value && allOpenAIAPIKey.value) ||
     (enableOpenAIResponsesMode.value && allOpenAIAPIKey.value) ||
     enableModelRestriction.value ||

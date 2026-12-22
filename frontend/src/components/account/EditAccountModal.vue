@@ -2322,14 +2322,18 @@
             </label>
           </div>
           <p class="input-hint">{{ t('admin.accounts.openai.endpointCapabilitiesDesc') }}</p>
-          <div class="mt-3 flex items-start justify-between gap-4">
-            <div>
-              <label class="input-label mb-0">{{ t('admin.accounts.openai.videoGenerations') }}</label>
-              <p class="input-hint">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
-            </div>
-            <Toggle v-model="openAIVideoGenerationsEnabled" data-testid="openai-video-generations-enabled" :aria-label="t('admin.accounts.openai.videoGenerations')" />
-          </div>
         </div>
+      </div>
+
+      <div
+        v-if="(account?.platform === 'openai' || account?.platform === 'grok') && account?.type === 'apikey'"
+        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div>
+          <label class="input-label mb-0">{{ t('admin.accounts.openai.videoGenerations') }}</label>
+          <p class="input-hint">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
+        </div>
+        <Toggle v-model="openAIVideoGenerationsEnabled" data-testid="openai-video-generations-enabled" :aria-label="t('admin.accounts.openai.videoGenerations')" />
       </div>
 
       <!-- OpenAI APIKey images: backfill b64_json from url -->
@@ -5049,7 +5053,9 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
   editPlanType.value = ''
   openAICompactMode.value = 'auto'
-  openAIVideoGenerationsEnabled.value = false
+  openAIVideoGenerationsEnabled.value = newAccount.type === 'apikey' &&
+    (newAccount.platform === 'openai' || newAccount.platform === 'grok') &&
+    extra?.openai_video_generations_enabled === true
   openAIAstraAudioMode.value = 'auto'
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
@@ -6964,6 +6970,16 @@ const handleSubmit = async () => {
       }
       // Quota notify config
       writeQuotaNotifyToExtra(newExtra, 'update')
+      updatePayload.extra = newExtra
+    }
+
+    if (props.account.platform === 'grok' && props.account.type === 'apikey') {
+      const newExtra = { ...(updatePayload.extra || props.account.extra || {}) } as Record<string, unknown>
+      if (openAIVideoGenerationsEnabled.value) {
+        newExtra.openai_video_generations_enabled = true
+      } else {
+        delete newExtra.openai_video_generations_enabled
+      }
       updatePayload.extra = newExtra
     }
 

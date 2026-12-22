@@ -48010,6 +48010,7 @@ type SupportTicketMessageMutation struct {
 	actor_scope        *string
 	visibility         *string
 	body               *string
+	edited_at          *time.Time
 	created_at         *time.Time
 	clearedFields      map[string]struct{}
 	ticket             *int64
@@ -48518,6 +48519,55 @@ func (m *SupportTicketMessageMutation) ResetBody() {
 	m.body = nil
 }
 
+// SetEditedAt sets the "edited_at" field.
+func (m *SupportTicketMessageMutation) SetEditedAt(t time.Time) {
+	m.edited_at = &t
+}
+
+// EditedAt returns the value of the "edited_at" field in the mutation.
+func (m *SupportTicketMessageMutation) EditedAt() (r time.Time, exists bool) {
+	v := m.edited_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEditedAt returns the old "edited_at" field's value of the SupportTicketMessage entity.
+// If the SupportTicketMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SupportTicketMessageMutation) OldEditedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEditedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEditedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEditedAt: %w", err)
+	}
+	return oldValue.EditedAt, nil
+}
+
+// ClearEditedAt clears the value of the "edited_at" field.
+func (m *SupportTicketMessageMutation) ClearEditedAt() {
+	m.edited_at = nil
+	m.clearedFields[supportticketmessage.FieldEditedAt] = struct{}{}
+}
+
+// EditedAtCleared returns if the "edited_at" field was cleared in this mutation.
+func (m *SupportTicketMessageMutation) EditedAtCleared() bool {
+	_, ok := m.clearedFields[supportticketmessage.FieldEditedAt]
+	return ok
+}
+
+// ResetEditedAt resets all changes to the "edited_at" field.
+func (m *SupportTicketMessageMutation) ResetEditedAt() {
+	m.edited_at = nil
+	delete(m.clearedFields, supportticketmessage.FieldEditedAt)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *SupportTicketMessageMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -48669,7 +48719,7 @@ func (m *SupportTicketMessageMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SupportTicketMessageMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 11)
 	if m.ticket != nil {
 		fields = append(fields, supportticketmessage.FieldTicketID)
 	}
@@ -48696,6 +48746,9 @@ func (m *SupportTicketMessageMutation) Fields() []string {
 	}
 	if m.body != nil {
 		fields = append(fields, supportticketmessage.FieldBody)
+	}
+	if m.edited_at != nil {
+		fields = append(fields, supportticketmessage.FieldEditedAt)
 	}
 	if m.created_at != nil {
 		fields = append(fields, supportticketmessage.FieldCreatedAt)
@@ -48726,6 +48779,8 @@ func (m *SupportTicketMessageMutation) Field(name string) (ent.Value, bool) {
 		return m.Visibility()
 	case supportticketmessage.FieldBody:
 		return m.Body()
+	case supportticketmessage.FieldEditedAt:
+		return m.EditedAt()
 	case supportticketmessage.FieldCreatedAt:
 		return m.CreatedAt()
 	}
@@ -48755,6 +48810,8 @@ func (m *SupportTicketMessageMutation) OldField(ctx context.Context, name string
 		return m.OldVisibility(ctx)
 	case supportticketmessage.FieldBody:
 		return m.OldBody(ctx)
+	case supportticketmessage.FieldEditedAt:
+		return m.OldEditedAt(ctx)
 	case supportticketmessage.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	}
@@ -48828,6 +48885,13 @@ func (m *SupportTicketMessageMutation) SetField(name string, value ent.Value) er
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetBody(v)
+		return nil
+	case supportticketmessage.FieldEditedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEditedAt(v)
 		return nil
 	case supportticketmessage.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -48908,6 +48972,9 @@ func (m *SupportTicketMessageMutation) ClearedFields() []string {
 	if m.FieldCleared(supportticketmessage.FieldPublicSequence) {
 		fields = append(fields, supportticketmessage.FieldPublicSequence)
 	}
+	if m.FieldCleared(supportticketmessage.FieldEditedAt) {
+		fields = append(fields, supportticketmessage.FieldEditedAt)
+	}
 	return fields
 }
 
@@ -48924,6 +48991,9 @@ func (m *SupportTicketMessageMutation) ClearField(name string) error {
 	switch name {
 	case supportticketmessage.FieldPublicSequence:
 		m.ClearPublicSequence()
+		return nil
+	case supportticketmessage.FieldEditedAt:
+		m.ClearEditedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown SupportTicketMessage nullable field %s", name)
@@ -48959,6 +49029,9 @@ func (m *SupportTicketMessageMutation) ResetField(name string) error {
 		return nil
 	case supportticketmessage.FieldBody:
 		m.ResetBody()
+		return nil
+	case supportticketmessage.FieldEditedAt:
+		m.ResetEditedAt()
 		return nil
 	case supportticketmessage.FieldCreatedAt:
 		m.ResetCreatedAt()

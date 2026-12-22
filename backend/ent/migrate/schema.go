@@ -1762,6 +1762,7 @@ var (
 		{Name: "actor_scope", Type: field.TypeString, Size: 200},
 		{Name: "visibility", Type: field.TypeString, Size: 16},
 		{Name: "body", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "edited_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "created_at", Type: field.TypeTime, Default: map[string]schema.Expr{"postgres": "now()", "sqlite3": "CURRENT_TIMESTAMP"}, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "ticket_id", Type: field.TypeInt64},
 	}
@@ -1773,7 +1774,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "support_ticket_messages_support_tickets_messages",
-				Columns:    []*schema.Column{SupportTicketMessagesColumns[10]},
+				Columns:    []*schema.Column{SupportTicketMessagesColumns[11]},
 				RefColumns: []*schema.Column{SupportTicketsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -1782,17 +1783,17 @@ var (
 			{
 				Name:    "supportticketmessage_ticket_id_sequence",
 				Unique:  true,
-				Columns: []*schema.Column{SupportTicketMessagesColumns[10], SupportTicketMessagesColumns[1]},
+				Columns: []*schema.Column{SupportTicketMessagesColumns[11], SupportTicketMessagesColumns[1]},
 			},
 			{
 				Name:    "supportticketmessage_ticket_id_public_sequence",
 				Unique:  true,
-				Columns: []*schema.Column{SupportTicketMessagesColumns[10], SupportTicketMessagesColumns[2]},
+				Columns: []*schema.Column{SupportTicketMessagesColumns[11], SupportTicketMessagesColumns[2]},
 			},
 			{
 				Name:    "supportticketmessage_ticket_id_visibility_sequence",
 				Unique:  false,
-				Columns: []*schema.Column{SupportTicketMessagesColumns[10], SupportTicketMessagesColumns[7], SupportTicketMessagesColumns[1]},
+				Columns: []*schema.Column{SupportTicketMessagesColumns[11], SupportTicketMessagesColumns[7], SupportTicketMessagesColumns[1]},
 			},
 		},
 	}

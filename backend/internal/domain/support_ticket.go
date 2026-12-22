@@ -57,7 +57,7 @@ func ValidateTicketStatusChange(from, to string, admin bool, reason string) erro
 		}
 	}
 	if !admin {
-		if from != TicketClosed && (to == TicketClosed || from == TicketResolved && to == TicketPending) {
+		if (from != TicketClosed && to == TicketClosed) || ((from == TicketClosed || from == TicketResolved) && to == TicketPending) {
 			return nil
 		}
 		return ErrTicketForbidden
@@ -160,6 +160,7 @@ type TicketMessage struct {
 	Body             string             `json:"body"`
 	Visibility       string             `json:"visibility"`
 	CreatedAt        time.Time          `json:"created_at"`
+	EditedAt         *time.Time         `json:"edited_at,omitempty"`
 	Attachments      []TicketAttachment `json:"attachments"`
 }
 type TicketSummary struct {
@@ -196,6 +197,7 @@ type TicketDetail struct {
 }
 type TicketCreate struct {
 	CategoryID int64                  `json:"category_id"`
+	Priority   string                 `json:"priority,omitempty"`
 	Subject    string                 `json:"subject"`
 	Body       string                 `json:"body"`
 	UserID     int64                  `json:"user_id,omitempty"`
@@ -211,6 +213,12 @@ type TicketReply struct {
 	RequestID  string       `json:"request_id,omitempty"`
 	Files      []TicketFile `json:"-"`
 }
+type TicketEdit struct {
+	Version   int64  `json:"version"`
+	Text      string `json:"text"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
 type TicketUpdate struct {
 	Version        int64  `json:"version"`
 	Status         string `json:"status,omitempty"`

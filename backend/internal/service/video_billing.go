@@ -146,7 +146,10 @@ func LookupVideoModelPrice(prices map[string]map[string]float64, model, resoluti
 	if !ok || len(tierPrices) == 0 {
 		return nil
 	}
-	tier := NormalizeVideoBillingResolutionOrDefault(resolution)
+	tier, known := LookupVideoBillingResolution(resolution)
+	if !known {
+		tier = VideoBillingResolution480P
+	}
 	if price, ok := tierPrices[tier]; ok {
 		p := price
 		return &p

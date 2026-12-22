@@ -183,6 +183,26 @@ func (_u *SupportTicketMessageUpdate) SetNillableBody(v *string) *SupportTicketM
 	return _u
 }
 
+// SetEditedAt sets the "edited_at" field.
+func (_u *SupportTicketMessageUpdate) SetEditedAt(v time.Time) *SupportTicketMessageUpdate {
+	_u.mutation.SetEditedAt(v)
+	return _u
+}
+
+// SetNillableEditedAt sets the "edited_at" field if the given value is not nil.
+func (_u *SupportTicketMessageUpdate) SetNillableEditedAt(v *time.Time) *SupportTicketMessageUpdate {
+	if v != nil {
+		_u.SetEditedAt(*v)
+	}
+	return _u
+}
+
+// ClearEditedAt clears the value of the "edited_at" field.
+func (_u *SupportTicketMessageUpdate) ClearEditedAt() *SupportTicketMessageUpdate {
+	_u.mutation.ClearEditedAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *SupportTicketMessageUpdate) SetCreatedAt(v time.Time) *SupportTicketMessageUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -351,6 +371,12 @@ func (_u *SupportTicketMessageUpdate) sqlSave(ctx context.Context) (_node int, e
 	}
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(supportticketmessage.FieldBody, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EditedAt(); ok {
+		_spec.SetField(supportticketmessage.FieldEditedAt, field.TypeTime, value)
+	}
+	if _u.mutation.EditedAtCleared() {
+		_spec.ClearField(supportticketmessage.FieldEditedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(supportticketmessage.FieldCreatedAt, field.TypeTime, value)
@@ -602,6 +628,26 @@ func (_u *SupportTicketMessageUpdateOne) SetNillableBody(v *string) *SupportTick
 	return _u
 }
 
+// SetEditedAt sets the "edited_at" field.
+func (_u *SupportTicketMessageUpdateOne) SetEditedAt(v time.Time) *SupportTicketMessageUpdateOne {
+	_u.mutation.SetEditedAt(v)
+	return _u
+}
+
+// SetNillableEditedAt sets the "edited_at" field if the given value is not nil.
+func (_u *SupportTicketMessageUpdateOne) SetNillableEditedAt(v *time.Time) *SupportTicketMessageUpdateOne {
+	if v != nil {
+		_u.SetEditedAt(*v)
+	}
+	return _u
+}
+
+// ClearEditedAt clears the value of the "edited_at" field.
+func (_u *SupportTicketMessageUpdateOne) ClearEditedAt() *SupportTicketMessageUpdateOne {
+	_u.mutation.ClearEditedAt()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *SupportTicketMessageUpdateOne) SetCreatedAt(v time.Time) *SupportTicketMessageUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -800,6 +846,12 @@ func (_u *SupportTicketMessageUpdateOne) sqlSave(ctx context.Context) (_node *Su
 	}
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(supportticketmessage.FieldBody, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EditedAt(); ok {
+		_spec.SetField(supportticketmessage.FieldEditedAt, field.TypeTime, value)
+	}
+	if _u.mutation.EditedAtCleared() {
+		_spec.ClearField(supportticketmessage.FieldEditedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(supportticketmessage.FieldCreatedAt, field.TypeTime, value)

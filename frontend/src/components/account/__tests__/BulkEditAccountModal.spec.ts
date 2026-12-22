@@ -462,8 +462,8 @@ describe('BulkEditAccountModal', () => {
     expect(oauth.find('#bulk-edit-openai-responses-mode-enabled').exists()).toBe(false)
   })
 
-  it('批量启用兼容视频时不修改文本端点能力或倍率探测设置', async () => {
-    const wrapper = mountModal({ selectedPlatforms: ['openai'], selectedTypes: ['apikey'] })
+  it.each([['openai'], ['grok'], ['openai', 'grok']] as const)('enables compatible video for %s without changing text capabilities or billing probes', async (...platforms) => {
+    const wrapper = mountModal({ selectedPlatforms: [...platforms], selectedTypes: ['apikey'] })
     const select = wrapper.getComponent('[data-testid="bulk-video-generations-select"]')
     select.vm.$emit('update:modelValue', 'enabled')
     await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')

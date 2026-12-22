@@ -59,3 +59,8 @@ func TestResolvedTicketRequiresExplicitReopen(t *testing.T) {
 	require.Error(t, err)
 	require.NoError(t, ValidateTicketStatusChange("resolved", "pending", true, "reopen"))
 }
+func TestClosedTicketUserReopen(t *testing.T) {
+	require.NoError(t, ValidateTicketStatusChange("closed", "pending", false, "still needs help"))
+	require.Error(t, ValidateTicketStatusChange("closed", "in_progress", false, "still needs help"))
+	require.Error(t, ValidateTicketStatusChange("closed", "pending", false, ""))
+}

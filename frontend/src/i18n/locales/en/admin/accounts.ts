@@ -738,6 +738,7 @@ export default {
         imageSizeTiersAtLeastOne: 'Keep at least one tier',
         videoGenerations: "Compatible video generation (FluxToken)",
         videoGenerationsDesc: "Enables /v1/video/generations and task status/events for compatible upstreams. Connection testing only reads /v1/models; active channel probes are unavailable.",
+        videoGenerationsTestHint: "Checks the upstream model catalog (GET /v1/models) without sending a generation request.",
         videoGenerationsEnable: "Enable",
         videoGenerationsDisable: "Disable",
         videoGenerationsUnchanged: "Keep current setting",

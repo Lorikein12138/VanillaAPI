@@ -481,7 +481,7 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 	if account == nil {
 		return "account_nil"
 	}
-	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
+	if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount && requiredCapability != OpenAIEndpointCapabilityVideoGenerations {
 		if publicModel, modelOK := RequestedPublicModelFromContext(ctx); modelOK && !CompositeAccountMeetsClaimTier(ctx, account, publicModel) {
 			return "account_model_not_owned"
 		}
@@ -525,7 +525,7 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 			return "quota_auto_pause"
 		}
 	}
-	if requestedModel != "" && requiredCapability == OpenAIEndpointCapabilityVideoGenerations && !account.isModelMappingSupported(requestedModel) {
+	if requestedModel != "" && requiredCapability == OpenAIEndpointCapabilityVideoGenerations && !compatibleVideoSchedulingModelSupported(ctx, account, requestedModel) {
 		return "model_not_supported"
 	}
 	if requestedModel != "" && requiredCapability != OpenAIEndpointCapabilityVideoGenerations && !openAISchedulingModelSupported(ctx, account, requestedModel, requireCompact) {

@@ -70,6 +70,12 @@ func setupTicketPostgres(t *testing.T) (*sql.DB, service.TicketRepository) {
 		_, err = db.Exec(string(migration))
 		require.NoError(t, err)
 	}
+	editMigration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "270_support_ticket_message_edits.sql"))
+	require.NoError(t, err)
+	for range 2 {
+		_, err = db.Exec(string(editMigration))
+		require.NoError(t, err)
+	}
 	var count int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM support_ticket_categories").Scan(&count))
 	require.Equal(t, 6, count)
@@ -105,7 +111,7 @@ func TestPostgresTicketIsolationAndReadSequences(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, owner.Messages, 1)
 	require.Empty(t, owner.Events)
-	require.Empty(t, owner.Priority)
+	require.Equal(t, "normal", owner.Priority)
 	require.Nil(t, owner.Assignee)
 	require.False(t, owner.Unread)
 	require.Equal(t, d.UpdatedAt, owner.UpdatedAt)

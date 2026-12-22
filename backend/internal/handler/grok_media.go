@@ -72,6 +72,26 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		h.errorResponse(c, http.StatusUnauthorized, "authentication_error", "Invalid API key")
 		return
 	}
+	if endpoint.IsCompatibleVideo() && apiKey.Group != nil {
+		if service.IsCompatibleVideoPlatform(apiKey.Group.Platform) {
+			platform = apiKey.Group.Platform
+		}
+		if endpoint == service.CompatibleVideoCreate && apiKey.Group.Platform == service.PlatformComposite {
+			// Text-oriented name detection can classify a video model under
+			// its original vendor, even when its endpoint is served by a relay.
+			// Explicit routes and account ownership remain authoritative.
+			if source, _ := service.CompositeRouteSourceFromContext(c.Request.Context()); source == service.CompositeRouteSourceDetector {
+				c.Request = c.Request.WithContext(service.WithoutCompositeRouteContext(c.Request.Context()))
+			}
+		}
+		if target, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context()); ok && apiKey.Group.Platform == service.PlatformComposite {
+			if !service.IsCompatibleVideoPlatform(target) {
+				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Video model route requires a compatible video account")
+				return
+			}
+			platform = target
+		}
+	}
 	subject, ok := middleware2.GetAuthSubjectFromContext(c)
 	if !ok {
 		h.errorResponse(c, http.StatusInternalServerError, "api_error", "User context not found")
@@ -178,7 +198,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	}
 
 	quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
-	if quotaPlatform == "" {
+	compatiblePool := false
+	if endpoint == service.CompatibleVideoCreate && apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
+		_, resolved := service.ResolvedTargetPlatformFromContext(c.Request.Context())
+		compatiblePool = !resolved
+	}
+	if quotaPlatform == "" && !compatiblePool {
 		quotaPlatform = platform
 	}
 	var videoTask *service.VideoTask
@@ -204,6 +229,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			h.errorResponse(c, http.StatusNotFound, "not_found_error", "Generation request not found")
 			return
 		}
+	}
+	if endpoint.IsCompatibleVideo() && endpoint.IsVideoLookupRequest() && videoTask != nil {
+		platform = videoTask.Snapshot.Video.AccountPlatform
 	}
 	if endpoint.IsCompatibleVideo() && endpoint.IsVideoLookupRequest() && videoTask == nil {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video task not found")
@@ -283,16 +311,30 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	}
 	if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
 		if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() {
-			if target, ok := service.ResolvedTargetPlatformFromContext(requestCtx); ok && target != service.PlatformOpenAI {
-				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Video model route requires an OpenAI-compatible video account")
-				return
+			if compatiblePool {
+				platforms := service.CompositeCandidatePlatformsFromContext(requestCtx)
+				if len(platforms) == 0 {
+					platforms = []string{service.PlatformOpenAI, service.PlatformGrok}
+				}
+				var compatible []string
+				for _, p := range platforms {
+					if service.IsCompatibleVideoPlatform(p) {
+						compatible = append(compatible, p)
+					}
+				}
+				if len(compatible) == 0 {
+					h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Video model route requires a compatible video account")
+					return
+				}
+				requestCtx = service.WithCompositeCandidatePlatforms(requestCtx, compatible)
+			} else {
+				requestCtx = service.WithResolvedTargetPlatform(requestCtx, platform)
 			}
-			requestCtx = service.WithResolvedTargetPlatform(requestCtx, platform)
 		} else {
 			requestCtx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(requestCtx), platform)
 		}
 	}
-	if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil {
+	if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil && !compatiblePool {
 		routingModel = h.gatewayService.ResolveChannelMapping(requestCtx, *apiKey.GroupID, requestModel).MappedModel
 	}
 	if endpoint.IsSeedance() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil {
@@ -302,6 +344,8 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	}
 	profitVetoCount := 0
 	videoProfitRejected := false
+	poolDenials := newCompositePoolPlatformDenials()
+	var poolQuotaErr error
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
@@ -334,13 +378,26 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		}
 		var selection *service.AccountSelectionResult
 		var scheduleDecision service.OpenAIAccountScheduleDecision
+		selectionCtx := requestCtx
+		if compatiblePool {
+			var remaining bool
+			selectionCtx, remaining = compositePoolSelectionRetryContext(requestCtx, poolDenials)
+			if !remaining {
+				if poolQuotaErr != nil {
+					respondCompositePoolAttemptPolicyFailure(c, compositePoolAttemptPolicyFailure{QuotaErr: poolQuotaErr}, h.errorResponse)
+				} else {
+					h.errorResponse(c, http.StatusServiceUnavailable, noAccountCode, noAccountMessage)
+				}
+				return
+			}
+		}
 		if boundLookupAccountID > 0 {
 			selection, scheduleDecision, err = h.gatewayService.SelectMediaVideoRequestAccount(
 				requestCtx, apiKey.GroupID, sessionHash, boundLookupAccountID, routingModel, platform,
 			)
 		} else {
 			selection, scheduleDecision, err = h.gatewayService.SelectAccountWithSchedulerForCapability(
-				requestCtx,
+				selectionCtx,
 				apiKey.GroupID,
 				"",
 				sessionHash,
@@ -371,6 +428,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			}
 			if boundLookupAccountID > 0 && errors.Is(err, service.ErrNoAvailableAccounts) {
 				h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video request not found")
+				return
+			}
+			if poolQuotaErr != nil && errors.Is(err, service.ErrNoAvailableAccounts) {
+				respondCompositePoolAttemptPolicyFailure(c, compositePoolAttemptPolicyFailure{QuotaErr: poolQuotaErr}, h.errorResponse)
 				return
 			}
 			if videoProfitRejected && lastFailoverErr == nil && errors.Is(err, service.ErrNoAvailableAccounts) {
@@ -437,6 +498,23 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		)
 
 		account := selection.Account
+		attemptQuotaPlatform := quotaPlatform
+		if compatiblePool {
+			attemptQuotaPlatform = account.Platform
+			policy := evaluateCompositePoolAttemptPolicy(requestCtx, h.billingCacheService, h.gatewayService, apiKey, subscription, account, requestModel, false)
+			if policy.Failure.denied() {
+				releaseAccount()
+				if policy.Failure.QuotaErr != nil {
+					poolQuotaErr = policy.Failure.QuotaErr
+				}
+				if policy.Failure.deniesPlatform() {
+					poolDenials.deny(account.Platform)
+				} else {
+					failedAccountIDs[account.ID] = struct{}{}
+				}
+				continue
+			}
+		}
 		if endpoint.IsGenerationRequest() && !endpoint.IsSeedance() && !endpoint.IsCompatibleVideo() {
 			eligible, eligibilityReason, eligibilityErr := h.ensureGrokMediaAccountEligibility(requestCtx, account)
 			if !eligible {
@@ -487,6 +565,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		}
 
 		forwardCtx := requestCtx
+		if compatiblePool {
+			forwardCtx = service.WithResolvedTargetPlatform(requestCtx, account.Platform)
+		}
 		var seedanceReservation *service.InflightReservation
 		var seedanceImageRelease func()
 		if endpoint.IsSeedance() && endpoint.IsGenerationRequest() {
@@ -571,7 +652,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					intent, videoAdmissionErr = tasks.BeginVideo(requestCtx, videoProtocol, &service.OpenAIRecordUsageInput{
 						APIKey: apiKey, Account: account, User: apiKey.User, Subscription: subscription,
 						InboundEndpoint: GetInboundEndpoint(c), UpstreamEndpoint: GetUpstreamEndpoint(c, account.Platform),
-						IPAddress: ip.GetClientIP(c), RequestPayloadHash: service.HashUsageRequestPayload(body), QuotaPlatform: quotaPlatform,
+						IPAddress: ip.GetClientIP(c), RequestPayloadHash: service.HashUsageRequestPayload(body), QuotaPlatform: attemptQuotaPlatform,
 					}, quote, videoReservation)
 					if intent != nil {
 						c.Header("X-Video-Task-Ref", intent.Snapshot.ReconciliationID)

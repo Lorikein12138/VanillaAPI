@@ -2108,7 +2108,7 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 		return false
 	}
 	if capability == OpenAIEndpointCapabilityVideoGenerations {
-		return a.Extra[OpenAIVideoGenerationsEnabledKey] == true && a.Platform == PlatformOpenAI && a.Type == AccountTypeAPIKey && validCompatibleVideoBaseURL(a.GetCredential("base_url"))
+		return a.Extra[OpenAIVideoGenerationsEnabledKey] == true && IsCompatibleVideoPlatform(a.Platform) && a.Type == AccountTypeAPIKey && validCompatibleVideoBaseURL(a.GetCredential("base_url"))
 	}
 	if capability == OpenAIEndpointCapabilitySeedance {
 		configured, _ := a.openAIEndpointCapabilitySet()

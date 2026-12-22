@@ -1329,6 +1329,15 @@ func TestCalculateVideoCostBillsPerSecond(t *testing.T) {
 	require.InDelta(t, 0.07*15, clampedDuration.TotalCost, 1e-10)
 }
 
+func TestCalculateVideoCostNativeResolutionFallback(t *testing.T) {
+	svc := newTestBillingService()
+	config := &VideoPriceConfig{Price480P: new(.2), Price720P: new(.3), Price768P: new(.4), Price960P: new(.5), Price1080P: new(.6), Price1440P: new(.7)}
+	for resolution, expected := range map[string]float64{"": .2, "unknown": .2, "4k": .2, "2160p": .2, "1088p": .2, "2k": .2, "480p": .2, "720p": .3, "768p": .4, "960p": .5, "1080p": .6, "1440p": .7} {
+		cost := svc.CalculateVideoCost("grok-imagine-video", resolution, 1, 5, config, 1)
+		require.InDelta(t, expected*5, cost.ActualCost, 1e-9, resolution)
+	}
+}
+
 func TestCalculateGrokImagineImageCostUsesDefaultRateCard(t *testing.T) {
 	svc := newTestBillingService()
 

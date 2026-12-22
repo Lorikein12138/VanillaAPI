@@ -51,14 +51,14 @@ func (d *plazaGroupDirectory) allows(platform, model string) bool {
 }
 
 func (d *plazaGroupDirectory) compatibleVideoUpstreams(platform, mappedModel string) []string {
-	if d == nil || platform != PlatformOpenAI {
+	if d == nil || !IsCompatibleVideoPlatform(platform) {
 		return nil
 	}
 	seen := make(map[string]bool)
 	var upstreams []string
 	for i := range d.accounts {
 		account := &d.accounts[i]
-		if account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) &&
+		if account.Platform == platform && account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) &&
 			account.isModelMappingSupported(mappedModel) {
 			upstream := account.GetMappedModel(mappedModel)
 			if !seen[upstream] {

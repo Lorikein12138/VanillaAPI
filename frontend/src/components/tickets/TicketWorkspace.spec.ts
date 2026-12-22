@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
 import TicketWorkspace from './TicketWorkspace.vue'
+import zhTickets from '@/i18n/locales/zh/tickets'
+import enTickets from '@/i18n/locales/en/tickets'
 import { ticketApiKey, type TicketApi, type TicketDetail } from '@/api/tickets'
 
 describe('ticket reply editor', () => {
@@ -158,6 +160,21 @@ describe('ticket detail refresh and new messages', () => {
     }
   })
 
+  it('shows new message badges on public system events', async () => {
+    const { api, detail, wrapper } = mountDetail()
+    await flushPromises()
+    const system = { ...replyMessage(2, 'pending → in_progress'), author_role: 'system' as const }
+    const own = { ...system, id: 3, sequence: 3, authored_by_viewer: true }
+    vi.mocked(api.get).mockResolvedValueOnce({ ...detail, unread: true, messages: [...detail.messages, system, own] })
+    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await flushPromises()
+    const capsules = wrapper.findAll('[data-testid="ticket-system-event"]')
+    expect(capsules[0].text()).toContain('tickets.newMessage')
+    expect(capsules[1].text()).not.toContain('tickets.newMessage')
+    expect(api.markRead).toHaveBeenCalledWith(1, 3)
+    wrapper.unmount()
+  })
+
   it('does not refresh over an administrator’s unsaved property change', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
@@ -201,5 +218,68 @@ describe('ticket closure statistics', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+})
+
+describe('localized ticket history and editing', () => {
+  it.each([
+    ['zh', zhTickets, '待处理 → 处理中', '已解决 → 已关闭 · 已完成', '已解决 → 待处理', '未分配', '标题已修改', '已编辑'],
+    ['en', enTickets, 'Pending → In progress', 'Resolved → Closed · 已完成', 'Resolved → Pending', 'Unassigned', 'Subject changed', 'Edited']
+  ] as const)('renders safe history with the %s locale', async (locale, tickets, changed, closed, reopened, unassigned, subjectChanged, edited) => {
+    const timestamp = '2026-12-21T00:00:00Z'
+    const category = { id: 1, name: 'API', description: '', enabled: true, sort_order: 1, default_priority: 'normal', default_assignee_id: null } as const
+    const systemMessage = (id: number, body: string) => ({
+      id, sequence: id, author: { id: 0, name: 'System' }, author_role: 'system' as const,
+      authored_by_viewer: false, visibility: 'public' as const, body, created_at: timestamp, attachments: []
+    })
+    const detail: TicketDetail = {
+      id: 1, number: 'TK-1', subject: 'Updated title', category, user: { id: 2, name: 'User' }, status: 'closed', priority: 'urgent',
+      created_at: timestamp, updated_at: timestamp, unread: false, version: 5, last_read_sequence: 5, references: [],
+      messages: [
+        { ...systemMessage(1, 'My content'), author_role: 'user', edited_at: timestamp, authored_by_viewer: true },
+        systemMessage(2, 'pending → in_progress'),
+        systemMessage(3, 'resolved → closed: 已完成'),
+        systemMessage(4, 'resolved → pending (message #45)'),
+        systemMessage(5, 'subject_changed:{"from":"Original <b>title</b>","to":"Updated title"}')
+      ],
+      events: [
+        { id: 1, type: 'assigned', label: '{"from":{"kind":"unassigned"},"to":{"kind":"person","name":"Admin"}}', created_at: timestamp },
+        { id: 2, type: 'priority_changed', label: 'normal → urgent', created_at: timestamp },
+        { id: 3, type: 'created', label: 'Ticket created', created_at: timestamp }
+      ]
+    }
+    const api = {
+      list: vi.fn().mockResolvedValue({ items: [detail], total: 1, counts: {} }),
+      get: vi.fn().mockResolvedValue(detail), categories: vi.fn().mockResolvedValue([category]),
+      assignees: vi.fn().mockResolvedValue([]), templates: vi.fn().mockResolvedValue([]), stats: vi.fn().mockResolvedValue({})
+    } as unknown as TicketApi
+    const i18n = createI18n({ legacy: false, locale, messages: { [locale]: { tickets } }, missingWarn: false, fallbackWarn: false })
+    const global = { plugins: [i18n], provide: { [ticketApiKey as symbol]: () => api }, stubs: { BaseDialog: true, Pagination: true, Select: true, Icon: true } }
+    const user = mount(TicketWorkspace, { props: { initialId: 1 }, global })
+    await flushPromises()
+    const system = user.findAll('[data-testid="ticket-system-event"]')
+    expect(system).toHaveLength(4)
+    expect(system[0].text()).toContain(changed)
+    expect(system[1].text()).toContain(closed)
+    expect(system[2].text()).toContain(reopened)
+    expect(system[2].text()).not.toContain('#45')
+    expect(system[3].text()).toContain(subjectChanged)
+    expect(system[3].text()).toContain('Original <b>title</b>')
+    expect(system[3].find('b').exists()).toBe(false)
+    expect(user.text()).toContain(edited)
+    expect(user.text()).toContain(tickets.priorities.urgent)
+    expect(user.findAll('button').filter(button => button.text() === tickets.editMessage)).toHaveLength(1)
+    expect(user.findAll('button').some(button => button.text() === tickets.editSubject)).toBe(true)
+    expect(user.findAll('button').some(button => button.text() === tickets.reopen)).toBe(true)
+    expect(user.find('#ticket-priority').exists()).toBe(false)
+    user.unmount()
+
+    const admin = mount(TicketWorkspace, { props: { initialId: 1, admin: true }, global })
+    await flushPromises()
+    expect(admin.text()).toContain(unassigned + ' → Admin')
+    expect(admin.text()).toContain(tickets.priorities.normal + ' → ' + tickets.priorities.urgent)
+    expect(admin.text()).not.toContain('normal → urgent')
+    expect(admin.findAll('button').some(button => button.text() === tickets.editMessage)).toBe(false)
+    admin.unmount()
   })
 })

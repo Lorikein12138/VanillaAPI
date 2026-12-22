@@ -278,4 +278,25 @@ describe('AccountTestModal', () => {
       mode: 'compact'
     })
   })
+
+  it.each(['openai', 'grok'])('uses the catalog-only connection test for compatible %s video accounts', async (platform) => {
+    const wrapper = mountModal({
+      id: 42, name: 'Video account', platform, type: 'apikey', status: 'active',
+      extra: { openai_video_generations_enabled: true }
+    })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.accounts.openai.videoGenerationsTestHint')
+    expect(wrapper.find('.select-stub').exists()).toBe(false)
+    expect(wrapper.find('.textarea-stub').exists()).toBe(false)
+    const startButton = wrapper.findAll('button').find(button => button.text().includes('admin.accounts.startTest'))
+    expect(startButton?.attributes('disabled')).toBeUndefined()
+    await startButton?.trigger('click')
+    await flushPromises()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    const [, request] = (global.fetch as any).mock.calls[0]
+    expect(JSON.parse(request.body)).toEqual({ model_id: '', prompt: '' })
+    wrapper.unmount()
+  })
+
 })

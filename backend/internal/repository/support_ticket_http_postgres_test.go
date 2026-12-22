@@ -264,3 +264,134 @@ func TestPostgresTicketHTTPFinalCloseStatistics(t *testing.T) {
 	require.Equal(t, 64800.0, *final["resolution_seconds"], "direct closure has no initial resolution")
 	require.InDelta(t, (lastClose+directClose)/2, *final["final_close_seconds"], 0.001)
 }
+
+func TestPostgresTicketHTTPUserPriorityReopenAndEdits(t *testing.T) {
+	db, repo := setupTicketPostgres(t)
+	h := handler.NewTicketHandler(service.NewTicketService(repo), nil)
+	r := gin.New()
+	actor := ticketOwner
+	auth := func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: actor.UserID})
+		c.Next()
+	}
+	h.Register(r.Group("/api/v1", auth), false)
+	h.Register(r.Group("/api/v1/admin", auth), true)
+	call := func(method, path, body string, status int) domain.TicketDetail {
+		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		require.Equal(t, status, rec.Code, rec.Body.String())
+		var out struct {
+			Data domain.TicketDetail `json:"data"`
+		}
+		if status == 200 {
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		}
+		return out.Data
+	}
+
+	// Omitted priority continues using the category default.
+	_, err := db.Exec("UPDATE support_ticket_categories SET default_priority='high',default_assignee_id=3 WHERE id=1")
+	require.NoError(t, err)
+	defaultTicket := call("POST", "/tickets", `{"category_id":1,"subject":"Default","body":"body"}`, 200)
+	require.Equal(t, "high", defaultTicket.Priority)
+	call("POST", "/tickets", `{"category_id":1,"subject":"Invalid","body":"body","priority":"bad"}`, 400)
+
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	require.NoError(t, form.WriteField("payload", `{"category_id":1,"subject":"Original","body":"original content","priority":"urgent","request_id":"create-edit-test"}`))
+	file, err := form.CreateFormFile("files", "request.txt")
+	require.NoError(t, err)
+	_, err = file.Write([]byte("example payload"))
+	require.NoError(t, err)
+	require.NoError(t, form.Close())
+	req := httptest.NewRequest("POST", "/api/v1/tickets", &body)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	var created struct {
+		Data domain.TicketDetail `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	d := created.Data
+	require.Equal(t, "urgent", d.Priority)
+	require.Nil(t, d.Assignee)
+	require.Nil(t, d.Overdue)
+	require.Empty(t, d.Events)
+	ownMessage := d.Messages[0]
+	path := fmt.Sprintf("/tickets/%d", d.ID)
+	call("POST", path+"/close", fmt.Sprintf(`{"version":%d,"reason":"done","priority":"low"}`, d.Version), 403)
+
+	actor = ticketAdmin
+	admin := call("GET", "/admin"+path, "", 200)
+	admin = call("PATCH", "/admin"+path, fmt.Sprintf(`{"version":%d,"priority":"low","assignee_id":4}`, admin.Version), 200)
+	require.Equal(t, "low", admin.Priority)
+	require.Contains(t, admin.Events[0].Label, "Other admin")
+	_, err = db.Exec("INSERT INTO support_ticket_events(ticket_id,actor_id,actor_scope,actor_name,event_type,label) VALUES($1,3,'admin:3','Admin','assigned','0 → 3')", d.ID)
+	require.NoError(t, err)
+	admin = call("GET", "/admin"+path, "", 200)
+	require.Contains(t, admin.Events[0].Label, "Admin")
+	require.NotContains(t, admin.Events[0].Label, "0 → 3")
+	admin = call("POST", "/admin"+path+"/messages", fmt.Sprintf(`{"version":%d,"body":"support reply","visibility":"public"}`, admin.Version), 200)
+	supportMessage := admin.Messages[len(admin.Messages)-1].ID
+
+	actor = ticketOwner
+	d = call("GET", path, "", 200)
+	require.Equal(t, "low", d.Priority)
+	require.Nil(t, d.Assignee)
+	d = call("POST", path+"/close", fmt.Sprintf(`{"version":%d,"reason":"done"}`, d.Version), 200)
+	require.Equal(t, domain.TicketClosed, d.Status)
+	systemMessage := d.Messages[len(d.Messages)-1].ID
+	editSubject := fmt.Sprintf(`{"version":%d,"text":"Renamed <b>subject</b>","request_id":"subject-edit"}`, d.Version)
+	d = call("PATCH", path+"/subject", editSubject, 200)
+	require.Equal(t, domain.TicketClosed, d.Status)
+	require.Equal(t, "Renamed <b>subject</b>", d.Subject)
+	require.Contains(t, d.Messages[len(d.Messages)-1].Body, "subject_changed:")
+	require.Contains(t, d.Messages[len(d.Messages)-1].Body, "Original")
+	require.Equal(t, "system", d.Messages[len(d.Messages)-1].AuthorRole)
+	replay := call("PATCH", path+"/subject", editSubject, 200)
+	require.Equal(t, d.Version, replay.Version)
+	require.Equal(t, d.Messages, replay.Messages)
+	call("PATCH", path+"/subject", fmt.Sprintf(`{"version":%d,"text":"invalid","priority":"urgent"}`, d.Version), 400)
+	call("PATCH", path+"/subject", `{"version":1,"text":"stale"}`, 409)
+
+	for _, messageID := range []int64{supportMessage, systemMessage} {
+		call("PATCH", fmt.Sprintf("%s/messages/%d", path, messageID), fmt.Sprintf(`{"version":%d,"text":"forbidden"}`, d.Version), 404)
+	}
+	editPath := fmt.Sprintf("%s/messages/%d", path, ownMessage.ID)
+	editBody := fmt.Sprintf(`{"version":%d,"text":"edited sensitive content","request_id":"message-edit"}`, d.Version)
+	actor = ticketOther
+	call("PATCH", editPath, editBody, 404)
+	call("PATCH", path+"/subject", editSubject, 404)
+	actor = ticketOwner
+	d = call("PATCH", editPath, editBody, 200)
+	require.Equal(t, domain.TicketClosed, d.Status)
+	require.Equal(t, "edited sensitive content", d.Messages[0].Body)
+	require.NotNil(t, d.Messages[0].EditedAt)
+	require.Equal(t, ownMessage.Attachments, d.Messages[0].Attachments)
+	require.Equal(t, ownMessage.Sequence, d.Messages[0].Sequence)
+	require.Equal(t, ownMessage.ID, d.Messages[0].ID)
+	require.Equal(t, d.Version, call("PATCH", editPath, editBody, 200).Version)
+	call("POST", path+"/reopen", fmt.Sprintf(`{"version":%d,"reason":"not fixed"}`, d.Version), 200)
+	d = call("GET", path, "", 200)
+	require.Equal(t, domain.TicketPending, d.Status)
+	require.Equal(t, ownMessage.ID, d.Messages[0].ID)
+	require.Equal(t, "low", d.Priority)
+
+	actor = ticketAdmin
+	admin = call("GET", "/admin"+path, "", 200)
+	require.Equal(t, domain.TicketPending, admin.Status)
+	require.Equal(t, "reopened", admin.Events[0].Type)
+	require.NotNil(t, admin.WaitingSince)
+	var auditCount int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM support_ticket_events WHERE ticket_id=$1 AND event_type IN ('subject_changed','message_edited')", d.ID).Scan(&auditCount))
+	require.Equal(t, 2, auditCount)
+	for _, event := range admin.Events {
+		require.NotContains(t, event.Label, "edited sensitive content")
+	}
+	var closed bool
+	require.NoError(t, db.QueryRow("SELECT closed_at IS NOT NULL FROM support_tickets WHERE id=$1", d.ID).Scan(&closed))
+	require.False(t, closed)
+}

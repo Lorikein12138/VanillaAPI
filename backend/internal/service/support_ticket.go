@@ -30,6 +30,7 @@ type TicketRepository interface {
 	Get(context.Context, domain.TicketActor, int64, int64) (domain.TicketDetail, error)
 	Create(context.Context, domain.TicketActor, domain.TicketCreate) (domain.TicketDetail, error)
 	Reply(context.Context, domain.TicketActor, int64, domain.TicketReply) (domain.TicketDetail, error)
+	Edit(context.Context, domain.TicketActor, int64, int64, domain.TicketEdit) (domain.TicketDetail, error)
 	Update(context.Context, domain.TicketActor, int64, domain.TicketUpdate) (domain.TicketDetail, error)
 	MarkRead(context.Context, domain.TicketActor, int64, int64) error
 	UnreadCount(context.Context, domain.TicketActor) (int, error)
