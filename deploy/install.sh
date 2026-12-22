@@ -109,7 +109,7 @@ systemctl enable vanillaapi.service
 can_reload() {
     local pid="$1" status child parent
     [[ "$pid" =~ ^[1-9][0-9]*$ && -d "/proc/$pid" ]] || return 1
-    runuser -u vanillaapi -- "$root/vanillaapi" -graceful-check >/dev/null 2>&1 || return 1
+    runuser -u vanillaapi -- "/proc/$pid/exe" -graceful-check >/dev/null 2>&1 || return 1
     if tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'SUB2API_NO_SUPERVISOR=1'; then
         return 1
     fi
@@ -120,6 +120,22 @@ can_reload() {
         if tr '\0' '\n' < "$child/environ" 2>/dev/null | grep -qx 'SUB2API_WORKER=1'; then
             return 0
         fi
+    done
+    return 1
+}
+
+# The supervisor reports READY only after the new worker has taken over the
+# listener. Match a fresh message from its PID and the installed binary inode.
+wait_for_reload() {
+    local pid="$1" cursor="$2" worker deadline
+    deadline=$((SECONDS + 310))
+    while (( SECONDS < deadline )); do
+        [[ "$pid" == "$(systemctl show -p MainPID --value vanillaapi.service)" ]] || return 1
+        worker=$(journalctl -u vanillaapi.service "_PID=$pid" --after-cursor "$cursor" --no-pager -o cat 2>/dev/null | sed -n 's/.*Blue-green switch complete: green worker (pid=\([0-9][0-9]*\), gen=[0-9][0-9]*) is READY;.*/\1/p' | tail -n 1) || return 1
+        if [[ "$worker" =~ ^[1-9][0-9]*$ && "/proc/$worker/exe" -ef "$root/vanillaapi" ]]; then
+            return 0
+        fi
+        sleep 1
     done
     return 1
 }
@@ -148,8 +164,14 @@ runuser -u vanillaapi -- bash -euc '
     fi
     mv -fT -- "$staging/vanillaapi" vanillaapi
 ' < "$tmp/vanillaapi"
-if [[ -n "$main_pid" ]] && [[ "$main_pid" == "$(systemctl show -p MainPID --value vanillaapi.service)" ]] && can_reload "$main_pid" && systemctl kill --kill-whom=main --signal=USR2 vanillaapi.service; then
-    echo "VanillaAPI $version graceful reload requested. Check the service logs for readiness."
+cursor=''
+if [[ -n "$main_pid" ]]; then
+    cursor=$(journalctl -u vanillaapi.service -n 1 --show-cursor --no-pager 2>/dev/null | sed -n 's/^-- cursor: //p') || cursor=''
+fi
+if [[ -n "$main_pid" && -n "$cursor" ]] && [[ "$main_pid" == "$(systemctl show -p MainPID --value vanillaapi.service)" ]] && can_reload "$main_pid" && runuser -u vanillaapi -- "$root/vanillaapi" -graceful-check >/dev/null 2>&1 && systemctl kill --kill-whom=main --signal=USR2 vanillaapi.service; then
+    echo "Waiting for VanillaAPI $version worker readiness..."
+    wait_for_reload "$main_pid" "$cursor" || die "Graceful reload was not confirmed. Check the service logs and retained backup."
+    echo "VanillaAPI $version graceful reload confirmed."
 else
     systemctl restart vanillaapi.service
     echo "VanillaAPI $version started. Default setup URL: http://127.0.0.1:8080"

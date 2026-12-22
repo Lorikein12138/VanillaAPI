@@ -8,18 +8,9 @@ import (
 const contentModerationRedactedPlaceholder = "[已脱敏]"
 
 var (
-	contentModerationURLSpanPattern = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>，。；、)\]]+`)
-
-	// RFC 3986 userinfo (scheme://user:pass@host). Disallows / ? # before @ so
-	// path/query segments like /package/@anthropic-ai/sdk are never matched, while
-	// greedy matching up to the last '@' in authority covers unencoded '@' in passwords.
-	contentModerationURLUserInfoPattern = regexp.MustCompile(`(?i)^(https?://)([^/?#\s"'<>]+@)`)
-
-	// Sensitive URL query or fragment parameters (?token=..., &api_key=...,
-	// \u0026token=... in JSON-encoded strings, or &amp;token=... in HTML-escaped strings).
-	contentModerationURLSensitiveParamPattern = regexp.MustCompile(
-		`(?i)((?:[?&#]|\\u0026|&amp;)(?:key|api[_-]?key|x-api-key|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|security[_-]?token|x-amz-security-token|x-amz-signature|x-amz-credential|x-goog-signature|x-goog-credential|fallback[_-]?credit[_-]?token|token|auth|authorization|bearer|password|passwd|pwd|secret|client[_-]?secret|private[_-]?key|sig|signature|cookie)=)([^&#\\\s"'<>，。；、)\]]+)`,
-	)
+	// Audit excerpts can contain credentials in arbitrary URL components,
+	// including short path signatures and encoded query names.
+	contentModerationURLSpanPattern = regexp.MustCompile(`(?i)https?:(?:/|\\/|\\u002f){2}[^\s"'<>，。；、]+`)
 
 	// Key/value credentials in plain text or JSON ("token": "xxx", api_key=xxx, password: xxx).
 	contentModerationKeyValueSecretPattern = regexp.MustCompile(
@@ -28,7 +19,7 @@ var (
 
 	contentModerationBearerPattern = regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}`)
 
-	// Secret patterns safe to run both inside URLs and in free text (never cross '/').
+	// Inline credential patterns in free text.
 	contentModerationInlineSecretPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`),
 		regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{12,}\b`),
@@ -65,22 +56,13 @@ func redactContentModerationSecrets(text string) string {
 		if loc[0] > last {
 			_, _ = b.WriteString(redactContentModerationNonURLSegment(text[last:loc[0]]))
 		}
-		_, _ = b.WriteString(redactContentModerationURL(text[loc[0]:loc[1]]))
+		_, _ = b.WriteString(contentModerationRedactedPlaceholder)
 		last = loc[1]
 	}
 	if last < len(text) {
 		_, _ = b.WriteString(redactContentModerationNonURLSegment(text[last:]))
 	}
 	return b.String()
-}
-
-func redactContentModerationURL(rawURL string) string {
-	out := contentModerationURLUserInfoPattern.ReplaceAllString(rawURL, `${1}`+contentModerationRedactedPlaceholder+`@`)
-	out = contentModerationURLSensitiveParamPattern.ReplaceAllString(out, `${1}`+contentModerationRedactedPlaceholder)
-	for _, pattern := range contentModerationInlineSecretPatterns {
-		out = pattern.ReplaceAllString(out, contentModerationRedactedPlaceholder)
-	}
-	return out
 }
 
 func redactContentModerationNonURLSegment(segment string) string {

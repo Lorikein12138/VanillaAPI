@@ -2333,7 +2333,7 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 		InputExcerpt:      trimRunes(redactContentModerationSecrets(text), excerptLimit),
 		UpstreamLatencyMS: latency,
 		QueueDelayMS:      queueDelay,
-		Error:             errText,
+		Error:             redactContentModerationSecrets(errText),
 	}
 }
 

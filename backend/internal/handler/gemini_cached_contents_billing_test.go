@@ -376,6 +376,10 @@ func newCachedBillingEnv(t *testing.T, balance float64, accountIDs ...int64) *ca
 }
 
 func newCachedBillingEnvWithChannelService(t *testing.T, channelService *service.ChannelService, balance float64, accountIDs ...int64) *cachedBillingEnv {
+	return newCachedBillingEnvWithGatewayCache(t, channelService, nil, balance, accountIDs...)
+}
+
+func newCachedBillingEnvWithGatewayCache(t *testing.T, channelService *service.ChannelService, gatewayCache service.GatewayCache, balance float64, accountIDs ...int64) *cachedBillingEnv {
 	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "model_pricing.json"), []byte(fmt.Sprintf(`{"gemini-2.5-pro":{
@@ -409,7 +413,7 @@ func newCachedBillingEnvWithChannelService(t *testing.T, channelService *service
 	t.Cleanup(bcs.Stop)
 	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: scheduled}, nil, nil, nil, nil)
 	gw := service.NewGatewayService(
-		nil, &fakeGroupRepo{group: group}, usage, nil, userRepo, nil, nil, nil, cfg, snapshot, nil,
+		nil, &fakeGroupRepo{group: group}, usage, nil, userRepo, nil, nil, gatewayCache, cfg, snapshot, nil,
 		billing, nil, &service.BillingCacheService{}, nil, nil, &service.DeferredService{},
 		nil, nil, nil, nil, nil, nil, channelService, nil, nil, nil, nil,
 	)

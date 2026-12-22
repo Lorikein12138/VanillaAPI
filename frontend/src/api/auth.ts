@@ -3,7 +3,7 @@
  * Handles user login, registration, and logout operations
  */
 
-import { advanceStoredLogin } from './sessionSignal'
+import { advanceStoredLogin, bindSessionSignal } from './sessionSignal'
 import { apiClient } from './client'
 import { refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
 export type { RefreshTokenResponse } from './tokenRefresh'
@@ -196,7 +196,8 @@ export async function register(userData: RegisterRequest): Promise<AuthResponse>
  * @returns User profile data
  */
 export async function getCurrentUser() {
-  return apiClient.get<CurrentUserResponse>('/auth/me')
+  const signal = bindSessionSignal(new AbortController().signal)
+  return apiClient.get<CurrentUserResponse>('/auth/me', { signal })
 }
 
 /**

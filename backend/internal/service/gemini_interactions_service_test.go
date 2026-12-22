@@ -509,3 +509,39 @@ func TestGeminiForwardInteractions_FailedStreamAndTextOnlyDoNotPhantomChargeImag
 		require.Equal(t, 18, result.Usage.OutputTokens)
 	})
 }
+
+func TestGeminiForwardInteractions_RequiresCompletedImageOutput(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, payload, contentType string
+		stream                     bool
+	}{
+		{"pending", `{"id":"pending-id","status":"pending"}`, "application/json", false},
+		{"in_progress_with_preview", `{"id":"pending-id","status":"in_progress","outputs":[{"type":"image","mime_type":"image/png","data":"` + geminiTestPNG + `"}]}`, "application/json", false},
+		{"completed_without_output", `{"id":"complete-id","status":"completed","usage":{"total_input_tokens":12,"total_output_tokens":2}}`, "application/json", false},
+		{"truncated_stream", `data: {"event_type":"interaction.created","interaction":{"id":"created-id","status":"in_progress"}}` + "\n\n", "text/event-stream", true},
+		{"preview_then_text", `data: {"event_type":"interaction.created","interaction":{"id":"created-id","status":"in_progress","outputs":[{"type":"image","mime_type":"image/png","data":"` + geminiTestPNG + `"}]}}` + "\n\n" +
+			`data: {"event_type":"interaction.completed","interaction":{"id":"created-id","status":"completed","outputs":[{"type":"text","text":"done"}]}}` + "\n\n", "text/event-stream", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &interactionsHTTPStub{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{tc.contentType}},
+				Body:       io.NopCloser(strings.NewReader(tc.payload)),
+			}}
+			svc := &GeminiMessagesCompatService{cfg: &config.Config{}, httpUpstream: stub}
+			account := &Account{ID: 51, Platform: PlatformGemini, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "k"}}
+			reqBody := []byte(`{"model":"gemini-nano-banana-3","input":"hello"}`)
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/interactions", strings.NewReader(string(reqBody)))
+			result, interactionID, err := svc.ForwardInteractions(context.Background(), c, account, "gemini-nano-banana-3", tc.stream, reqBody)
+			require.NoError(t, err)
+			require.Zero(t, result.ImageCount)
+			require.False(t, result.ImageEndpoint)
+			if tc.name != "completed_without_output" && tc.name != "preview_then_text" {
+				require.Empty(t, interactionID)
+			}
+		})
+	}
+}

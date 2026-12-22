@@ -10,7 +10,7 @@ User=vanillaapi
 Group=vanillaapi
 WorkingDirectory=/opt/vanillaapi
 ExecStart=/opt/vanillaapi/vanillaapi
-ExecReload=/bin/kill -USR2 $MAINPID
+ExecReload=/bin/sh -c 'pid=$$1; /proc/$$pid/exe -graceful-check >/dev/null 2>&1 || exit 1; for child in $$(ps -o pid= --ppid "$$pid"); do if tr "\\0" "\\n" < /proc/$$child/environ 2>/dev/null | grep -qx SUB2API_WORKER=1; then exec /bin/kill -USR2 "$$pid"; fi; done; exit 1' sh $MAINPID
 Restart=always
 RestartSec=5
 StandardOutput=journal

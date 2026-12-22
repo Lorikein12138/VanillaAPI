@@ -69,6 +69,24 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 		googleError(c, http.StatusBadRequest, "Invalid JSON request body")
 		return
 	}
+	previousID, err := validateGeminiInteractionRequest(body)
+	if err != nil {
+		googleError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	var ownerAccountID int64
+	if previousID != "" {
+		ownerAccountID, err = h.gatewayService.GetGeminiInteractionOwner(c.Request.Context(), apiKey, previousID)
+		if err != nil && !errors.Is(err, service.ErrStickySessionNotFound) {
+			reqLog.Warn("gemini.interactions.owner_lookup_failed", zap.Error(err))
+			googleError(c, http.StatusServiceUnavailable, "Interaction ownership temporarily unavailable")
+			return
+		}
+		if ownerAccountID <= 0 {
+			googleError(c, http.StatusBadRequest, "Previous interaction is unknown or expired")
+			return
+		}
+	}
 
 	modelName := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(gjson.GetBytes(body, "model").String()), "models/"))
 	if modelName == "" {
@@ -148,23 +166,33 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 	defer inflightRelease()
 
 	sessionKey := buildGeminiInteractionSessionKey(apiKey.ID, reqModel, body)
-	var sessionBoundAccountID int64
-	if sessionKey != "" {
+	sessionBoundAccountID := ownerAccountID
+	if sessionBoundAccountID == 0 && sessionKey != "" {
 		sessionBoundAccountID, _ = h.gatewayService.GetCachedSessionAccountID(c.Request.Context(), apiKey.GroupID, sessionKey)
-		if sessionBoundAccountID > 0 {
-			prefetchedGroupID := int64(0)
-			if apiKey.GroupID != nil {
-				prefetchedGroupID = *apiKey.GroupID
-			}
-			ctx := service.WithPrefetchedStickySession(c.Request.Context(), sessionBoundAccountID, prefetchedGroupID, h.metadataBridgeEnabled())
-			c.Request = c.Request.WithContext(ctx)
+	}
+	if sessionBoundAccountID > 0 {
+		prefetchedGroupID := int64(0)
+		if apiKey.GroupID != nil {
+			prefetchedGroupID = *apiKey.GroupID
 		}
+		ctx := service.WithPrefetchedStickySession(c.Request.Context(), sessionBoundAccountID, prefetchedGroupID, h.metadataBridgeEnabled())
+		c.Request = c.Request.WithContext(ctx)
 	}
 
 	hasBoundSession := sessionKey != "" && sessionBoundAccountID > 0
 	maxAccountSwitches := h.maxAccountSwitchesGemini
 	fs := NewFailoverState(maxAccountSwitches, hasBoundSession)
 	fs.SetBoundAccountID(sessionBoundAccountID)
+	if ownerAccountID > 0 {
+		// Explicit cached-content scheduling already provides the exclusion
+		// calculation for a resource pinned to an upstream Gemini account.
+		excluded, err := h.gatewayService.GeminiExplicitCacheExclusions(c.Request.Context(), apiKey.GroupID, ownerAccountID)
+		if err != nil {
+			googleError(c, http.StatusServiceUnavailable, "Previous interaction account unavailable")
+			return
+		}
+		fs.FailedAccountIDs = excluded
+	}
 	stickyGuard := newStickySessionRollbackGuard(h.gatewayService, sessionKey)
 	defer func() {
 		stickyGuard.RollbackIfUnserved(c.Request.Context(), reqLog)
@@ -176,6 +204,10 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 		if err != nil {
 			if failoverClientGone(c) {
 				reqLog.Info("gemini.interactions.account_select_aborted_client_disconnected", zap.Error(err))
+				return
+			}
+			if ownerAccountID > 0 {
+				googleError(c, http.StatusServiceUnavailable, "Previous interaction account unavailable")
 				return
 			}
 			if len(fs.FailedAccountIDs) == 0 {
@@ -211,9 +243,20 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 
 		account := selection.Account
 		stickyGuard.RecordSelection(apiKey.GroupID, selection)
+		if ownerAccountID > 0 && account.ID != ownerAccountID {
+			if selection.Acquired && selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			googleError(c, http.StatusServiceUnavailable, "Previous interaction account unavailable")
+			return
+		}
 		if !service.IsGeminiInteractionsSupportedAccount(account) {
 			if selection.Acquired && selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
+			}
+			if ownerAccountID > 0 {
+				googleError(c, http.StatusServiceUnavailable, "Previous interaction account unavailable")
+				return
 			}
 			stickyGuard.MarkAccountCleared(apiKey.GroupID, account.ID)
 			fs.FailedAccountIDs[account.ID] = struct{}{}
@@ -275,6 +318,10 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 				accountReleaseFunc()
 			}
 			reqLog.Debug("gemini.interactions.account_slot_profit_vetoed", zap.Int64("account_id", account.ID), zap.String("reason", reason))
+			if ownerAccountID > 0 {
+				googleError(c, http.StatusServiceUnavailable, "Previous interaction account unavailable")
+				return
+			}
 			if fs.RecordProfitVeto(account.ID) == FailoverExhausted {
 				markOpsRoutingCapacityLimited(c)
 				googleError(c, http.StatusServiceUnavailable, profitVetoExhaustedMessage)
@@ -305,6 +352,12 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
+				if ownerAccountID > 0 {
+					if !failoverClientGone(c) {
+						h.handleGeminiFailoverExhausted(c, failoverErr)
+					}
+					return
+				}
 				failoverAction := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
 				switch failoverAction {
 				case FailoverContinue:
@@ -334,7 +387,11 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 		quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
 		sessionID := service.ExtractClientSessionID(c)
 		channelUsageFields := clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel)
-		h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
+		submitUsage := h.submitUsageRecordTask
+		if result.ImageCount > 0 || result.Usage.ImageOutputTokens > 0 {
+			submitUsage = h.submitMandatoryUsageRecordTask
+		}
+		submitUsage(c.Request.Context(), func(ctx context.Context) {
 			if err := h.gatewayService.RecordUsage(ctx, &service.RecordUsageInput{
 				Result:             result,
 				QuotaPlatform:      quotaPlatform,
@@ -374,13 +431,51 @@ func (h *GatewayHandler) GeminiV1BetaInteractions(c *gin.Context) {
 			cancelBind()
 		}
 		if interactionID != "" {
-			nextKey := geminiInteractionStickyKey(apiKey.ID, interactionID)
 			bindCtx, cancelBind := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
-			_ = h.gatewayService.BindStickySession(bindCtx, apiKey.GroupID, nextKey, account.ID)
+			bound, err := h.gatewayService.BindGeminiInteractionOwner(bindCtx, apiKey, interactionID, account.ID)
 			cancelBind()
+			if err != nil || !bound {
+				reqLog.Warn("gemini.interactions.owner_bind_failed", zap.Int64("account_id", account.ID), zap.Error(err))
+			}
 		}
 		return
 	}
+}
+
+// Validate the fields that control continuation and background execution before
+// forwarding the original JSON. Duplicates and aliases could otherwise let the
+// upstream parse a different value from the gateway's authorization check.
+func validateGeminiInteractionRequest(body []byte) (string, error) {
+	root := gjson.ParseBytes(body)
+	if !root.IsObject() {
+		return "", errors.New("invalid JSON request body")
+	}
+	var previousID string
+	seen := make(map[string]struct{})
+	var validationErr error
+	root.ForEach(func(key, value gjson.Result) bool {
+		if _, duplicate := seen[key.String()]; duplicate {
+			validationErr = errors.New("duplicate field in Interactions request")
+			return false
+		}
+		seen[key.String()] = struct{}{}
+		switch strings.ToLower(key.String()) {
+		case "previous_interaction_id", "previousinteractionid":
+			if key.String() != "previous_interaction_id" ||
+				value.Type != gjson.String || value.String() == "" || strings.TrimSpace(value.String()) != value.String() {
+				validationErr = errors.New("invalid previous_interaction_id")
+				return false
+			}
+			previousID = value.String()
+		case "background":
+			if key.String() != "background" || value.Type != gjson.False {
+				validationErr = errors.New("background Interactions are not supported")
+				return false
+			}
+		}
+		return true
+	})
+	return previousID, validationErr
 }
 
 func buildGeminiInteractionSessionKey(apiKeyID int64, model string, body []byte) string {
@@ -398,5 +493,5 @@ func buildGeminiInteractionSessionKey(apiKeyID int64, model string, body []byte)
 
 func geminiInteractionStickyKey(apiKeyID int64, interactionID string) string {
 	sum := sha256.Sum256([]byte(strconv.FormatInt(apiKeyID, 10) + ":" + strings.TrimSpace(interactionID)))
-	return "gemini:interaction:" + hex.EncodeToString(sum[:16])
+	return "gemini:interaction:continuation:" + hex.EncodeToString(sum[:16])
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRedactContentModerationSecrets_PreservesNormalURLsAndRedactsCredentials(t *testing.T) {
+func TestRedactContentModerationSecrets_RedactsURLsAndCredentials(t *testing.T) {
 	input := strings.Join([]string{
 		"访问 https://www.anthropic.com/legal/aup 与 https://platform.openai.com/docs/guides/safety/moderation/overview/quickstart 排查",
 		"带参链接 https://claude.com/form/cyber-use-case?token=sec_tok_987654&utm_source=cli",
@@ -29,21 +29,17 @@ func TestRedactContentModerationSecrets_PreservesNormalURLsAndRedactsCredentials
 
 	out := redactContentModerationSecrets(input)
 
-	// 普通 URL（含多级长路径）与代码相对路径保留
-	require.Contains(t, out, "https://www.anthropic.com/legal/aup")
-	require.Contains(t, out, "https://platform.openai.com/docs/guides/safety/moderation/overview/quickstart")
+	// URL 全量脱敏，代码相对路径保留。
+	require.NotContains(t, out, "https://")
 	require.Contains(t, out, "backend/internal/service/openai/gateway/responses/handler.go")
 	require.NotContains(t, out, "aB3dE9fG1hJ2kL4m/N5pQ6rS7tU8vW9xY/z0Ab1Cd2Ef3Gh4Ij5K")
 
-	// URL 敏感参数与 userinfo 脱敏，非敏感参数保留
-	require.Contains(t, out, "https://claude.com/form/cyber-use-case?token=[已脱敏]&utm_source=cli")
+	// URL 中的参数、路径和 userinfo 均不进入日志。
+	require.NotContains(t, out, "utm_source=cli")
 	require.NotContains(t, out, "sec_tok_987654")
-	require.Contains(t, out, `https://claude.com/form/cyber-use-case?mode=1\u0026token=[已脱敏]\u0026api_key=[已脱敏]\u0026utm_medium=web\n下一行`)
 	require.NotContains(t, out, "json_esc_tok_555")
 	require.NotContains(t, out, "json_esc_key_666")
-	require.Contains(t, out, "https://claude.com/form/cyber-use-case?mode=1&amp;sig=[已脱敏]&amp;page=2")
 	require.NotContains(t, out, "html_esc_sig_777")
-	require.Contains(t, out, "https://[已脱敏]@internal.corp.example:8443/v1/login")
 	require.NotContains(t, out, "MyP@ssw0rd123")
 
 	// UUID、Hash、API Key、fallback_credit_token、密码全部脱敏
@@ -298,7 +294,7 @@ func TestDetectOpenAIUpstreamSafetyRefusal_OrdinaryModels(t *testing.T) {
 	}
 }
 
-func TestRecordCyberPolicyEvent_StoresLongPromptWithNormalURLAndSupportsClaudeSafeguard(t *testing.T) {
+func TestRecordCyberPolicyEvent_StoresRedactedLongPromptAndSupportsClaudeSafeguard(t *testing.T) {
 	repo := &contentModerationTestRepo{}
 	svc := NewContentModerationService(
 		&contentModerationTestSettingRepo{values: map[string]string{
@@ -309,7 +305,7 @@ func TestRecordCyberPolicyEvent_StoresLongPromptWithNormalURLAndSupportsClaudeSa
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
 
-	longPrompt := strings.Repeat("审计请求上下文 ", 60) + "目标地址 https://target.example.com/api/debug?token=my_secret_123&mode=1"
+	longPrompt := strings.Repeat("审计请求上下文 ", 60) + "目标地址 https://target.example.com/api/debug?accessToken=shortsecret"
 	require.Greater(t, len([]rune(longPrompt)), 400, "prompt must exceed legacy 240-rune cap")
 
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
@@ -322,7 +318,7 @@ func TestRecordCyberPolicyEvent_StoresLongPromptWithNormalURLAndSupportsClaudeSa
 		Category:        "claude_safeguard:cyber",
 		Model:           "claude-opus-4-6",
 		Prompt:          longPrompt,
-		UpstreamMessage: "This request triggered cyber-related safeguards. Fill out https://claude.com/form/cyber-use-case?token=form_tok_999",
+		UpstreamMessage: "This request triggered cyber-related safeguards. Fill out https://claude.com/form/temporary-code?%74oken=form_tok_999",
 		UpstreamStatus:  http.StatusBadRequest,
 	})
 
@@ -332,10 +328,42 @@ func TestRecordCyberPolicyEvent_StoresLongPromptWithNormalURLAndSupportsClaudeSa
 	require.Equal(t, ContentModerationActionClaudeSafeguard, got.Action)
 	require.Equal(t, "claude_safeguard:cyber", got.HighestCategory)
 	require.Equal(t, PlatformAnthropic, got.Provider)
-	require.Contains(t, got.InputExcerpt, "https://target.example.com/api/debug?token=[已脱敏]&mode=1")
-	require.NotContains(t, got.InputExcerpt, "my_secret_123")
-	require.Contains(t, got.Error, "https://claude.com/form/cyber-use-case?token=[已脱敏]")
+	require.Contains(t, got.InputExcerpt, "[已脱敏]")
+	require.NotContains(t, got.InputExcerpt, "https://")
+	require.NotContains(t, got.InputExcerpt, "shortsecret")
+	require.Contains(t, got.Error, "[已脱敏]")
+	require.NotContains(t, got.Error, "https://")
+	require.NotContains(t, got.Error, "temporary-code")
 	require.NotContains(t, got.Error, "form_tok_999")
+}
+
+func TestRecordOpenAISafetyEvent_RedactsURLCredentialsInStoredLog(t *testing.T) {
+	repo := &contentModerationTestRepo{}
+	svc := NewContentModerationService(
+		&contentModerationTestSettingRepo{values: map[string]string{SettingKeyRiskControlEnabled: "true"}},
+		repo,
+		nil, nil, nil, nil, nil, nil,
+	)
+	t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
+
+	svc.RecordOpenAISafetyEvent(context.Background(), OpenAISafetyRecordInput{
+		RequestID:       "req-openai-safety",
+		UserID:          42,
+		Endpoint:        "/v1/responses",
+		Model:           "gpt-5",
+		Prompt:          "Review https://private.example/api?accessToken=shortsecret",
+		UpstreamMessage: "Blocked https://private.example/download/temporary-code",
+		UpstreamBody:    `{"error":{"message":"https:\/\/private.example/file?%74oken=secret-value"}}`,
+		UpstreamStatus:  http.StatusBadRequest,
+	})
+	require.NoError(t, svc.Shutdown(context.Background()))
+	logs := repo.snapshotLogs()
+	require.Len(t, logs, 1)
+	require.Contains(t, logs[0].InputExcerpt, "[已脱敏]")
+	require.NotContains(t, logs[0].InputExcerpt, "shortsecret")
+	require.Contains(t, logs[0].Error, "[已脱敏]")
+	require.NotContains(t, logs[0].Error, "temporary-code")
+	require.NotContains(t, logs[0].Error, "secret-value")
 }
 
 func TestCyberSessionExplicitBlockKey_ClaudeCodeSignals(t *testing.T) {

@@ -352,6 +352,42 @@ describe('API Client', () => {
       }
     )
 
+    it('旧 profile 401 不清除重新登录的会话', async () => {
+      const { getCurrentUser } = await import('@/api/auth')
+      const { advanceStoredLogin } = await import('@/api/sessionSignal')
+      advanceStoredLogin()
+      localStorage.setItem('auth_token', 'old-token')
+      localStorage.setItem('auth_user', JSON.stringify({ id: 7, role: 'admin' }))
+      const originalLocation = window.location
+      Object.defineProperty(window, 'location', {
+        value: { ...originalLocation, pathname: '/dashboard', href: '/dashboard' },
+        writable: true,
+      })
+      try {
+        let rejectOld: (() => void) | undefined
+        apiClient.defaults.adapter = config => new Promise((_resolve, reject) => {
+          rejectOld = () => reject({
+            response: { status: 401, data: { code: 'TOKEN_EXPIRED' } },
+            config,
+          })
+        })
+        const request = getCurrentUser()
+        await vi.waitFor(() => expect(rejectOld).toBeDefined())
+        const result = expect(request).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+        advanceStoredLogin()
+        localStorage.setItem('auth_token', 'new-token')
+        localStorage.setItem('auth_user', JSON.stringify({ id: 8, role: 'user' }))
+        rejectOld!()
+        await result
+        expect(localStorage.getItem('auth_token')).toBe('new-token')
+        expect(JSON.parse(localStorage.getItem('auth_user') || 'null')).toEqual({ id: 8, role: 'user' })
+        expect(sessionStorage.getItem('auth_expired')).toBeNull()
+        expect(window.location.href).toBe('/dashboard')
+      } finally {
+        Object.defineProperty(window, 'location', { value: originalLocation, writable: true })
+      }
+    })
+
     it('无 refresh_token 时 401 清除 localStorage', async () => {
       localStorage.setItem('auth_token', 'expired-token')
       // 不设置 refresh_token
