@@ -81,6 +81,8 @@ type Account struct {
 
 type OpenAIEndpointCapability string
 
+const OpenAIEndpointCapabilityVideoGenerations OpenAIEndpointCapability = "video_generations"
+
 const openAILongContextBillingEnabledKey = "openai_long_context_billing_enabled"
 
 // OpenAIIgnoreDefaultServiceTierDowngradeExtraKey opts an OpenAI API-key account
@@ -2104,6 +2106,9 @@ func (a *Account) GetOpenAISessionID() string {
 func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapability) bool {
 	if a == nil {
 		return false
+	}
+	if capability == OpenAIEndpointCapabilityVideoGenerations {
+		return a.Extra[OpenAIVideoGenerationsEnabledKey] == true && a.Platform == PlatformOpenAI && a.Type == AccountTypeAPIKey && validCompatibleVideoBaseURL(a.GetCredential("base_url"))
 	}
 	if capability == OpenAIEndpointCapabilitySeedance {
 		configured, _ := a.openAIEndpointCapabilitySet()

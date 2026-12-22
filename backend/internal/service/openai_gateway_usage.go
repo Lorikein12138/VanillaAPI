@@ -563,8 +563,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		videoDurationSeconds := NormalizeVideoBillingDurationSecondsOrDefault(result.VideoDurationSeconds)
 		usageLog.VideoDurationSeconds = &videoDurationSeconds
 		if q := result.VideoQuote; q != nil {
-			usageLog.VideoRequestResolution = new(q.Input.Resolution)
-			usageLog.VideoRequestDurationSeconds = new(q.Input.DurationSeconds)
+			usageLog.VideoRequestResolution = optionalTrimmedStringPtr(q.Input.Resolution)
+			if q.Input.DurationSeconds > 0 {
+				usageLog.VideoRequestDurationSeconds = new(q.Input.DurationSeconds)
+			}
 			usageLog.VideoPricingUnit = new(q.Customer.Unit)
 			usageLog.VideoActualResolution = optionalTrimmedStringPtr(result.VideoResolution)
 			if result.VideoDurationSeconds > 0 {
@@ -668,7 +670,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）
 	if result.VideoQuote != nil {
 		usageLog.AccountStatsCost = result.VideoQuote.AccountCost(result.VideoCount, result.VideoResolution, result.VideoDurationSeconds)
-		if q := result.VideoQuote; q.AccountSelection != nil && q.AccountSelection.Unit == VideoPricingUnitPerSecond && (result.VideoInvalidSpec || result.VideoDurationSeconds <= 0 || result.VideoResolution == "") {
+		if q := result.VideoQuote; q.AccountSelection != nil && q.AccountSelection.Unit == VideoPricingUnitPerSecond && len(q.CompletedOutputs) == 0 && (result.VideoInvalidSpec || result.VideoDurationSeconds <= 0 || result.VideoResolution == "") {
 			usageLog.AccountStatsCost = nil
 		}
 		usageLog.AccountStatsCostUnknown = new(usageLog.AccountStatsCost == nil)

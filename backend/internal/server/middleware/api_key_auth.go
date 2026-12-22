@@ -350,6 +350,8 @@ func isOpenAICompatibleAPIKeyRequest(c *gin.Context) bool {
 		"/responses",
 		"/backend-api/codex/responses",
 		"/v1/files",
+		"/v1/video/generations",
+		"/v1/tasks",
 		"/files",
 	} {
 		if path == root || strings.HasPrefix(path, root+"/") {
@@ -374,6 +376,9 @@ func isOwnedMediaTaskRead(c *gin.Context, key *service.APIKey, tasks *service.Au
 		return false
 	}
 	switch c.FullPath() {
+	case "/v1/tasks/:task_no", "/v1/tasks/:task_no/events":
+		video, err := tasks.LookupVideo(c.Request.Context(), service.VideoProtocolCompatible, c.Param("task_no"), key.User.ID, key.ID, key.GroupID)
+		return err == nil && video != nil
 	case "/api/v3/contents/generations/tasks/:task_id", "/v3/contents/generations/tasks/:task_id",
 		"/v1/contents/generations/tasks/:task_id", "/contents/generations/tasks/:task_id":
 		task, err := tasks.Lookup(c.Request.Context(), service.SeedanceTaskKey(c.Param("task_id")), key.User.ID, key.ID, key.GroupID)

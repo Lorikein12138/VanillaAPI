@@ -208,7 +208,8 @@ var (
 )
 
 var (
-	ErrChannelMonitorDisabled = infraerrors.Forbidden(
+	ErrChannelMonitorVideoProbeUnsupported = infraerrors.Forbidden("CHANNEL_MONITOR_VIDEO_PROBE_UNSUPPORTED", "video generation accounts cannot be actively probed; use quota or passive monitoring")
+	ErrChannelMonitorDisabled              = infraerrors.Forbidden(
 		"CHANNEL_MONITOR_DISABLED",
 		"channel monitor feature is disabled",
 	)

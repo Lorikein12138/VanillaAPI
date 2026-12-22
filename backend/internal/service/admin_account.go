@@ -322,6 +322,15 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 		SkipDefaultGroupBind:  true,
 		SkipMixedChannelCheck: true,
 	}
+	if err := validateCompatibleVideoExtra(input.Platform, input.Type, input.Extra); err != nil {
+		return nil, err
+	}
+	if input.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+		base, _ := input.Credentials["base_url"].(string)
+		if !validCompatibleVideoBaseURL(base) {
+			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+		}
+	}
 	if err := validateAstraAudioMode(input.Platform, input.Type, input.Extra); err != nil {
 		return nil, err
 	}
@@ -583,6 +592,15 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if err := validateCompatibleVideoExtra(input.Platform, input.Type, input.Extra); err != nil {
+		return nil, err
+	}
+	if input.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+		base, _ := input.Credentials["base_url"].(string)
+		if !validCompatibleVideoBaseURL(base) {
+			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+		}
+	}
 	if err := validateAstraAudioMode(input.Platform, input.Type, input.Extra); err != nil {
 		return nil, err
 	}
@@ -749,6 +767,18 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		effectiveType := account.Type
 		if input.Type != "" {
 			effectiveType = input.Type
+		}
+		if err := validateCompatibleVideoExtra(account.Platform, effectiveType, normalizedExtra); err != nil {
+			return nil, err
+		}
+		if normalizedExtra[OpenAIVideoGenerationsEnabledKey] == true {
+			base := account.GetCredential("base_url")
+			if raw, ok := input.Credentials["base_url"]; ok {
+				base, _ = raw.(string)
+			}
+			if !validCompatibleVideoBaseURL(base) {
+				return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+			}
 		}
 		if err := validateAstraAudioMode(account.Platform, effectiveType, normalizedExtra); err != nil {
 			return nil, err
@@ -1171,6 +1201,18 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		}
 		loadedAccount = account
 		return loadedAccount, nil
+	}
+	if _, exists := updates[OpenAIVideoGenerationsEnabledKey]; exists {
+		account, err := loadAccount()
+		if err != nil {
+			return err
+		}
+		if err = validateCompatibleVideoExtra(account.Platform, account.Type, updates); err != nil {
+			return err
+		}
+		if updates[OpenAIVideoGenerationsEnabledKey] == true && !validCompatibleVideoBaseURL(account.GetCredential("base_url")) {
+			return errors.New("video generations requires an explicit HTTP(S) base URL")
+		}
 	}
 	if _, exists := updates[astraAudioModeKey]; exists {
 		account, err := loadAccount()

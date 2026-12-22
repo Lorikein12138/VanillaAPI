@@ -55,6 +55,10 @@ func (h *OpenAIGatewayHandler) GrokVideoContent(c *gin.Context) {
 func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.GrokMediaEndpoint, requestID string) {
 	platform := service.PlatformGrok
 	noAccountCode, noAccountMessage := "grok_media_no_eligible_account", "No eligible Grok media accounts"
+	if endpoint.IsCompatibleVideo() {
+		platform = service.PlatformOpenAI
+		noAccountCode, noAccountMessage = "video_generations_no_eligible_account", "No eligible compatible video accounts"
+	}
 	if endpoint.IsSeedance() {
 		platform = service.PlatformOpenAI
 		noAccountCode, noAccountMessage = "seedance_no_eligible_account", "No eligible Seedance accounts"
@@ -106,6 +110,13 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 
 	contentType := c.GetHeader("Content-Type")
 	requestInfo := service.ParseGrokMediaRequest(contentType, body)
+	if endpoint == service.CompatibleVideoCreate {
+		requestInfo, err = service.ParseCompatibleVideoRequest(contentType, body)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+	}
 	if endpoint == service.SeedanceEndpointCreate || endpoint == service.SeedanceEndpointAudio {
 		requestInfo, err = service.ParseSeedanceRequest(body)
 		if err != nil {
@@ -172,6 +183,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	}
 	var videoTask *service.VideoTask
 	videoProtocol, videoID := service.VideoProtocolGrok, requestID
+	if endpoint.IsCompatibleVideo() {
+		videoProtocol = service.VideoProtocolCompatible
+	}
 	if endpoint.IsSeedance() {
 		videoProtocol, videoID = service.VideoProtocolSeedance, strings.TrimPrefix(requestID, "seedance:")
 	}
@@ -190,6 +204,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			h.errorResponse(c, http.StatusNotFound, "not_found_error", "Generation request not found")
 			return
 		}
+	}
+	if endpoint.IsCompatibleVideo() && endpoint.IsVideoLookupRequest() && videoTask == nil {
+		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video task not found")
+		return
 	}
 	if videoTask != nil || audioTask != nil && endpoint == service.SeedanceEndpointStatus {
 		err = h.billingCacheService.CheckAudioTaskReadRPM(c.Request.Context(), apiKey.User, apiKey.Group)
@@ -264,7 +282,18 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		requestCtx = service.WithAdaptiveGrokVideoDuration(requestCtx, requestInfo.DurationSeconds)
 	}
 	if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
-		requestCtx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(requestCtx), platform)
+		if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() {
+			if target, ok := service.ResolvedTargetPlatformFromContext(requestCtx); ok && target != service.PlatformOpenAI {
+				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Video model route requires an OpenAI-compatible video account")
+				return
+			}
+			requestCtx = service.WithResolvedTargetPlatform(requestCtx, platform)
+		} else {
+			requestCtx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(requestCtx), platform)
+		}
+	}
+	if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil {
+		routingModel = h.gatewayService.ResolveChannelMapping(requestCtx, *apiKey.GroupID, requestModel).MappedModel
 	}
 	if endpoint.IsSeedance() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil {
 		mapping := h.gatewayService.ResolveChannelMapping(requestCtx, *apiKey.GroupID, requestModel)
@@ -408,7 +437,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		)
 
 		account := selection.Account
-		if endpoint.IsGenerationRequest() && !endpoint.IsSeedance() {
+		if endpoint.IsGenerationRequest() && !endpoint.IsSeedance() && !endpoint.IsCompatibleVideo() {
 			eligible, eligibilityReason, eligibilityErr := h.ensureGrokMediaAccountEligibility(requestCtx, account)
 			if !eligible {
 				releaseAccount()
@@ -559,6 +588,9 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			if seedanceImageRelease != nil {
 				defer seedanceImageRelease()
 			}
+			if endpoint.IsCompatibleVideo() {
+				return h.gatewayService.ForwardCompatibleVideo(forwardCtx, c, account, endpoint, requestID, body, contentType)
+			}
 			if endpoint.IsSeedance() {
 				return h.gatewayService.ForwardSeedance(forwardCtx, c, account, endpoint, requestID, body)
 			}
@@ -708,6 +740,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 
 		h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, result), true, nil)
 		if result.VideoQuote != nil {
+			if endpoint.IsCompatibleVideo() {
+				if err = tasks.DeliverCompatibleVideoCreate(requestCtx, c, intent, result); err != nil {
+					h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video settlement pending")
+				}
+				return
+			}
 			if err = tasks.DeliverVideoCreate(requestCtx, c, intent, account, result); err != nil {
 				h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video settlement pending")
 			}
@@ -799,6 +837,9 @@ func (h *OpenAIGatewayHandler) ensureGrokMediaAccountEligibility(ctx context.Con
 }
 
 func grokMediaRequiredCapability(endpoint service.GrokMediaEndpoint) service.OpenAIEndpointCapability {
+	if endpoint.IsCompatibleVideo() {
+		return service.OpenAIEndpointCapabilityVideoGenerations
+	}
 	if endpoint.IsSeedance() {
 		return service.OpenAIEndpointCapabilitySeedance
 	}
@@ -820,7 +861,7 @@ func grokMediaScheduleModel(account *service.Account, routingModel string, resul
 
 func isGrokVideoCreateEndpoint(endpoint service.GrokMediaEndpoint) bool {
 	switch endpoint {
-	case service.SeedanceEndpointCreate, service.GrokMediaEndpointVideosGenerations,
+	case service.CompatibleVideoCreate, service.SeedanceEndpointCreate, service.GrokMediaEndpointVideosGenerations,
 		service.GrokMediaEndpointVideosEdits,
 		service.GrokMediaEndpointVideosExtensions:
 		return true

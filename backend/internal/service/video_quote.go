@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -18,12 +19,15 @@ import (
 )
 
 func (e GrokMediaEndpoint) IsVideoCreate() bool {
-	return e == GrokMediaEndpointVideosGenerations || e == GrokMediaEndpointVideosEdits || e == GrokMediaEndpointVideosExtensions || e == SeedanceEndpointCreate
+	return e == CompatibleVideoCreate || e == GrokMediaEndpointVideosGenerations || e == GrokMediaEndpointVideosEdits || e == GrokMediaEndpointVideosExtensions || e == SeedanceEndpointCreate
 }
 
 // parseVideoQuoteSpec checks the final wire body independently of the legacy
 // clamped parser. Unknown provider defaults must never select a request tier.
 func parseVideoQuoteSpec(endpoint GrokMediaEndpoint, contentType string, body []byte) (VideoPricingInput, error) {
+	if endpoint == CompatibleVideoCreate {
+		return parseCompatibleVideoSpec(contentType, body)
+	}
 	fields := map[string]string{}
 	add := func(name, value string) error {
 		switch name {
@@ -180,9 +184,27 @@ type VideoQuote struct {
 	ProfitThreshold      *float64
 	ProfitRevenueFactor  float64
 	AccountCostUnknown   bool
+	CompletedOutputs     []VideoOutputSpec `json:",omitempty"`
 }
 
 func (q *VideoQuote) CustomerCost(count int, resolution string, duration int) (*CostBreakdown, error) {
+	if len(q.CompletedOutputs) > 0 {
+		clone := *q
+		clone.CompletedOutputs = nil
+		total := &CostBreakdown{BillingMode: string(BillingModeVideo)}
+		for _, output := range q.CompletedOutputs {
+			cost, err := clone.CustomerCost(1, output.Resolution, output.DurationSeconds)
+			if err != nil {
+				return nil, err
+			}
+			total.TotalCost += cost.TotalCost
+			total.ActualCost += cost.ActualCost
+		}
+		if !validVideoUnitPrice(total.TotalCost) || !validVideoUnitPrice(total.ActualCost) {
+			return nil, ErrVideoPriceNotFound
+		}
+		return total, nil
+	}
 	input := q.Input
 	input.Count = count
 	selection := q.Customer
@@ -192,6 +214,8 @@ func (q *VideoQuote) CustomerCost(count int, resolution string, duration int) (*
 		}
 		if price, ok := q.CustomerSecondPrices[resolution]; ok {
 			selection.UnitPrice = price
+		} else if q.Endpoint == CompatibleVideoCreate && resolution != "" && resolution != q.Input.Resolution {
+			return nil, ErrVideoPriceNotFound
 		}
 	}
 	return CalculateVideoPricing(input, selection)
@@ -215,6 +239,11 @@ func (q *VideoQuote) freezeCustomerAmounts() error {
 			allFree = allFree && price == 0
 		}
 		if q.Input.RateMultiplier == 0 || allFree {
+			return nil
+		}
+		if q.Endpoint == CompatibleVideoCreate && q.Input.DurationSeconds > 0 && q.Input.Resolution != "" {
+			// The explicitly requested duration and resolution form the initial
+			// contract; excess measured output requires a supplemental reservation.
 			return nil
 		}
 		return &GrokMediaInputValidationError{Reason: "video per-second fallback requires a known output bound"}
@@ -249,6 +278,25 @@ func (q *VideoQuote) AdditionalReservationAmount(actualCustomerAmount float64) f
 func (q *VideoQuote) AccountCost(count int, resolution string, duration int) *float64 {
 	if q.AccountSelection == nil {
 		return nil
+	}
+	if len(q.CompletedOutputs) > 0 {
+		clone := *q
+		clone.CompletedOutputs = nil
+		total := 0.0
+		for _, output := range q.CompletedOutputs {
+			if q.AccountSelection.Unit == VideoPricingUnitPerSecond && (output.InvalidSpec || output.Resolution == "" || output.DurationSeconds <= 0) {
+				return nil
+			}
+			cost := clone.AccountCost(1, output.Resolution, output.DurationSeconds)
+			if cost == nil {
+				return nil
+			}
+			total += *cost
+		}
+		if !validVideoUnitPrice(total) {
+			return nil
+		}
+		return &total
 	}
 	selection := *q.AccountSelection
 	input := q.Input
@@ -313,6 +361,9 @@ func nativeVideoIdentityPaths(protocol string) []string {
 // A durable identity must be a single unambiguous string interpreted by the
 // corresponding provider's create protocol.
 func videoCreateTaskID(endpoint GrokMediaEndpoint, body []byte) string {
+	if endpoint == CompatibleVideoCreate {
+		return compatibleVideoID(body)
+	}
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
 		return ""
 	}
@@ -468,6 +519,31 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 	for i, model := range models {
 		spec.Model = model
 		selection, err := resolver.ResolveVideoPricing(ctx, spec, gid, key.Group)
+		if endpoint == CompatibleVideoCreate {
+			if err != nil && !errors.Is(err, ErrVideoPriceNotFound) {
+				return nil, err
+			}
+			groupCard := matchVideoGroupModelPricing(ctx, key.Group, model)
+			if groupCard != nil && groupCard.BillingMode == BillingModePerRequest {
+				selection = SelectVideoCardPricing(groupCard, spec, PricingSourceGroup)
+				err = nil
+			}
+			if spec.Resolution == "" && selection.Matched && selection.Unit == VideoPricingUnitPerRequest {
+				var card *ChannelModelPricing
+				if selection.Source == PricingSourceGroup {
+					card = groupCard
+				} else if gid != nil {
+					card, err = resolver.lookupChannelPricingStrictNormalized(ctx, *gid, model)
+				}
+				if err != nil {
+					return nil, err
+				}
+				if card == nil || card.PerRequestPrice == nil || len(card.VideoRequestPriceTiers) > 0 {
+					return nil, ErrVideoPriceNotFound
+				}
+				selection.UnitPrice = *card.PerRequestPrice
+			}
+		}
 		if err != nil && !selection.HasRequestTiers {
 			return nil, err
 		}
@@ -482,13 +558,16 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 			spec.Model = models[0]
 			model = spec.Model
 		}
-		if !selection.HasRequestTiers && !hasAccountTiers {
+		if endpoint != CompatibleVideoCreate && !selection.HasRequestTiers && !hasAccountTiers {
 			return nil, nil
 		}
-		if !selection.Explicit && (selection.Source != PricingSourceFallback || endpoint == SeedanceEndpointCreate) {
+		if !selection.Explicit && (selection.Source != PricingSourceFallback || endpoint == SeedanceEndpointCreate || endpoint == CompatibleVideoCreate) {
 			return nil, ErrVideoPriceNotFound
 		}
 
+		if endpoint == CompatibleVideoCreate && selection.Unit == VideoPricingUnitPerSecond && (spec.DurationSeconds <= 0 || spec.Resolution == "") {
+			return nil, &GrokMediaInputValidationError{Reason: "per-second video pricing requires explicit duration and resolution"}
+		}
 		if specErr != nil {
 			return nil, &GrokMediaInputValidationError{Reason: specErr.Error()}
 		}
@@ -596,6 +675,12 @@ func (q *VideoQuote) resolveAccountPricing(ctx context.Context, resolver *ModelP
 				return false
 			}
 			selection := SelectVideoCardPricing(card, q.Input, source)
+			if q.Endpoint == CompatibleVideoCreate && q.Input.Resolution == "" && selection.Matched {
+				if card.PerRequestPrice == nil || len(card.VideoRequestPriceTiers) > 0 || selection.Unit != VideoPricingUnitPerRequest {
+					return false
+				}
+				selection.UnitPrice = *card.PerRequestPrice
+			}
 			if selection.Matched {
 				q.AccountSelection = &selection
 				q.AccountSecondPrices = videoSecondPrices(card)

@@ -24,7 +24,24 @@ func validateAstraAudioMode(platform, accountType string, extra map[string]any) 
 	return nil
 }
 
+func validateCompatibleVideoExtra(platform, accountType string, extra map[string]any) error {
+	v, exists := extra[OpenAIVideoGenerationsEnabledKey]
+	if !exists {
+		return nil
+	}
+	if platform != PlatformOpenAI || accountType != AccountTypeAPIKey {
+		return infraerrors.BadRequest("OPENAI_VIDEO_ACCOUNT_INVALID", "video generations requires an OpenAI API-key account")
+	}
+	if v != nil {
+		if _, ok := v.(bool); !ok {
+			return infraerrors.BadRequest("OPENAI_VIDEO_CAPABILITY_INVALID", "openai_video_generations_enabled must be boolean or null")
+		}
+	}
+	return nil
+}
+
 type bulkOpenAISettings struct {
+	compatibleVideo                   bool
 	astraAudio                        bool
 	longContextBilling                bool
 	ignoreDefaultServiceTierDowngrade bool
@@ -35,7 +52,7 @@ type bulkOpenAISettings struct {
 }
 
 func (s bulkOpenAISettings) any() bool {
-	return s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode || s.astraAudio
+	return s.longContextBilling || s.ignoreDefaultServiceTierDowngrade || s.endpointCapabilities || s.responsesMode || s.astraAudio || s.compatibleVideo
 }
 
 func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISettings, error) {
@@ -68,6 +85,11 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 		input.Credentials[openAIEndpointCapabilitiesCredentialKey] = capabilities
 	}
 
+	if _, settings.compatibleVideo = input.Extra[OpenAIVideoGenerationsEnabledKey]; settings.compatibleVideo {
+		if err := validateCompatibleVideoExtra(PlatformOpenAI, AccountTypeAPIKey, input.Extra); err != nil {
+			return settings, err
+		}
+	}
 	if _, settings.astraAudio = input.Extra[astraAudioModeKey]; settings.astraAudio {
 		if err := validateAstraAudioMode(PlatformOpenAI, AccountTypeAPIKey, input.Extra); err != nil {
 			return settings, err
@@ -225,6 +247,18 @@ func validateBulkOpenAISettingsTargets(
 			}
 		}
 
+		if settings.compatibleVideo {
+			if err := validateCompatibleVideoExtra(account.Platform, account.Type, input.Extra); err != nil {
+				return 0, invalidBulkOpenAITarget(accountID, err.Error())
+			}
+			base := account.GetCredential("base_url")
+			if raw, ok := input.Credentials["base_url"]; ok {
+				base, _ = raw.(string)
+			}
+			if input.Extra[OpenAIVideoGenerationsEnabledKey] == true && !validCompatibleVideoBaseURL(base) {
+				return 0, invalidBulkOpenAITarget(accountID, "video generations requires a custom HTTP(S) base URL")
+			}
+		}
 		if settings.endpointCapabilities || settings.responsesMode || settings.astraAudio {
 			if account.Platform != PlatformOpenAI || account.Type != AccountTypeAPIKey {
 				return 0, invalidBulkOpenAITarget(accountID, "endpoint capabilities, Astra audio and Responses routing require an OpenAI API-key account")

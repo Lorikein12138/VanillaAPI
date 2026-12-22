@@ -1540,6 +1540,9 @@ func TestAPIKeyAuthAudioTaskReadOnlyOwned(t *testing.T) {
 		want                       int
 	}{
 		{"balance", http.MethodGet, "/api/v3/contents/generations/tasks/va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", service.StatusActive, 200},
+		{"video compatible", http.MethodGet, "/v1/tasks/owned", service.StatusAPIKeyQuotaExhausted, 200},
+		{"video compatible events", http.MethodGet, "/v1/tasks/owned/events", service.StatusAPIKeyQuotaExhausted, 200},
+		{"video compatible other", http.MethodGet, "/v1/tasks/other/events", service.StatusAPIKeyQuotaExhausted, 429},
 		{"video grok", http.MethodGet, "/v1/videos/owned", service.StatusAPIKeyQuotaExhausted, 200},
 		{"video grok content", http.MethodGet, "/videos/edits/owned/content", service.StatusActive, 200},
 		{"video grok other", http.MethodGet, "/v1/videos/other", service.StatusAPIKeyQuotaExhausted, 429},
@@ -1569,6 +1572,9 @@ func TestAPIKeyAuthAudioTaskReadOnlyOwned(t *testing.T) {
 			ledger := &authAudioTaskLedger{task: service.AudioTask{ID: "seedance:va-audio:48de6069-5ffc-4283-90b5-2b1d2c21438e", UpstreamID: "owned", UserID: 11, APIKeyID: 105, GroupID: 8, AccountID: 4, State: "settled", Snapshot: service.AudioTaskSnapshot{Quote: service.GrokVideoPendingBilling{AudioGeneration: true}}}}
 			if strings.HasPrefix(tt.name, "video ") {
 				protocol := service.VideoProtocolGrok
+				if strings.Contains(tt.name, "compatible") {
+					protocol = service.VideoProtocolCompatible
+				}
 				if strings.Contains(tt.name, "seedance") {
 					protocol = service.VideoProtocolSeedance
 				}
@@ -1593,6 +1599,8 @@ func TestAPIKeyAuthAudioTaskReadOnlyOwned(t *testing.T) {
 			tasks := service.NewAudioTaskService(ledger, &service.OpenAIGatewayService{}, keys)
 			router := gin.New()
 			router.Use(gin.HandlerFunc(ProvideAPIKeyAuthMiddleware(keys, subscription, cfg, tasks)))
+			router.GET("/v1/tasks/:task_no", func(c *gin.Context) { c.Status(200) })
+			router.GET("/v1/tasks/:task_no/events", func(c *gin.Context) { c.Status(200) })
 			router.GET("/v1/videos/:request_id", func(c *gin.Context) { c.Status(http.StatusOK) })
 			router.GET("/videos/edits/:request_id/content", func(c *gin.Context) { c.Status(http.StatusOK) })
 			for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {

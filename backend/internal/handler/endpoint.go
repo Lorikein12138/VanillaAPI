@@ -15,26 +15,29 @@ import (
 // ──────────────────────────────────────────────────────────
 
 const (
-	EndpointMessages             = "/v1/messages"
-	EndpointSystemOne            = "/v1/systemone"
-	EndpointChatCompletions      = "/v1/chat/completions"
-	EndpointEmbeddings           = "/v1/embeddings"
-	EndpointAlphaSearch          = "/v1/alpha/search"
-	EndpointResponses            = "/v1/responses"
-	EndpointResponsesCompact     = "/v1/responses/compact"
-	EndpointResponsesInputTokens = "/v1/responses/input_tokens"
-	EndpointImagesGenerations    = "/v1/images/generations"
-	EndpointImagesEdits          = "/v1/images/edits"
-	EndpointImageTasks           = "/v1/images/tasks"
-	EndpointVideosGenerations    = "/v1/videos/generations"
-	EndpointVideosEdits          = "/v1/videos/edits"
-	EndpointVideosExtensions     = "/v1/videos/extensions"
-	EndpointVideos               = "/v1/videos"
-	EndpointFiles                = "/v1/files"
-	EndpointSeedanceAudio        = "/api/v3/contents/generations"
-	EndpointSeedanceTasks        = "/api/v3/contents/generations/tasks"
-	EndpointGeminiModels         = "/v1beta/models"
-	EndpointGeminiCachedContents = "/v1beta/cachedContents"
+	EndpointMessages                   = "/v1/messages"
+	EndpointSystemOne                  = "/v1/systemone"
+	EndpointChatCompletions            = "/v1/chat/completions"
+	EndpointEmbeddings                 = "/v1/embeddings"
+	EndpointAlphaSearch                = "/v1/alpha/search"
+	EndpointResponses                  = "/v1/responses"
+	EndpointResponsesCompact           = "/v1/responses/compact"
+	EndpointResponsesInputTokens       = "/v1/responses/input_tokens"
+	EndpointImagesGenerations          = "/v1/images/generations"
+	EndpointImagesEdits                = "/v1/images/edits"
+	EndpointImageTasks                 = "/v1/images/tasks"
+	EndpointCompatibleVideoGenerations = "/v1/video/generations"
+	EndpointCompatibleVideoTasks       = "/v1/tasks"
+	EndpointCompatibleVideoEvents      = "/v1/tasks/:task_no/events"
+	EndpointVideosGenerations          = "/v1/videos/generations"
+	EndpointVideosEdits                = "/v1/videos/edits"
+	EndpointVideosExtensions           = "/v1/videos/extensions"
+	EndpointVideos                     = "/v1/videos"
+	EndpointFiles                      = "/v1/files"
+	EndpointSeedanceAudio              = "/api/v3/contents/generations"
+	EndpointSeedanceTasks              = "/api/v3/contents/generations/tasks"
+	EndpointGeminiModels               = "/v1beta/models"
+	EndpointGeminiCachedContents       = "/v1beta/cachedContents"
 )
 
 const EndpointAntigravityGenerateContent = "/v1internal:streamGenerateContent"
@@ -109,6 +112,12 @@ func NormalizeInboundEndpoint(path string) string {
 		return EndpointImagesEdits
 	case strings.Contains(path, EndpointImageTasks) || strings.Contains(path, "/images/tasks/"):
 		return EndpointImageTasks
+	case strings.Contains(path, EndpointCompatibleVideoGenerations):
+		return EndpointCompatibleVideoGenerations
+	case strings.HasPrefix(path, EndpointCompatibleVideoTasks+"/") && strings.HasSuffix(path, "/events"):
+		return EndpointCompatibleVideoEvents
+	case strings.HasPrefix(path, EndpointCompatibleVideoTasks+"/"):
+		return EndpointCompatibleVideoTasks
 	case strings.Contains(path, EndpointVideosGenerations) || strings.Contains(path, "/videos/generations"):
 		return EndpointVideosGenerations
 	case strings.Contains(path, EndpointVideosEdits) || strings.Contains(path, "/videos/edits"):
@@ -223,7 +232,7 @@ func DeriveUpstreamEndpoint(inbound, rawRequestPath, platform string) string {
 
 	switch platform {
 	case service.PlatformOpenAI, service.PlatformGrok:
-		if inbound == EndpointEmbeddings || inbound == EndpointAlphaSearch || inbound == EndpointResponsesInputTokens || inbound == EndpointImagesGenerations || inbound == EndpointImagesEdits || inbound == EndpointVideosGenerations || inbound == EndpointVideosEdits || inbound == EndpointVideosExtensions || inbound == EndpointVideos || inbound == EndpointFiles {
+		if inbound == EndpointEmbeddings || inbound == EndpointAlphaSearch || inbound == EndpointResponsesInputTokens || inbound == EndpointImagesGenerations || inbound == EndpointImagesEdits || inbound == EndpointCompatibleVideoGenerations || inbound == EndpointCompatibleVideoTasks || inbound == EndpointCompatibleVideoEvents || inbound == EndpointVideosGenerations || inbound == EndpointVideosEdits || inbound == EndpointVideosExtensions || inbound == EndpointVideos || inbound == EndpointFiles {
 			return inbound
 		}
 		// OpenAI forwards everything to the Responses API.

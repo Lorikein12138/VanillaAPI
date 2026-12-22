@@ -704,3 +704,106 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 		require.Equal(t, 2, count)
 	})
 }
+
+type compatibleVideoMockTransport struct {
+	service.HTTPUpstream
+	gets atomic.Int32
+}
+
+func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
+	if r.Method != http.MethodGet || r.URL.Host != "mock.test" || r.Header.Get("Authorization") != "Bearer fake-key" {
+		return nil, errors.New("unexpected upstream request")
+	}
+	m.gets.Add(1)
+	body := `{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/private-1","duration_seconds":5,"resolution":"720p"},{"url":"https://result.test/private-2","duration_seconds":10,"resolution":"768p"}]}}`
+	if r.URL.Path == "/v1/tasks/job/events" {
+		body = `{"items":[{"event_type":"completed","payload":{"task_no":"job","video_url":"https://result.test/private-2"}}]}`
+	} else if r.URL.Path != "/v1/tasks/job" {
+		return nil, errors.New("unexpected task path")
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestPostgresCompatibleVideoTaskSettlement(t *testing.T) {
+	if timezone.Name() == "Local" {
+		require.NoError(t, timezone.Init("UTC"))
+	}
+	ctx := t.Context()
+	db := openBaselineV0228Postgres(t, ctx)
+	require.NoError(t, ApplyMigrations(ctx, db))
+	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
+	group := &service.Group{Platform: service.PlatformOpenAI, RateMultiplier: 2}
+	user := &service.User{Balance: 10}
+	a := &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fake-key", "base_url": "https://mock.test/v1"}}
+	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO groups(name,platform) VALUES('compatible video','openai') RETURNING id").Scan(&group.ID))
+	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO users(email,password_hash,balance) VALUES('compatible@example.test','fixture',10) RETURNING id").Scan(&user.ID))
+	key := &service.APIKey{Key: "fake-user-key", User: user, UserID: user.ID, GroupID: &group.ID, Group: group, Quota: 10, RateLimit1d: 10}
+	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO api_keys(user_id,group_id,key,name,quota,rate_limit_1d) VALUES($1,$2,$3,'compatible',10,10) RETURNING id", user.ID, group.ID, key.Key).Scan(&key.ID))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO accounts(name,platform,type,credentials) VALUES('compatible','openai','apikey','{"api_key":"fake-key","base_url":"https://mock.test/v1"}'::jsonb) RETURNING id`).Scan(&a.ID))
+	cfg := &config.Config{}
+	cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60}
+	keys := NewAPIKeyRepository(client, db)
+	redisServer := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	cache := NewBillingCache(rdb)
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 10))
+	billing := service.NewBillingCacheService(cache, NewUserRepository(client, db), nil, keys, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	ledger := NewAudioTaskRepository(db)
+	transport := &compatibleVideoMockTransport{}
+	gatewayForTest := func() *service.OpenAIGatewayService {
+		gateway := service.NewOpenAIGatewayService(NewAccountRepository(client, db, nil), newUsageLogRepositoryWithSQL(client, db), NewUsageBillingRepository(client, db), nil, nil, nil, NewGatewayCache(rdb), cfg, nil, nil, service.NewBillingService(cfg, nil), nil, billing, transport, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
+		service.NewAudioTaskService(ledger, gateway, service.NewAPIKeyService(keys, nil, nil, nil, nil, nil, cfg))
+		return gateway
+	}
+	gateway := gatewayForTest()
+	q := &service.VideoQuote{Endpoint: service.CompatibleVideoCreate, Input: service.VideoPricingInput{Model: "public", Resolution: "720p", DurationSeconds: 5, Count: 2, RateMultiplier: 2, PricingAt: time.Now()}, Customer: service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .1}, CustomerSecondPrices: map[string]float64{"720p": .1, "768p": .2}, AccountSelection: &service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .03}, AccountSecondPrices: map[string]float64{"720p": .03, "768p": .04}, AccountMultiplier: 1.5, AccountID: a.ID, OriginalModel: "public", ChannelMappedModel: "mapped", UpstreamModel: "upstream", QuotedAmount: 2, ReservedAmount: 2}
+	hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 2)
+	require.NoError(t, err)
+	intent, err := gateway.AudioTasks().BeginVideo(ctx, service.VideoProtocolCompatible, &service.OpenAIRecordUsageInput{APIKey: key, User: user, Account: a}, q, hold)
+	hold.HandlerDone()
+	require.NoError(t, err)
+	task, err := gateway.AudioTasks().AcceptVideo(ctx, intent, "job")
+	require.NoError(t, err)
+	require.NoError(t, cache.InvalidateUserBalance(ctx, user.ID))
+	require.NoError(t, rdb.FlushDB(ctx).Err())
+	// Reconstruct the service after losing Redis. Concurrent observations must
+	// restore the original hold, reserve the excess and debit just once.
+	errs := make(chan error, 3)
+	for _, endpoint := range []service.GrokMediaEndpoint{service.CompatibleVideoStatus, service.CompatibleVideoEvents, service.CompatibleVideoStatus} {
+		go func() {
+			g := gatewayForTest()
+			restored, e := g.AudioTasks().LookupVideo(ctx, service.VideoProtocolCompatible, task.PublicID, user.ID, key.ID, key.GroupID)
+			if e != nil {
+				errs <- e
+				return
+			}
+			_, e = g.ForwardCompatibleVideo(service.WithVideoTask(ctx, restored), nil, a, endpoint, task.PublicID, nil, "")
+			errs <- e
+		}()
+	}
+	for range 3 {
+		require.NoError(t, <-errs)
+	}
+	restored, err := gatewayForTest().AudioTasks().LookupVideo(ctx, service.VideoProtocolCompatible, task.PublicID, user.ID, key.ID, key.GroupID)
+	require.NoError(t, err)
+	require.Equal(t, "settled", restored.State)
+	require.Len(t, restored.Snapshot.Video.Observation.Outputs, 2)
+	var balance, actual, cost float64
+	var count int
+	var unknown bool
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1", user.ID).Scan(&balance))
+	require.InDelta(t, 5, balance, 1e-8)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*),sum(actual_cost),sum(account_stats_cost),bool_or(account_stats_cost_unknown) FROM usage_logs WHERE request_id=$1", task.ID).Scan(&count, &actual, &cost, &unknown))
+	require.Equal(t, 1, count)
+	require.InDelta(t, 5, actual, 1e-8)
+	require.InDelta(t, .55, cost, 1e-8)
+	require.False(t, unknown)
+	require.Equal(t, int32(4), transport.gets.Load())
+	snapshot, err := json.Marshal(restored)
+	require.NoError(t, err)
+	for _, secret := range []string{"fake-key", "fake-user-key", "private-1", "private-2", "mock.test"} {
+		require.NotContains(t, string(snapshot), secret)
+	}
+}

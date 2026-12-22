@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -53,6 +54,7 @@ type VideoObservation struct {
 	Resolution      string
 	DurationSeconds int
 	InvalidSpec     bool
+	Outputs         []VideoOutputSpec `json:",omitempty"`
 	ObservedAt      time.Time
 }
 
@@ -211,7 +213,7 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 		return nil, ErrBillingServiceUnavailable
 	}
 	key, a := in.APIKey, in.Account
-	if key.Group == nil || key.GroupID == nil || *key.GroupID <= 0 || key.UserID != in.User.ID || key.ID <= 0 || a.ID <= 0 || q.AccountID != a.ID || protocol == "" || q.Input.Count <= 0 || q.Input.DurationSeconds <= 0 || q.Input.DurationSeconds > math.MaxInt32 || q.Input.PricingAt.IsZero() {
+	if key.Group == nil || key.GroupID == nil || *key.GroupID <= 0 || key.UserID != in.User.ID || key.ID <= 0 || a.ID <= 0 || q.AccountID != a.ID || protocol == "" || q.Input.Count <= 0 || q.Input.DurationSeconds < 0 || (q.Input.DurationSeconds == 0 && (protocol != VideoProtocolCompatible || q.Customer.Unit != VideoPricingUnitPerRequest)) || q.Input.DurationSeconds > math.MaxInt32 || q.Input.PricingAt.IsZero() {
 		return nil, errVideoConflict
 	}
 	for _, model := range []string{q.OriginalModel, q.UpstreamModel, q.ChannelMappedModel, q.Input.Model} {
@@ -350,6 +352,22 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 		}
 		o.Resolution = resolution
 	}
+	if len(o.Outputs) > 0 {
+		if len(o.Outputs) != o.Count || t.VideoProtocol() != VideoProtocolCompatible {
+			return errVideoConflict
+		}
+		for _, spec := range o.Outputs {
+			if spec.DurationSeconds < 0 || spec.DurationSeconds > math.MaxInt32 {
+				return errVideoConflict
+			}
+			if spec.Resolution != "" {
+				normalized, ok := LookupVideoBillingResolution(spec.Resolution)
+				if !ok || normalized != spec.Resolution {
+					return errVideoConflict
+				}
+			}
+		}
+	}
 	if !o.Failed && o.Count == 0 {
 		return nil
 	}
@@ -361,7 +379,7 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 		return err
 	}
 	winner := current.Snapshot.Video.Observation
-	if winner == nil || winner.Failed != o.Failed || winner.Count != o.Count || winner.DurationSeconds != o.DurationSeconds || winner.Resolution != o.Resolution || winner.InvalidSpec != o.InvalidSpec {
+	if winner == nil || winner.Failed != o.Failed || winner.Count != o.Count || winner.DurationSeconds != o.DurationSeconds || winner.Resolution != o.Resolution || winner.InvalidSpec != o.InvalidSpec || !reflect.DeepEqual(winner.Outputs, o.Outputs) {
 		return errVideoConflict
 	}
 	return s.settle(ctx, current)
@@ -369,7 +387,9 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 
 func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *OpenAIRecordUsageInput) error {
 	v := t.Snapshot.Video
-	q, o := &v.Quote, v.Observation
+	quote := v.Quote
+	q, o := &quote, v.Observation
+	q.CompletedOutputs = o.Outputs
 	cost, err := q.CustomerCost(o.Count, o.Resolution, o.DurationSeconds)
 	if err != nil {
 		return err
@@ -423,6 +443,9 @@ func (s *AudioTaskService) pollVideo(ctx context.Context, t *VideoTask, a *Accou
 	switch t.VideoProtocol() {
 	case VideoProtocolGrok:
 		_, err := s.gateway.ForwardGrokMedia(ctx, nil, a, GrokMediaEndpointVideoStatus, t.PublicID, nil, "")
+		return err
+	case VideoProtocolCompatible:
+		_, err := s.gateway.ForwardCompatibleVideo(ctx, nil, a, CompatibleVideoStatus, t.PublicID, nil, "")
 		return err
 	case VideoProtocolSeedance:
 		_, err := s.gateway.ForwardSeedance(ctx, nil, a, SeedanceEndpointStatus, SeedanceTaskKey(t.PublicID), nil)

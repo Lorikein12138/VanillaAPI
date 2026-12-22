@@ -301,6 +301,9 @@ func RegisterGatewayRoutes(
 		gateway.DELETE("/images/batches/:id/outputs", h.BatchImage.DeleteOutputs)
 		// OpenAI-compatible clients may create through /videos; xAI receives the
 		// canonical /videos/generations route inside the Grok media forwarder.
+		gateway.POST("/video/generations", h.OpenAIGateway.CompatibleVideoGeneration)
+		gateway.GET("/tasks/:task_no", h.OpenAIGateway.CompatibleVideoStatus)
+		gateway.GET("/tasks/:task_no/events", h.OpenAIGateway.CompatibleVideoEvents)
 		gateway.POST("/videos", videoGenerationHandler)
 		gateway.POST("/videos/generations", videoGenerationHandler)
 		gateway.POST("/videos/edits", videoEditHandler)
@@ -619,7 +622,7 @@ func gatewayAdaptiveIngressRoute(c *gin.Context) (operation, transport string) {
 			strings.HasSuffix(path, "/x_search"), strings.HasSuffix(path, "/tts"),
 			strings.HasSuffix(path, "/stt"), strings.HasSuffix(path, "/custom-voices"),
 			strings.HasSuffix(path, "/images/generations"), strings.HasSuffix(path, "/images/edits"),
-			strings.HasSuffix(path, "/images/batches"), strings.HasSuffix(path, "/videos"),
+			strings.HasSuffix(path, "/images/batches"), strings.HasSuffix(path, "/video/generations"), strings.HasSuffix(path, "/videos"),
 			strings.HasSuffix(path, "/videos/generations"), strings.HasSuffix(path, "/videos/edits"),
 			strings.HasSuffix(path, "/videos/extensions"), strings.HasSuffix(path, "/contents/generations/tasks"), strings.HasSuffix(path, "/contents/generations"),
 			strings.HasSuffix(path, "/cachedContents"):
