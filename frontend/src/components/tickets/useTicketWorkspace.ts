@@ -116,11 +116,8 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
     const firstLoaded = detail.value?.messages[0]?.sequence
     try {
       const data = await operation()
-      if (previousID === data.id && (preserveHistory || historyExpanded)) {
-        await restoreLoadedHistory(data, firstLoaded)
-      } else if (previousID !== data.id) {
-        historyExpanded = false
-      }
+      const restoreHistory = previousID === data.id && (preserveHistory || historyExpanded)
+      if (previousID !== data.id) historyExpanded = false
       if (preserveHistory) {
         if (data.unread && (data.messages.at(-1)?.sequence ?? 0) > data.last_read_sequence) {
           newMessageAfterSequence.value = Math.min(newMessageAfterSequence.value ?? data.last_read_sequence, data.last_read_sequence)
@@ -130,6 +127,15 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
       }
       detail.value = data
       if (fingerprint) pendingRequests.delete(fingerprint)
+      // The write is committed. A later read failure must not reopen the
+      // editor or cause a second mutation with an obsolete version.
+      if (restoreHistory) {
+        try {
+          await restoreLoadedHistory(detail.value, firstLoaded)
+        } catch (err) {
+          setError(err)
+        }
+      }
       return true
     } catch (err) {
       setError(err)
@@ -183,6 +189,7 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
 
   async function loadOlder() {
     if (!detail.value?.has_older_messages || detailLoading.value || busy.value) return
+    error.value = ''
     detailLoading.value = true
     try {
       const data = await api.get(detail.value.id, detail.value.messages[0]?.sequence)

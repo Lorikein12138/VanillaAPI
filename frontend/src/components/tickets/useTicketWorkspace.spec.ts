@@ -191,6 +191,58 @@ describe('ticket workspace', () => {
     expect(state.detail.value?.has_older_messages).toBe(false)
   })
 
+  it.each(['reopen', 'edit'] as const)('keeps successful %s writes when restoring history fails', async operation => {
+    const { api, state } = setup()
+    const message = (sequence: number): TicketMessage => ({
+      id: sequence, sequence, author: { id: 1, name: 'Owner' }, author_role: 'user', visibility: 'public',
+      authored_by_viewer: true, body: 'Original ' + sequence, created_at: '2026-12-21T00:00:00Z', attachments: []
+    })
+    const old = message(1)
+    const current = message(2)
+    const initial = { ...detail, status: 'closed' as const, messages: [current], has_older_messages: true, unread: false, last_read_sequence: 2 }
+    vi.mocked(api.get).mockResolvedValueOnce(initial)
+    await state.open(detail.id)
+    vi.mocked(api.get).mockResolvedValueOnce({ ...initial, messages: [old], has_older_messages: false })
+    await state.loadOlder()
+
+    const saved = { ...initial, version: 2, status: operation === 'reopen' ? 'pending' as const : 'closed' as const, messages: [current], has_older_messages: true }
+    const updated = operation === 'edit' ? { ...old, body: 'Updated', edited_at: '2026-12-22T00:00:00Z' } : old
+    vi.mocked(api.update).mockResolvedValueOnce(saved)
+    vi.mocked(api.editMessage).mockResolvedValueOnce(saved)
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('history read failed'))
+    const ok = operation === 'reopen'
+      ? await state.update({ status: 'pending', reason: 'Still failing' })
+      : await state.editMessage(old.id, 'Updated')
+    expect(ok).toBe(true)
+    expect(state.error.value).toBe('history read failed')
+    expect(state.detail.value?.version).toBe(2)
+    expect(state.detail.value?.status).toBe(saved.status)
+    expect(state.detail.value?.has_older_messages).toBe(true)
+    expect(state.detail.value?.messages).toEqual([current])
+
+    // The user can retry reading older messages without repeating the write.
+    vi.mocked(api.get).mockResolvedValueOnce({ ...saved, messages: [updated], has_older_messages: false })
+    await state.loadOlder()
+    expect(state.error.value).toBe('')
+    expect(state.detail.value?.messages).toEqual([updated, current])
+    expect(state.detail.value?.version).toBe(2)
+    expect(state.detail.value?.has_older_messages).toBe(false)
+
+    const next = { ...saved, version: 3, status: 'closed' as const, messages: [updated, current], has_older_messages: false }
+    if (operation === 'reopen') {
+      vi.mocked(api.update).mockResolvedValueOnce(next)
+      expect(await state.update({ status: 'closed', reason: 'Solved' })).toBe(true)
+      expect(vi.mocked(api.update).mock.calls.map(([, input]) => input.version)).toEqual([1, 2])
+    } else {
+      vi.mocked(api.editMessage).mockResolvedValueOnce(next)
+      expect(await state.editMessage(old.id, 'Updated')).toBe(true)
+      const calls = vi.mocked(api.editMessage).mock.calls
+      expect(calls.map(([, , input]) => input.version)).toEqual([1, 2])
+      expect(calls[0][2].request_id).not.toBe(calls[1][2].request_id)
+    }
+    expect(state.detail.value?.version).toBe(3)
+  })
+
   it('allows owner edits while closed and reuses the request ID on retry', async () => {
     const { api, state } = setup()
     const own = { id: 1, author_role: 'user', visibility: 'public', authored_by_viewer: true }
