@@ -74,7 +74,10 @@ type VideoTaskChange struct {
 	Decision                       *VideoTaskDecision
 	UpstreamID                     string
 	Observation                    *VideoObservation
-	Additional                     *VideoSupplement
+	// ReserveAdditional runs under the ready task's database row lock, only
+	// when no supplement has been committed. The returned cleanup is called
+	// on a known pre-commit failure while the lock is still held.
+	ReserveAdditional func(context.Context, *AudioTask, MediaChargeAdmissionReader) (*VideoSupplement, func(), error)
 }
 
 func (t *AudioTask) VideoProtocol() string {
@@ -401,25 +404,54 @@ func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *Op
 	if err != nil {
 		return err
 	}
-	// Keep the original hold in place. Only one successful supplemental
-	// reservation can be attached to this ready row; losers release their own.
+	// Reserve the excess only under the durable row lock. Competing observers
+	// must reuse the winning supplement without competing for the same funds.
 	if delta := q.AdditionalReservationAmount(cost.ActualCost); delta > 0 && v.Additional == nil {
 		cache := s.gateway.billingCacheService
 		if cache == nil {
 			return ErrBillingServiceUnavailable
 		}
-		hold, err := cache.ReserveMediaCharge(ctx, in.User, in.APIKey, in.APIKey.Group, in.Subscription, delta)
-		if err != nil {
-			return err
+		var hold *InflightReservation
+		var candidate *VideoSupplement
+		defer func() { hold.HandlerDone() }()
+		rollback := func() {
+			hold.Release()
+			hold, candidate = nil, nil
 		}
-		defer hold.HandlerDone()
-		current, err := s.saveVideo(ctx, t, VideoTaskChange{Additional: &VideoSupplement{Amount: delta, Hold: hold.SnapshotForTask()}})
+		change := VideoTaskChange{ReserveAdditional: func(reserveCtx context.Context, locked *AudioTask, reader MediaChargeAdmissionReader) (*VideoSupplement, func(), error) {
+			if candidate == nil {
+				// Redis may have restarted after creation. Restore the original
+				// admitted hold before checking whether the excess fits.
+				if err := cache.syncAudioReservation(reserveCtx, locked.Snapshot.Quote.AudioReservation, false); err != nil {
+					return nil, nil, err
+				}
+				var err error
+				hold, err = cache.reserveMediaCharge(reserveCtx, in.User, in.APIKey, in.APIKey.Group, in.Subscription, delta, reader)
+				if err != nil {
+					return nil, nil, err
+				}
+				candidate = &VideoSupplement{Amount: delta, Hold: hold.SnapshotForTask()}
+			}
+			return candidate, rollback, nil
+		}}
+		current, err := s.repo.SaveVideo(ctx, t.ID, change)
+		if err != nil && candidate != nil {
+			// Retry uncertain commits with the same admitted hold. If the
+			// transaction did commit, the row already contains its supplement.
+			recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			current, err = s.saveVideo(recoverCtx, t, change)
+			cancel()
+		}
 		if err != nil {
 			// The writer may have committed while every acknowledgement and read
 			// failed. Do not delete a hold that a peer may already be refreshing.
 			// A genuinely unclaimed candidate has a bounded Redis TTL.
 			hold.DetachForTask()
 			return err
+		}
+		if current == nil || current.ID != t.ID || current.VideoProtocol() != t.VideoProtocol() || current.Snapshot.ReconciliationID != t.Snapshot.ReconciliationID {
+			hold.DetachForTask()
+			return errVideoConflict
 		}
 		if current.State == audioSettled {
 			return nil

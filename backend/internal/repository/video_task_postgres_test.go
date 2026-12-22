@@ -83,7 +83,7 @@ func (l *lostVideoAck) Insert(ctx context.Context, t *service.AudioTask) (bool, 
 	return false, context.DeadlineExceeded
 }
 func (l *lostVideoAck) SaveVideo(ctx context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
-	if c.Additional == nil {
+	if c.ReserveAdditional == nil {
 		return l.AudioTaskRepository.SaveVideo(ctx, id, c)
 	}
 	l.supplements++
@@ -712,6 +712,35 @@ type compatibleVideoMockTransport struct {
 	statusBody string
 }
 
+type concurrentVideoObservationLedger struct {
+	service.AudioTaskRepository
+	observations atomic.Int32
+	allObserved  chan struct{}
+}
+
+func (l *concurrentVideoObservationLedger) SaveVideo(ctx context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
+	if c.ReserveAdditional != nil && l.allObserved != nil {
+		// Keep the durable attachment unavailable while peers attempt admission.
+		select {
+		case <-time.After(250 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	current, err := l.AudioTaskRepository.SaveVideo(ctx, id, c)
+	if err == nil && c.Observation != nil && l.allObserved != nil {
+		if l.observations.Add(1) == 3 {
+			close(l.allObserved)
+		}
+		select {
+		case <-l.allObserved:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return current, err
+}
+
 func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
 	if r.Method != http.MethodGet || r.URL.Host != "mock.test" || r.Header.Get("Authorization") != "Bearer fake-key" {
 		return nil, errors.New("unexpected upstream request")
@@ -730,7 +759,7 @@ func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ 
 }
 
 func TestPostgresCompatibleVideoTaskSettlement(t *testing.T) {
-	for _, scenario := range []string{"mixed", "unquoted", "free"} {
+	for _, scenario := range []string{"mixed", "unquoted", "free", "subscription"} {
 		t.Run(scenario, func(t *testing.T) { testPostgresCompatibleVideoTaskSettlement(t, scenario) })
 	}
 }
@@ -743,10 +772,19 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	require.NoError(t, ApplyMigrations(ctx, db))
 	client := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	group := &service.Group{Platform: service.PlatformOpenAI, RateMultiplier: 2}
-	user := &service.User{Balance: 10}
+	user := &service.User{Balance: 6}
 	a := &service.Account{Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fake-key", "base_url": "https://mock.test/v1"}}
 	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO groups(name,platform) VALUES('compatible video','openai') RETURNING id").Scan(&group.ID))
-	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO users(email,password_hash,balance) VALUES('compatible@example.test','fixture',10) RETURNING id").Scan(&user.ID))
+	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO users(email,password_hash,balance) VALUES('compatible@example.test','fixture',6) RETURNING id").Scan(&user.ID))
+	var subscription *service.UserSubscription
+	if scenario == "subscription" {
+		daily := 6.0
+		group.SubscriptionType, group.DailyLimitUSD = service.SubscriptionTypeSubscription, &daily
+		subscription = &service.UserSubscription{UserID: user.ID, GroupID: group.ID}
+		require.NoError(t, db.QueryRowContext(ctx, `
+			INSERT INTO user_subscriptions(user_id,group_id,starts_at,expires_at)
+			VALUES($1,$2,NOW(),NOW()+INTERVAL '1 day') RETURNING id`, user.ID, group.ID).Scan(&subscription.ID))
+	}
 	key := &service.APIKey{Key: "fake-user-key", User: user, UserID: user.ID, GroupID: &group.ID, Group: group, Quota: 10, RateLimit1d: 10}
 	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO api_keys(user_id,group_id,key,name,quota,rate_limit_1d) VALUES($1,$2,$3,'compatible',10,10) RETURNING id", user.ID, group.ID, key.Key).Scan(&key.ID))
 	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO accounts(name,platform,type,credentials) VALUES('compatible','openai','apikey','{"api_key":"fake-key","base_url":"https://mock.test/v1"}'::jsonb) RETURNING id`).Scan(&a.ID))
@@ -757,10 +795,10 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	rdb := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 	cache := NewBillingCache(rdb)
-	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 10))
-	billing := service.NewBillingCacheService(cache, NewUserRepository(client, db), nil, keys, nil, nil, cfg, nil)
+	require.NoError(t, cache.SetUserBalance(ctx, user.ID, 6))
+	billing := service.NewBillingCacheService(cache, NewUserRepository(client, db), NewUserSubscriptionRepository(client), keys, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
-	ledger := NewAudioTaskRepository(db)
+	ledger := &concurrentVideoObservationLedger{AudioTaskRepository: NewAudioTaskRepository(db)}
 	transport := &compatibleVideoMockTransport{}
 	gatewayForTest := func() *service.OpenAIGatewayService {
 		gateway := service.NewOpenAIGatewayService(NewAccountRepository(client, db, nil), newUsageLogRepositoryWithSQL(client, db), NewUsageBillingRepository(client, db), nil, nil, nil, NewGatewayCache(rdb), cfg, nil, nil, service.NewBillingService(cfg, nil), nil, billing, transport, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil)
@@ -771,7 +809,7 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	q := &service.VideoQuote{Endpoint: service.CompatibleVideoCreate, Input: service.VideoPricingInput{Model: "public", Resolution: "720p", DurationSeconds: 5, Count: 2, RateMultiplier: 2, PricingAt: time.Now()}, Customer: service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .1}, CustomerSecondPrices: map[string]float64{"720p": .1, "768p": .2}, AccountSelection: &service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .03}, AccountSecondPrices: map[string]float64{"720p": .03, "768p": .04}, AccountMultiplier: 1.5, AccountID: a.ID, OriginalModel: "public", ChannelMappedModel: "mapped", UpstreamModel: "upstream", QuotedAmount: 2, ReservedAmount: 2}
 	expected := 5.0
 	expectedCount := 2
-	if scenario != "mixed" {
+	if scenario == "unquoted" || scenario == "free" {
 		// One successful unexpected resolution and one explicitly failed child.
 		transport.statusBody = `{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/private-2","duration_seconds":30,"resolution":"768p","status":"succeeded"},{"status":"failed"}]}}`
 		q.CustomerSecondPrices = map[string]float64{"720p": .1}
@@ -786,9 +824,9 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 			expected = 0
 		}
 	}
-	hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, q.ReservedAmount)
+	hold, err := billing.ReserveMediaCharge(ctx, user, key, group, subscription, q.ReservedAmount)
 	require.NoError(t, err)
-	intent, err := gateway.AudioTasks().BeginVideo(ctx, service.VideoProtocolCompatible, &service.OpenAIRecordUsageInput{APIKey: key, User: user, Account: a}, q, hold)
+	intent, err := gateway.AudioTasks().BeginVideo(ctx, service.VideoProtocolCompatible, &service.OpenAIRecordUsageInput{APIKey: key, User: user, Account: a, Subscription: subscription}, q, hold)
 	hold.HandlerDone()
 	require.NoError(t, err)
 	task, err := gateway.AudioTasks().AcceptVideo(ctx, intent, "job")
@@ -806,6 +844,67 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	require.Zero(t, transport.gets.Load())
 	require.NoError(t, cache.InvalidateUserBalance(ctx, user.ID))
 	require.NoError(t, rdb.FlushDB(ctx).Err())
+	// Admission must read balance and quota using the lock transaction's
+	// connection. A nested pool checkout would stall with a single connection.
+	db.SetMaxOpenConns(1)
+	expectedGETs := int32(4)
+	if scenario == "mixed" {
+		// Simulate a SQL write failure after admission, while the task row
+		// remains locked. The supplemental hold must be released immediately.
+		_, err = db.ExecContext(ctx, `
+			CREATE FUNCTION reject_video_supplement() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF NEW.snapshot#>'{Video,Additional}' IS NOT NULL THEN
+					RAISE EXCEPTION 'injected supplement write failure';
+				END IF;
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER reject_supplement BEFORE UPDATE OF snapshot ON audio_generation_tasks
+			FOR EACH ROW EXECUTE FUNCTION reject_video_supplement()`)
+		require.NoError(t, err)
+		_, err = gateway.ForwardCompatibleVideo(service.WithVideoTask(ctx, task), nil, a, service.CompatibleVideoStatus, task.PublicID, nil, "")
+		require.ErrorContains(t, err, "injected supplement write failure")
+		expectedGETs++
+		saved, err := ledger.Get(ctx, task.ID)
+		require.NoError(t, err)
+		require.Equal(t, "ready", saved.State)
+		require.Nil(t, saved.Snapshot.Video.Additional)
+		probe, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 4)
+		require.NoError(t, err, "only the original $2 may remain reserved after the failed write")
+		probe.HandlerDone()
+		_, err = db.ExecContext(ctx, "DROP TRIGGER reject_supplement ON audio_generation_tasks")
+		require.NoError(t, err)
+	}
+	if scenario == "unquoted" {
+		// A genuinely insufficient balance must still deny the excess. After
+		// replenishing the balance, retry the same frozen terminal evidence.
+		_, err = db.ExecContext(ctx, "UPDATE users SET balance=5 WHERE id=$1", user.ID)
+		require.NoError(t, err)
+		require.NoError(t, cache.InvalidateUserBalance(ctx, user.ID))
+		_, err = gateway.ForwardCompatibleVideo(service.WithVideoTask(ctx, task), nil, a, service.CompatibleVideoStatus, task.PublicID, nil, "")
+		require.ErrorIs(t, err, service.ErrInsufficientBalance)
+		expectedGETs++
+		saved, err := ledger.Get(ctx, task.ID)
+		require.NoError(t, err)
+		require.Equal(t, "ready", saved.State)
+		require.Nil(t, saved.Snapshot.Video.Additional)
+		_, err = db.ExecContext(ctx, "UPDATE users SET balance=6 WHERE id=$1", user.ID)
+		require.NoError(t, err)
+		require.NoError(t, cache.InvalidateUserBalance(ctx, user.ID))
+	}
+	if subscription != nil {
+		_, err = db.ExecContext(ctx, "UPDATE user_subscriptions SET daily_usage_usd=2 WHERE id=$1", subscription.ID)
+		require.NoError(t, err)
+		_, err = gateway.ForwardCompatibleVideo(service.WithVideoTask(ctx, task), nil, a, service.CompatibleVideoStatus, task.PublicID, nil, "")
+		require.ErrorIs(t, err, service.ErrDailyLimitExceeded)
+		expectedGETs++
+		saved, err := ledger.Get(ctx, task.ID)
+		require.NoError(t, err)
+		require.Nil(t, saved.Snapshot.Video.Additional)
+		_, err = db.ExecContext(ctx, "UPDATE user_subscriptions SET daily_usage_usd=0 WHERE id=$1", subscription.ID)
+		require.NoError(t, err)
+	}
+	ledger.allObserved = make(chan struct{})
 	// Reconstruct the service after losing Redis. Concurrent observations must
 	// restore the original hold, reserve the excess and debit just once.
 	errs := make(chan error, 3)
@@ -821,9 +920,11 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 			errs <- e
 		}()
 	}
+	var observationErr error
 	for range 3 {
-		require.NoError(t, <-errs)
+		observationErr = errors.Join(observationErr, <-errs)
 	}
+	require.NoError(t, observationErr)
 	restored, err := gatewayForTest().AudioTasks().LookupVideo(ctx, service.VideoProtocolCompatible, task.PublicID, user.ID, key.ID, key.GroupID)
 	require.NoError(t, err)
 	require.Equal(t, "settled", restored.State)
@@ -832,17 +933,27 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 		require.NotNil(t, restored.Snapshot.Video.Additional)
 		require.InDelta(t, 4, restored.Snapshot.Video.Additional.Amount, 1e-8)
 	}
-	var balance, actual float64
+	var balance, actual, quota, rate float64
 	var cost sql.NullFloat64
 	var count, videoCount int
 	var unknown bool
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1", user.ID).Scan(&balance))
-	require.InDelta(t, 10-expected, balance, 1e-8)
+	if subscription != nil {
+		require.InDelta(t, 6, balance, 1e-8)
+		var daily float64
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT daily_usage_usd FROM user_subscriptions WHERE id=$1", subscription.ID).Scan(&daily))
+		require.InDelta(t, expected, daily, 1e-8)
+	} else {
+		require.InDelta(t, 6-expected, balance, 1e-8)
+	}
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT quota_used,usage_1d FROM api_keys WHERE id=$1", key.ID).Scan(&quota, &rate))
+	require.InDelta(t, expected, quota, 1e-8)
+	require.InDelta(t, expected, rate, 1e-8)
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*),sum(actual_cost),sum(account_stats_cost),bool_or(account_stats_cost_unknown),sum(video_count) FROM usage_logs WHERE request_id=$1", task.ID).Scan(&count, &actual, &cost, &unknown, &videoCount))
 	require.Equal(t, 1, count)
 	require.Equal(t, expectedCount, videoCount)
 	require.InDelta(t, expected, actual, 1e-8)
-	if scenario == "mixed" {
+	if scenario == "mixed" || subscription != nil {
 		require.True(t, cost.Valid)
 		require.InDelta(t, .55, cost.Float64, 1e-8)
 		require.False(t, unknown)
@@ -850,7 +961,22 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 		require.False(t, cost.Valid)
 		require.True(t, unknown)
 	}
-	require.Equal(t, int32(4), transport.gets.Load())
+	require.Equal(t, expectedGETs, transport.gets.Load())
+	if scenario != "free" {
+		renewer := cache.(service.InflightBalanceReservationRenewer)
+		for _, reservation := range []*service.TaskInflightReservation{
+			restored.Snapshot.Quote.AudioReservation, restored.Snapshot.Video.Additional.Hold,
+		} {
+			require.NotNil(t, reservation)
+			alive, err := renewer.RenewInflightBalance(ctx, user.ID, reservation.RequestID, time.Hour)
+			require.NoError(t, err)
+			require.False(t, alive, "settled holds must be released")
+			for _, scope := range reservation.Scopes {
+				_, holdKey := billingInflightScopeKeys(scope)
+				require.False(t, rdb.HExists(ctx, holdKey, reservation.RequestID).Val(), "settled scope hold must be released")
+			}
+		}
+	}
 	snapshot, err := json.Marshal(restored)
 	require.NoError(t, err)
 	for _, secret := range []string{"fake-key", "fake-user-key", "private-1", "private-2", "mock.test"} {

@@ -28,7 +28,19 @@ func (s *BillingCacheService) ReserveAudioCharge(ctx context.Context, user *User
 }
 
 func (s *BillingCacheService) ReserveMediaCharge(ctx context.Context, user *User, key *APIKey, group *Group, sub *UserSubscription, amount float64) (*InflightReservation, error) {
-	hold, err := s.ReserveFixedCharge(ctx, user, key, group, sub, amount)
+	return s.reserveMediaCharge(ctx, user, key, group, sub, amount, nil)
+}
+
+// MediaChargeAdmissionReader reads committed financial state using the task
+// transaction's connection during supplemental admission.
+type MediaChargeAdmissionReader interface {
+	UserBalance(context.Context, int64) (float64, error)
+	ActiveSubscription(context.Context, int64, int64) (*UserSubscription, error)
+	GetRateLimitData(context.Context, int64) (*APIKeyRateLimitData, error)
+}
+
+func (s *BillingCacheService) reserveMediaCharge(ctx context.Context, user *User, key *APIKey, group *Group, sub *UserSubscription, amount float64, reader MediaChargeAdmissionReader) (*InflightReservation, error) {
+	hold, err := s.reserveFixedCharge(ctx, user, key, group, sub, amount, reader)
 	if err != nil || amount <= 0 || !s.InflightReservationEnabled() {
 		return hold, err
 	}
@@ -48,12 +60,16 @@ func (s *BillingCacheService) ReserveMediaCharge(ctx context.Context, user *User
 		// A previous task may have charged and released between the cached
 		// balance read and Redis registration. Read committed usage after our
 		// hold and combine it with the other holds observed at registration.
-		if s.userRepo == nil {
+		if s.userRepo == nil && reader == nil {
 			hold.Release()
 			return nil, ErrBillingServiceUnavailable
 		}
 		readCtx, cancel := context.WithTimeout(ctx, balanceLoadTimeout)
-		balance, err := s.getUserBalanceFromDB(readCtx, user.ID)
+		readBalance := s.getUserBalanceFromDB
+		if reader != nil {
+			readBalance = reader.UserBalance
+		}
+		balance, err := readBalance(readCtx, user.ID)
 		cancel()
 		if err != nil {
 			hold.Release()

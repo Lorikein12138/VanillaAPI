@@ -304,6 +304,10 @@ func (s *BillingCacheService) reserveInflightScope(ctx context.Context, res *Inf
 }
 
 func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped bool) (*InflightReservation, error) {
+	return s.reserveInflightWithBalance(ctx, user, group, subscription, estimate, renew, capped, s.GetUserBalance)
+}
+
+func (s *BillingCacheService) reserveInflightWithBalance(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped bool, readBalance func(context.Context, int64) (float64, error)) (*InflightReservation, error) {
 	cfg, ok := s.inflightReservationConfig()
 	if !ok || user == nil {
 		return nil, nil
@@ -322,7 +326,7 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 
-	balance, err := s.GetUserBalance(ctx, user.ID)
+	balance, err := readBalance(ctx, user.ID)
 	if err != nil {
 		logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation balance read failed for user %d (fail-open): %v", user.ID, err)
 		return nil, nil

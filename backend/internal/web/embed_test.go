@@ -1047,11 +1047,16 @@ func TestMissingAssetsAreNotFoundAndUncached(t *testing.T) {
 			assert.Equal(t, http.StatusOK, w.Code)
 			assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
 
-			// A route that merely begins with "assets" is not under /assets/.
-			w = httptest.NewRecorder()
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assetsfoo", nil))
-			assert.Equal(t, http.StatusOK, w.Code)
-			assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+			// An unknown SPA path beginning with "assets" still renders the
+			// HTML 404 page, with no indexing or caching.
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				w = httptest.NewRecorder()
+				router.ServeHTTP(w, httptest.NewRequest(method, "/assetsfoo", nil))
+				assert.Equal(t, http.StatusNotFound, w.Code)
+				assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+				assert.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+				assert.Equal(t, "noindex, nofollow", w.Header().Get("X-Robots-Tag"))
+			}
 		})
 	}
 

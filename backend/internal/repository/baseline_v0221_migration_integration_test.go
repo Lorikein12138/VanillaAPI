@@ -88,6 +88,15 @@ func TestBaselineV0221Migrations(t *testing.T) {
 						'channel_account_stats_model_pricing', 'channel_account_stats_pricing_intervals')
 			`).Scan(&priceColumns))
 			require.Equal(t, 4, priceColumns)
+			var videoColumns int
+			require.NoError(t, fixture.db.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM information_schema.columns
+				WHERE table_schema='public' AND table_name='usage_logs'
+				  AND column_name IN ('video_request_resolution','video_request_duration_seconds','video_pricing_unit',
+					'video_actual_resolution','video_actual_duration_seconds','account_stats_cost_unknown','video_profit_deviation')
+				  AND is_nullable='YES' AND column_default IS NULL
+			`).Scan(&videoColumns))
+			require.Equal(t, 7, videoColumns)
 
 			require.NoError(t, ApplyMigrations(ctx, fixture.db))
 			restarted, err := baselineV0216ReadMigrationRecords(ctx, fixture.db)
@@ -112,6 +121,16 @@ func TestBaselineV0221Migrations(t *testing.T) {
 				`).Scan(&short, &long))
 				require.Zero(t, short)
 				require.Zero(t, long)
+				var legacyVideoMetadataNull bool
+				require.NoError(t, fixture.db.QueryRowContext(ctx, `
+					SELECT u.video_request_resolution IS NULL AND u.video_request_duration_seconds IS NULL
+						AND u.video_pricing_unit IS NULL AND u.video_actual_resolution IS NULL
+						AND u.video_actual_duration_seconds IS NULL AND u.account_stats_cost_unknown IS NULL
+						AND u.video_profit_deviation IS NULL
+					FROM usage_logs u JOIN users ON users.id=u.user_id
+					WHERE users.email='baseline-v0217@example.test'
+				`).Scan(&legacyVideoMetadataNull))
+				require.True(t, legacyVideoMetadataNull, "historical usage must retain unknown metadata")
 			}
 		})
 	}

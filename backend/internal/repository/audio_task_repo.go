@@ -183,14 +183,8 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 			return nil, err
 		}
 		value = string(data)
-	case change.Additional != nil:
-		query = `snapshot=jsonb_set(snapshot,'{Video,Additional}',$2::jsonb)
-			WHERE state='ready' AND snapshot#>'{Video,Additional}' IS NULL`
-		data, err := json.Marshal(change.Additional)
-		if err != nil {
-			return nil, err
-		}
-		value = string(data)
+	case change.ReserveAdditional != nil:
+		return r.reserveVideoSupplement(ctx, id, change.ReserveAdditional)
 	default:
 		return nil, errors.New("empty video task change")
 	}
@@ -214,4 +208,71 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 		return t, err
 	}
 	return r.Get(ctx, id)
+}
+
+// Serialize supplemental admission and attachment with other observers and
+// final release across gateway instances. No usage debit runs under this lock.
+func (r *audioTaskRepository) reserveVideoSupplement(ctx context.Context, id string, reserve func(context.Context, *service.AudioTask, service.MediaChargeAdmissionReader) (*service.VideoSupplement, func(), error)) (*service.AudioTask, error) {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	current, err := scanAudioTask(tx.QueryRowContext(ctx, "SELECT "+audioTaskColumns+
+		" FROM audio_generation_tasks WHERE task_id=$1 AND video_protocol IS NOT NULL FOR UPDATE", id))
+	if err != nil || current == nil {
+		return current, err
+	}
+	if current.Snapshot.Video == nil {
+		return nil, errors.New("video task snapshot missing")
+	}
+	if current.State != "ready" || current.Snapshot.Video.Additional != nil {
+		return current, nil
+	}
+	supplement, rollback, err := reserve(ctx, current, mediaChargeAdmissionReader{tx: tx})
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(supplement)
+	if err != nil {
+		rollback()
+		return nil, err
+	}
+	current, err = scanAudioTask(tx.QueryRowContext(ctx, `
+		UPDATE audio_generation_tasks SET snapshot=jsonb_set(snapshot,'{Video,Additional}',$2::jsonb)
+		WHERE task_id=$1 RETURNING `+audioTaskColumns, id, string(data)))
+	if err != nil || current == nil {
+		rollback()
+		return current, errors.Join(err, errors.New("video supplement attachment failed"))
+	}
+	// A commit error can be ambiguous. Leave the hold intact for recovery
+	// using the same candidate identity instead of releasing committed funds.
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return current, nil
+}
+
+// These ordinary reads share the row-lock transaction's connection so
+// concurrent admissions cannot exhaust the pool whilst waiting for a second
+// connection. READ COMMITTED refreshes the financial state for each query.
+type mediaChargeAdmissionReader struct{ tx *sql.Tx }
+
+func (r mediaChargeAdmissionReader) UserBalance(ctx context.Context, id int64) (float64, error) {
+	var balance float64
+	err := r.tx.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1 AND deleted_at IS NULL", id).Scan(&balance)
+	return balance, err
+}
+
+func (r mediaChargeAdmissionReader) ActiveSubscription(ctx context.Context, userID, groupID int64) (*service.UserSubscription, error) {
+	sub := &service.UserSubscription{}
+	err := r.tx.QueryRowContext(ctx, `
+		SELECT daily_usage_usd, weekly_usage_usd, monthly_usage_usd FROM user_subscriptions
+		WHERE user_id=$1 AND group_id=$2 AND status=$3 AND expires_at>clock_timestamp() AND deleted_at IS NULL
+	`, userID, groupID, service.SubscriptionStatusActive).Scan(&sub.DailyUsageUSD, &sub.WeeklyUsageUSD, &sub.MonthlyUsageUSD)
+	return sub, err
+}
+
+func (r mediaChargeAdmissionReader) GetRateLimitData(ctx context.Context, id int64) (*service.APIKeyRateLimitData, error) {
+	return readAPIKeyRateLimitData(ctx, r.tx, id)
 }

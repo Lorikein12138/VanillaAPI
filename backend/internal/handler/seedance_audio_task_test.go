@@ -107,7 +107,7 @@ func (l *testAudioLedger) VideoIdentityOccupied(_ context.Context, protocol, id 
 	}
 	return false, nil
 }
-func (l *testAudioLedger) SaveVideo(_ context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
+func (l *testAudioLedger) SaveVideo(ctx context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if c.UpstreamID != "" && l.transientBind {
@@ -145,8 +145,12 @@ func (l *testAudioLedger) SaveVideo(_ context.Context, id string, c service.Vide
 			}
 		}
 	}
-	if c.Additional != nil && v.State == "ready" && v.Snapshot.Video.Additional == nil {
-		v.Snapshot.Video.Additional = c.Additional
+	if c.ReserveAdditional != nil && v.State == "ready" && v.Snapshot.Video.Additional == nil {
+		additional, _, err := c.ReserveAdditional(ctx, v, nil)
+		if err != nil {
+			return nil, err
+		}
+		v.Snapshot.Video.Additional = additional
 	}
 	t := *v
 	return &t, nil
