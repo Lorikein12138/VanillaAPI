@@ -29,7 +29,7 @@ func validateCompatibleVideoExtra(platform, accountType string, extra map[string
 	if !exists {
 		return nil
 	}
-	if platform != PlatformOpenAI || accountType != AccountTypeAPIKey {
+	if v == true && (platform != PlatformOpenAI || accountType != AccountTypeAPIKey) {
 		return infraerrors.BadRequest("OPENAI_VIDEO_ACCOUNT_INVALID", "video generations requires an OpenAI API-key account")
 	}
 	if v != nil {
@@ -212,7 +212,11 @@ func validateBulkOpenAISettingsTargets(
 	settings bulkOpenAISettings,
 	targetsByID map[int64]*Account,
 ) (int, error) {
-	if input == nil || !settings.any() {
+	if input == nil {
+		return 0, nil
+	}
+	_, baseChanged := input.Credentials["base_url"]
+	if !settings.any() && !baseChanged {
 		return 0, nil
 	}
 
@@ -220,6 +224,9 @@ func validateBulkOpenAISettingsTargets(
 	for _, accountID := range input.AccountIDs {
 		account, ok := targetsByID[accountID]
 		if !ok || account == nil {
+			if !settings.any() {
+				continue
+			}
 			return 0, invalidBulkOpenAITarget(accountID, "account does not exist")
 		}
 
@@ -247,15 +254,19 @@ func validateBulkOpenAISettingsTargets(
 			}
 		}
 
-		if settings.compatibleVideo {
-			if err := validateCompatibleVideoExtra(account.Platform, account.Type, input.Extra); err != nil {
+		if settings.compatibleVideo || baseChanged {
+			enabled := account.Extra[OpenAIVideoGenerationsEnabledKey]
+			if settings.compatibleVideo {
+				enabled = input.Extra[OpenAIVideoGenerationsEnabledKey]
+			}
+			if err := validateCompatibleVideoExtra(account.Platform, account.Type, map[string]any{OpenAIVideoGenerationsEnabledKey: enabled}); err != nil {
 				return 0, invalidBulkOpenAITarget(accountID, err.Error())
 			}
 			base := account.GetCredential("base_url")
-			if raw, ok := input.Credentials["base_url"]; ok {
-				base, _ = raw.(string)
+			if baseChanged {
+				base, _ = input.Credentials["base_url"].(string)
 			}
-			if input.Extra[OpenAIVideoGenerationsEnabledKey] == true && !validCompatibleVideoBaseURL(base) {
+			if enabled == true && !validCompatibleVideoBaseURL(base) {
 				return 0, invalidBulkOpenAITarget(accountID, "video generations requires a custom HTTP(S) base URL")
 			}
 		}

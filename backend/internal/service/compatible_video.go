@@ -29,6 +29,26 @@ func validCompatibleVideoBaseURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	return err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http") && u.RawQuery == "" && u.Fragment == ""
 }
+func compatibleVideoPrincipal(a *Account) string {
+	if a == nil || a.Platform != PlatformOpenAI || a.Type != AccountTypeAPIKey {
+		return ""
+	}
+	key := strings.TrimSpace(a.GetCredential("api_key"))
+	if key == "" {
+		return ""
+	}
+	// Header overrides cannot replace the Bearer credential, but a custom
+	// tenant header may also identify the upstream principal.
+	payload, err := json.Marshal(struct {
+		Key       string
+		Overrides map[string]string
+	}{key, a.GetHeaderOverrides()})
+	if err != nil {
+		return ""
+	}
+	return HashUsageRequestPayload(append([]byte("compatible-video-principal-v1\x00"), payload...))
+}
+
 func (e GrokMediaEndpoint) IsCompatibleVideo() bool {
 	return e == CompatibleVideoCreate || e == CompatibleVideoStatus || e == CompatibleVideoEvents
 }
@@ -217,8 +237,11 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 		if !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) {
 			return nil, errVideoConflict
 		}
-	} else if task == nil {
+	} else if task == nil || task.Snapshot.Video.PrincipalHash == "" || task.Snapshot.Video.PrincipalHash != compatibleVideoPrincipal(account) {
 		return nil, errVideoConflict
+	} else if headerOverrideScopeFromContext(ctx) == nil {
+		// Worker polls carry the same owner-scoped header variables as the creation.
+		ctx = WithHeaderOverrideRequestScope(ctx, task.UserID, task.APIKeyID, &task.GroupID)
 	}
 	base, err := s.validateUpstreamBaseURL(account.GetCredential("base_url"))
 	if err != nil {
@@ -247,6 +270,12 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 		observation, err := compatibleVideoObservation(statusBody, task.UpstreamID, false)
 		if err != nil {
 			return nil, err
+		}
+		if observation.Count == 0 && !observation.Failed {
+			responseBody, err = compatibleVideoPendingMetadata(responseBody)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if err = s.audioTasks.ObserveVideo(ctx, task, observation); err != nil {
 			return nil, err

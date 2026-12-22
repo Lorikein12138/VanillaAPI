@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -707,7 +708,8 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 
 type compatibleVideoMockTransport struct {
 	service.HTTPUpstream
-	gets atomic.Int32
+	gets       atomic.Int32
+	statusBody string
 }
 
 func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
@@ -716,6 +718,9 @@ func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ 
 	}
 	m.gets.Add(1)
 	body := `{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/private-1","duration_seconds":5,"resolution":"720p"},{"url":"https://result.test/private-2","duration_seconds":10,"resolution":"768p"}]}}`
+	if m.statusBody != "" {
+		body = m.statusBody
+	}
 	if r.URL.Path == "/v1/tasks/job/events" {
 		body = `{"items":[{"event_type":"completed","payload":{"task_no":"job","video_url":"https://result.test/private-2"}}]}`
 	} else if r.URL.Path != "/v1/tasks/job" {
@@ -725,6 +730,11 @@ func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ 
 }
 
 func TestPostgresCompatibleVideoTaskSettlement(t *testing.T) {
+	for _, scenario := range []string{"mixed", "unquoted", "free"} {
+		t.Run(scenario, func(t *testing.T) { testPostgresCompatibleVideoTaskSettlement(t, scenario) })
+	}
+}
+func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	if timezone.Name() == "Local" {
 		require.NoError(t, timezone.Init("UTC"))
 	}
@@ -759,13 +769,41 @@ func TestPostgresCompatibleVideoTaskSettlement(t *testing.T) {
 	}
 	gateway := gatewayForTest()
 	q := &service.VideoQuote{Endpoint: service.CompatibleVideoCreate, Input: service.VideoPricingInput{Model: "public", Resolution: "720p", DurationSeconds: 5, Count: 2, RateMultiplier: 2, PricingAt: time.Now()}, Customer: service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .1}, CustomerSecondPrices: map[string]float64{"720p": .1, "768p": .2}, AccountSelection: &service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .03}, AccountSecondPrices: map[string]float64{"720p": .03, "768p": .04}, AccountMultiplier: 1.5, AccountID: a.ID, OriginalModel: "public", ChannelMappedModel: "mapped", UpstreamModel: "upstream", QuotedAmount: 2, ReservedAmount: 2}
-	hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, 2)
+	expected := 5.0
+	expectedCount := 2
+	if scenario != "mixed" {
+		// One successful unexpected resolution and one explicitly failed child.
+		transport.statusBody = `{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/private-2","duration_seconds":30,"resolution":"768p","status":"succeeded"},{"status":"failed"}]}}`
+		q.CustomerSecondPrices = map[string]float64{"720p": .1}
+		q.AccountSecondPrices = map[string]float64{"720p": .03}
+		expected = 6
+		expectedCount = 1
+		if scenario == "free" {
+			q.Customer.UnitPrice = 0
+			q.CustomerSecondPrices["720p"] = 0
+			q.QuotedAmount = 0
+			q.ReservedAmount = 0
+			expected = 0
+		}
+	}
+	hold, err := billing.ReserveMediaCharge(ctx, user, key, group, nil, q.ReservedAmount)
 	require.NoError(t, err)
 	intent, err := gateway.AudioTasks().BeginVideo(ctx, service.VideoProtocolCompatible, &service.OpenAIRecordUsageInput{APIKey: key, User: user, Account: a}, q, hold)
 	hold.HandlerDone()
 	require.NoError(t, err)
 	task, err := gateway.AudioTasks().AcceptVideo(ctx, intent, "job")
 	require.NoError(t, err)
+	// An identical task number in a different upstream principal or account
+	// cannot be queried using an old task context, even at the same origin.
+	wrong := *a
+	wrong.Credentials = map[string]any{"api_key": "other-fake-key", "base_url": "https://mock.test/v1"}
+	_, err = gateway.ForwardCompatibleVideo(service.WithVideoTask(ctx, task), nil, &wrong, service.CompatibleVideoStatus, task.PublicID, nil, "")
+	require.Error(t, err)
+	wrong.ID++
+	wrong.Credentials = a.Credentials
+	_, err = gateway.ForwardCompatibleVideo(service.WithVideoTask(ctx, task), nil, &wrong, service.CompatibleVideoStatus, task.PublicID, nil, "")
+	require.Error(t, err)
+	require.Zero(t, transport.gets.Load())
 	require.NoError(t, cache.InvalidateUserBalance(ctx, user.ID))
 	require.NoError(t, rdb.FlushDB(ctx).Err())
 	// Reconstruct the service after losing Redis. Concurrent observations must
@@ -789,17 +827,29 @@ func TestPostgresCompatibleVideoTaskSettlement(t *testing.T) {
 	restored, err := gatewayForTest().AudioTasks().LookupVideo(ctx, service.VideoProtocolCompatible, task.PublicID, user.ID, key.ID, key.GroupID)
 	require.NoError(t, err)
 	require.Equal(t, "settled", restored.State)
-	require.Len(t, restored.Snapshot.Video.Observation.Outputs, 2)
-	var balance, actual, cost float64
-	var count int
+	require.Len(t, restored.Snapshot.Video.Observation.Outputs, expectedCount)
+	if scenario == "unquoted" {
+		require.NotNil(t, restored.Snapshot.Video.Additional)
+		require.InDelta(t, 4, restored.Snapshot.Video.Additional.Amount, 1e-8)
+	}
+	var balance, actual float64
+	var cost sql.NullFloat64
+	var count, videoCount int
 	var unknown bool
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT balance FROM users WHERE id=$1", user.ID).Scan(&balance))
-	require.InDelta(t, 5, balance, 1e-8)
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*),sum(actual_cost),sum(account_stats_cost),bool_or(account_stats_cost_unknown) FROM usage_logs WHERE request_id=$1", task.ID).Scan(&count, &actual, &cost, &unknown))
+	require.InDelta(t, 10-expected, balance, 1e-8)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*),sum(actual_cost),sum(account_stats_cost),bool_or(account_stats_cost_unknown),sum(video_count) FROM usage_logs WHERE request_id=$1", task.ID).Scan(&count, &actual, &cost, &unknown, &videoCount))
 	require.Equal(t, 1, count)
-	require.InDelta(t, 5, actual, 1e-8)
-	require.InDelta(t, .55, cost, 1e-8)
-	require.False(t, unknown)
+	require.Equal(t, expectedCount, videoCount)
+	require.InDelta(t, expected, actual, 1e-8)
+	if scenario == "mixed" {
+		require.True(t, cost.Valid)
+		require.InDelta(t, .55, cost.Float64, 1e-8)
+		require.False(t, unknown)
+	} else {
+		require.False(t, cost.Valid)
+		require.True(t, unknown)
+	}
 	require.Equal(t, int32(4), transport.gets.Load())
 	snapshot, err := json.Marshal(restored)
 	require.NoError(t, err)

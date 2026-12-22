@@ -442,6 +442,19 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		return nil
 	}
 
+	if account.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+		if !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) {
+			return s.sendErrorAndEnd(c, "Video account configuration invalid; generation endpoint was not probed")
+		}
+		models, err := s.FetchOpenAIAccountModels(ctx, account)
+		s.sendEvent(c, TestEvent{Type: "test_start", Model: modelID})
+		if err != nil {
+			return s.sendErrorAndEnd(c, "Video model catalog unavailable; generation endpoint was not probed")
+		}
+		s.sendEvent(c, TestEvent{Type: "content", Text: fmt.Sprintf("Model catalog accessible (%d models). Video generation endpoint was not probed.", len(models))})
+		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
+		return nil
+	}
 	// Route to platform-specific test method
 	// Ollama Cloud 有专属测试路径（默认测试模型取账号可出站模型、原生 Responses 探针），
 	// 须先于下面按入站协议分流的通用分支。
@@ -463,16 +476,6 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		}
 	}
 
-	if account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) {
-		models, err := s.FetchOpenAIAccountModels(ctx, account)
-		s.sendEvent(c, TestEvent{Type: "test_start", Model: modelID})
-		if err != nil {
-			return s.sendErrorAndEnd(c, "Video model catalog unavailable; generation endpoint was not probed")
-		}
-		s.sendEvent(c, TestEvent{Type: "content", Text: fmt.Sprintf("Model catalog accessible (%d models). Video generation endpoint was not probed.", len(models))})
-		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
-		return nil
-	}
 	if account.IsOpenAI() {
 		return s.testOpenAIAccountConnection(c, account, modelID, prompt, normalizeAccountTestMode(mode))
 	}

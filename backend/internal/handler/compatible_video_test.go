@@ -28,7 +28,7 @@ func compatibleVideoRequest(method, path, body string) (*gin.Context, *httptest.
 	return c, w
 }
 func TestCompatibleVideoTaskLifecycle(t *testing.T) {
-	for _, scenario := range []string{"async", "504", "sync", "sync-ledger-failure", "failed", "transport", "missing-price", "profit", "worker"} {
+	for _, scenario := range []string{"async", "504", "sync", "sync-ledger-failure", "failed", "transport", "succeeded-metadata", "changed-key", "conflict-sync", "conflict-status", "all-failed-sync", "partial-sync", "partial-status", "missing-price", "profit", "worker"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, slots, _, u := newGrokMediaSlotHandler(t, false, false, service.PlatformOpenAI)
 			ledger := &testAudioLedger{failTransition: scenario == "sync-ledger-failure"}
@@ -41,7 +41,9 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 			posts, gets := 0, 0
 			u.call = func(req *http.Request, accountID int64) (*http.Response, error) {
 				require.Equal(t, int64(2), accountID)
-				require.Equal(t, "Bearer test-key", req.Header.Get("Authorization"))
+				if scenario != "changed-key" {
+					require.Equal(t, "Bearer test-key", req.Header.Get("Authorization"))
+				}
 				require.Equal(t, "mock.test", req.URL.Host)
 				if req.Method == http.MethodPost {
 					posts++
@@ -58,6 +60,14 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 						return nil, errors.New("connection lost")
 					case "sync", "sync-ledger-failure":
 						return audioTaskResponse(`{"data":[{"url":"https://result.test/1.mp4"},{"url":"https://result.test/2.mp4"}]}`)
+					case "succeeded-metadata":
+						return audioTaskResponse(`{"task_no":"job","status":"succeeded","model_code":"video-kling"}`)
+					case "conflict-sync":
+						return audioTaskResponse(`{"data":[{"status":"failed","url":"https://result.test/failed"}]}`)
+					case "all-failed-sync":
+						return audioTaskResponse(`{"data":[{"status":"failed"},{"status":"cancelled"}]}`)
+					case "partial-sync":
+						return audioTaskResponse(`{"data":[{"status":"succeeded","url":"https://result.test/1.mp4"},{"status":"failed"}]}`)
 					case "failed":
 						return audioTaskResponse(`{"task_no":"job","status":"failed"}`)
 					case "504":
@@ -74,6 +84,12 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 					return audioTaskResponse(`{"items":[{"event_type":"completed","payload":{"task_no":"job","url":"https://result.test/1.mp4?signature=secret"}}]}`)
 				}
 				require.Equal(t, "/tenant/v1/tasks/job", req.URL.Path)
+				if scenario == "conflict-status" {
+					return audioTaskResponse(`{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/1.mp4"},{"status":"running","url":"https://result.test/2.mp4"}]}}`)
+				}
+				if scenario == "partial-status" {
+					return audioTaskResponse(`{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/1.mp4?signature=secret"},{"status":"failed"}]}}`)
+				}
 				return audioTaskResponse(done)
 			}
 			c, w := compatibleVideoRequest(http.MethodPost, "/v1/video/generations", `{"model":"video-kling","duration":"20","resolution":"768p","count":2,"reference_videos":["https://reference.test/private"],"group_id":888,"estimated_cost":1000}`)
@@ -90,7 +106,7 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 				require.NotEqual(t, 200, w.Code, w.Body.String())
 				require.Zero(t, posts)
 				return
-			case "transport", "sync-ledger-failure":
+			case "transport", "sync-ledger-failure", "conflict-sync":
 				require.NotEqual(t, 200, w.Code)
 				require.NotContains(t, w.Body.String(), "result.test")
 				require.Equal(t, 1, posts)
@@ -102,12 +118,34 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 			default:
 				require.Equal(t, 200, w.Code, w.Body.String())
 			}
-			if scenario == "failed" {
+			if scenario == "failed" || scenario == "all-failed-sync" {
 				require.True(t, ledger.released)
 				require.Empty(t, u.usage.created)
 				return
 			}
-			if scenario != "sync" {
+			if scenario == "changed-key" {
+				u.accounts[1].Credentials["api_key"] = "rotated-key"
+				c2, w2 := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+				h.CompatibleVideoStatus(c2)
+				require.NotEqual(t, 200, w2.Code)
+				require.Zero(t, gets)
+				require.False(t, ledger.released)
+				found, err := worker.RunOnce(t.Context())
+				require.True(t, found)
+				require.Error(t, err)
+				require.Zero(t, gets)
+				u.accounts[1].Credentials["api_key"] = "test-key"
+			}
+			if scenario == "conflict-status" {
+				c2, w2 := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+				h.CompatibleVideoStatus(c2)
+				require.NotEqual(t, 200, w2.Code)
+				require.NotContains(t, w2.Body.String(), "result.test")
+				require.Empty(t, u.usage.created)
+				require.False(t, ledger.released)
+				return
+			}
+			if scenario != "sync" && scenario != "partial-sync" {
 				require.Contains(t, w.Body.String(), "/v1/tasks/job")
 				require.NotContains(t, w.Body.String(), "evil.test")
 				require.NotContains(t, w.Body.String(), "estimated_cost")
@@ -117,7 +155,8 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 				h.CompatibleVideoStatus(foreign)
 				require.Equal(t, 404, foreignW.Code)
 				require.Zero(t, gets)
-				if scenario == "worker" {
+				if scenario == "worker" || scenario == "succeeded-metadata" {
+					require.False(t, ledger.released)
 					found, err := worker.RunOnce(t.Context())
 					require.True(t, found)
 					require.NoError(t, err)
@@ -134,8 +173,13 @@ func TestCompatibleVideoTaskLifecycle(t *testing.T) {
 			require.True(t, ledger.released)
 			require.Len(t, u.usage.created, 1)
 			log := <-u.usage.created
-			require.InDelta(t, .48, log.ActualCost, 1e-9)
-			require.Equal(t, 2, log.VideoCount)
+			if scenario == "partial-sync" || scenario == "partial-status" {
+				require.InDelta(t, .24, log.ActualCost, 1e-9)
+				require.Equal(t, 1, log.VideoCount)
+			} else {
+				require.InDelta(t, .48, log.ActualCost, 1e-9)
+				require.Equal(t, 2, log.VideoCount)
+			}
 			require.Equal(t, new(20), log.VideoRequestDurationSeconds)
 			require.Nil(t, log.VideoActualDurationSeconds)
 			require.True(t, *log.AccountStatsCostUnknown)

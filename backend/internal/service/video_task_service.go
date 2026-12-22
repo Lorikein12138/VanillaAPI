@@ -34,6 +34,7 @@ type VideoTaskSnapshot struct {
 	CandidateSourceConflict               bool               `json:",omitempty"`
 	Decision                              *VideoTaskDecision `json:",omitempty"`
 	Protocol, AccountPlatform             string
+	PrincipalHash                         string `json:",omitempty"`
 	Quote                                 VideoQuote
 	DailyLimit, WeeklyLimit, MonthlyLimit *float64
 	Observation                           *VideoObservation `json:",omitempty"`
@@ -227,6 +228,12 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 	t := newMediaTask(in, "video:"+uuid.NewString(), GrokVideoPendingBilling{CreatedAt: q.Input.PricingAt.UTC().Format(time.RFC3339Nano), AudioReservation: hold.SnapshotForTask()})
 	t.Snapshot.UserAgent, t.Snapshot.SessionID = "", ""
 	t.Snapshot.Video = &VideoTaskSnapshot{Preparing: true, Protocol: protocol, AccountPlatform: a.Platform, Quote: *q, DailyLimit: key.Group.DailyLimitUSD, WeeklyLimit: key.Group.WeeklyLimitUSD, MonthlyLimit: key.Group.MonthlyLimitUSD}
+	if protocol == VideoProtocolCompatible {
+		t.Snapshot.Video.PrincipalHash = compatibleVideoPrincipal(a)
+		if t.Snapshot.Video.PrincipalHash == "" {
+			return nil, errVideoConflict
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	inserted, err := s.repo.Insert(ctx, t)

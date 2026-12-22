@@ -212,10 +212,10 @@ func (q *VideoQuote) CustomerCost(count int, resolution string, duration int) (*
 		if duration > 0 {
 			input.DurationSeconds = duration
 		}
+		// An unquoted actual resolution retains the frozen request unit price.
+		// Trusted duration still determines the quantity; account cost is independent.
 		if price, ok := q.CustomerSecondPrices[resolution]; ok {
 			selection.UnitPrice = price
-		} else if q.Endpoint == CompatibleVideoCreate && resolution != "" && resolution != q.Input.Resolution {
-			return nil, ErrVideoPriceNotFound
 		}
 	}
 	return CalculateVideoPricing(input, selection)

@@ -768,18 +768,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		if input.Type != "" {
 			effectiveType = input.Type
 		}
-		if err := validateCompatibleVideoExtra(account.Platform, effectiveType, normalizedExtra); err != nil {
-			return nil, err
-		}
-		if normalizedExtra[OpenAIVideoGenerationsEnabledKey] == true {
-			base := account.GetCredential("base_url")
-			if raw, ok := input.Credentials["base_url"]; ok {
-				base, _ = raw.(string)
-			}
-			if !validCompatibleVideoBaseURL(base) {
-				return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
-			}
-		}
+
 		if err := validateAstraAudioMode(account.Platform, effectiveType, normalizedExtra); err != nil {
 			return nil, err
 		}
@@ -793,6 +782,27 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		if err := ValidateUpstreamRequestIDHeaderExtra(normalizedExtra); err != nil {
 			return nil, err
+		}
+	}
+	effectiveVideoExtra := account.Extra
+	if input.Extra != nil {
+		effectiveVideoExtra = normalizedExtra
+	}
+	effectiveVideoType := account.Type
+	if input.Type != "" {
+		effectiveVideoType = input.Type
+	}
+	if err := validateCompatibleVideoExtra(account.Platform, effectiveVideoType, effectiveVideoExtra); err != nil {
+		return nil, err
+	}
+	if effectiveVideoExtra[OpenAIVideoGenerationsEnabledKey] == true {
+		base := account.GetCredential("base_url")
+		if len(input.Credentials) > 0 {
+			// Single PUT replaces non-sensitive fields; omitted base_url is removed.
+			base, _ = input.Credentials["base_url"].(string)
+		}
+		if !validCompatibleVideoBaseURL(base) {
+			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
 		}
 	}
 	previousTierEndpoint := account.GetCredential("base_url")
@@ -1348,7 +1358,8 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 			targetsByID[account.ID] = account
 		}
 	}
-	if openAISettings.any() {
+	_, videoBaseChanged := input.Credentials["base_url"]
+	if openAISettings.any() || videoBaseChanged {
 		inheritedCount, err := validateBulkOpenAISettingsTargets(input, openAISettings, targetsByID)
 		if err != nil {
 			return nil, err

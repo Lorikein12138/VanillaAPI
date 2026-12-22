@@ -124,6 +124,19 @@ func compatibleOutputSpec(v gjson.Result, fallback gjson.Result) VideoOutputSpec
 	return spec
 }
 
+func compatibleVideoFailureStatus(status string) bool {
+	switch status {
+	case "failed", "cancelled", "canceled", "expired":
+		return true
+	}
+	return false
+}
+
+func compatibleVideoSuccessfulOutput(v gjson.Result) bool {
+	status := v.Get("status")
+	return !status.Exists() || status.Type == gjson.String && status.String() == "succeeded"
+}
+
 func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoObservation, error) {
 	var o VideoObservation
 	v := gjson.ParseBytes(body)
@@ -154,13 +167,13 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 		for _, item := range artifacts.Array() {
 			u := item.Get("url")
 			if !u.Exists() || u.Type == gjson.Null || u.String() == "" {
-				if item.Get("status").String() == "failed" || item.Get("status").String() == "cancelled" {
+				if compatibleVideoFailureStatus(item.Get("status").String()) {
 					failedOutputs++
 					continue
 				}
 				return o, errVideoConflict
 			}
-			if u.Type != gjson.String || !compatibleVideoArtifact(u.String()) || allowed[u.String()] {
+			if !compatibleVideoSuccessfulOutput(item) || u.Type != gjson.String || !compatibleVideoArtifact(u.String()) || allowed[u.String()] {
 				return o, errVideoConflict
 			}
 			allowed[u.String()] = true
@@ -169,11 +182,14 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 	}
 	single := output.Get("video_url")
 	if single.Exists() && single.Type != gjson.Null && single.String() != "" {
-		if len(outputs) != 0 || !compatibleVideoArtifact(single.String()) {
+		if !compatibleVideoSuccessfulOutput(output) || len(outputs) != 0 || single.Type != gjson.String || !compatibleVideoArtifact(single.String()) {
 			return o, errVideoConflict
 		}
 		allowed[single.String()] = true
 		outputs = append(outputs, compatibleOutputSpec(output, gjson.Result{}))
+	}
+	if len(outputs) > 0 && !compatibleVideoSuccessfulOutput(output) {
+		return o, errVideoConflict
 	}
 	urls := map[string]bool{}
 	collectCompatibleURLs(v, urls)
@@ -189,7 +205,9 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 		}
 		o.Failed = true
 	case "succeeded":
-		o.Failed = len(outputs) == 0
+		// An immediate async metadata response need not include the result.
+		// Only an explicit empty result or an authoritative GET establishes absence.
+		o.Failed = len(outputs) == 0 && (!create || rawID == "" || failedOutputs > 0)
 	case "":
 		if !create || len(outputs) == 0 && failedOutputs == 0 && rawID == "" {
 			return o, errVideoConflict
@@ -235,8 +253,8 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 	return o, nil
 }
 
-// Event payloads cannot serve as terminal evidence. Require the authoritative
-// status to contain each exposed URL before releasing any result-bearing event.
+// Event payload is untrusted. Admit only the documented structured snapshot
+// fields and validate result-bearing fields against the settled status.
 func validateCompatibleVideoEvents(events, status []byte, o VideoObservation) error {
 	v := gjson.ParseBytes(events)
 	if !gjson.ValidBytes(events) || !v.IsObject() {
@@ -246,21 +264,155 @@ func validateCompatibleVideoEvents(events, status []byte, o VideoObservation) er
 	if !items.Exists() || items.Type != gjson.Null && !items.IsArray() {
 		return errVideoConflict
 	}
-	allowed := map[string]bool{}
-	collectCompatibleURLs(gjson.ParseBytes(status).Get("output"), allowed)
-	seen := map[string]bool{}
-	collectCompatibleURLs(v, seen)
-	for u := range seen {
-		if o.Count <= 0 || !allowed[u] {
-			return errVideoConflict
+	authoritative := gjson.ParseBytes(status)
+	output := authoritative.Get("output")
+	allowed := map[string]VideoOutputSpec{}
+	if u := output.Get("video_url").String(); u != "" {
+		allowed[u] = compatibleOutputSpec(output, gjson.Result{})
+	}
+	for _, item := range output.Get("videos").Array() {
+		if u := item.Get("url").String(); u != "" {
+			allowed[u] = compatibleOutputSpec(item, output)
 		}
 	}
-	return nil
+	validator := compatibleVideoEventValidator{observation: o, outputs: allowed, status: authoritative.Get("status").String()}
+	_, err := validator.validate(v, false)
+	return err
 }
 
+type compatibleVideoEventValidator struct {
+	observation VideoObservation
+	outputs     map[string]VideoOutputSpec
+	status      string
+}
+
+// A status snapshot may contain historical pending/running events. A terminal
+// event or embedded artifact is accepted only with matching terminal evidence.
+// Opaque strings and unknown fields are rejected rather than relayed.
+func (v compatibleVideoEventValidator) validate(node gjson.Result, terminal bool) (bool, error) {
+	if !node.IsObject() {
+		return false, errVideoConflict
+	}
+	eventType := node.Get("event_type").String()
+	terminal = terminal || eventType == "completed" || eventType == "succeeded" || node.Get("status").String() == "succeeded"
+	spec := compatibleOutputSpec(node, gjson.Result{})
+	if spec.InvalidSpec {
+		return false, errVideoConflict
+	}
+	expected := VideoOutputSpec{Resolution: v.observation.Resolution, DurationSeconds: v.observation.DurationSeconds}
+	artifact := ""
+	for _, name := range []string{"url", "video_url"} {
+		if value := node.Get(name); value.Exists() && value.Type != gjson.Null {
+			actual, ok := v.outputs[value.String()]
+			if value.Type != gjson.String || v.observation.Count <= 0 || !ok || artifact != "" && artifact != value.String() || !compatibleVideoSuccessfulOutput(node) {
+				return false, errVideoConflict
+			}
+			expected = actual
+			artifact = value.String()
+		}
+	}
+	hasResult := artifact != ""
+	valid := true
+	check := func(key, value gjson.Result) bool {
+		switch key.String() {
+		case "items", "videos":
+			if value.Type == gjson.Null {
+				return true
+			}
+			if !value.IsArray() {
+				return false
+			}
+			for _, item := range value.Array() {
+				child, err := v.validate(item, terminal && key.String() == "videos")
+				if err != nil {
+					return false
+				}
+				hasResult = hasResult || child
+			}
+			return true
+		case "payload", "output":
+			if value.Type == gjson.Null {
+				return true
+			}
+			child, err := v.validate(value, terminal)
+			hasResult = hasResult || child
+			return err == nil
+		case "url", "video_url", "duration", "duration_seconds", "resolution", "size":
+			return true // validated above, including presence and types
+		case "status":
+			return value.Type == gjson.String && v.statusCompatible(value.String()) && (!terminal || value.String() != "pending" && value.String() != "running")
+		case "event_type":
+			if value.Type != gjson.String || !compatibleVideoEventToken(value.String()) {
+				return false
+			}
+			switch value.String() {
+			case "completed", "succeeded":
+				return v.observation.Count > 0
+			case "failed", "cancelled", "canceled", "expired":
+				return v.observation.Failed && v.statusCompatible(value.String())
+			}
+			return true
+		case "task_no":
+			return value.Type == gjson.String && isSafeUpstreamPathSegment(value.String())
+		case "poll_url":
+			return value.Type == gjson.String || value.Type == gjson.Null // always rewritten
+		case "created_at", "updated_at", "completed_at", "model_code", "type", "error_code":
+			return value.Type == gjson.Null || value.Type == gjson.Number || value.Type == gjson.String && compatibleVideoEventToken(value.String())
+		case "progress", "count", "total", "page", "page_size":
+			return value.Type == gjson.Null || value.Type == gjson.Number
+		default:
+			return false
+		}
+	}
+	node.ForEach(func(key, value gjson.Result) bool {
+		valid = check(key, value)
+		return valid
+	})
+	if !valid {
+		return false, errVideoConflict
+	}
+	if hasResult {
+		if !compatibleVideoSuccessfulOutput(node) || eventType == "progress" || eventType == "created" {
+			return false, errVideoConflict
+		}
+	}
+	if (hasResult || terminal) && (spec.DurationSeconds > 0 && spec.DurationSeconds != expected.DurationSeconds || spec.Resolution != "" && spec.Resolution != expected.Resolution) {
+		return false, errVideoConflict
+	}
+	return hasResult, nil
+}
+
+func (v compatibleVideoEventValidator) statusCompatible(status string) bool {
+	switch status {
+	case "pending", "running":
+		return true // historical progress events
+	case "succeeded":
+		return v.status == "succeeded" && v.observation.Count > 0
+	case "failed", "expired":
+		return v.observation.Failed && status == v.status
+	case "cancelled", "canceled":
+		return v.observation.Failed && (v.status == "cancelled" || v.status == "canceled")
+	}
+	return false
+}
+func compatibleVideoEventToken(s string) bool {
+	if len(s) == 0 || len(s) > 256 {
+		return false
+	}
+	for _, r := range s {
+		isASCIIAlnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !isASCIIAlnum && !strings.ContainsRune("_-:.+ ", r) {
+			return false
+		}
+	}
+	return true
+}
 func collectCompatibleURLs(v gjson.Result, result map[string]bool) {
-	if v.Type == gjson.String && compatibleVideoArtifact(v.String()) {
-		result[v.String()] = true
+	if v.Type == gjson.String {
+		value := strings.ToLower(strings.ReplaceAll(v.String(), "\\/", "/"))
+		if strings.Contains(value, "http://") || strings.Contains(value, "https://") || strings.Contains(value, "data:video/") || strings.Contains(value, "data:application/") {
+			result[v.String()] = true
+		}
 	}
 	if v.IsArray() || v.IsObject() {
 		v.ForEach(func(key, child gjson.Result) bool {
@@ -274,6 +426,45 @@ func collectCompatibleURLs(v gjson.Result, result map[string]bool) {
 			return true
 		})
 	}
+}
+
+// An accepted but unfinished task may expose only protocol metadata. Unknown
+// payload containers are deliberately omitted, including opaque strings that
+// cannot establish whether they carry an artifact.
+func compatibleVideoPendingMetadata(body []byte) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+	for name, raw := range fields {
+		switch name {
+		case "task_no", "poll_url", "status", "type", "model_code", "model", "warning", "created_at", "updated_at", "progress", "error_code", "error_message", "code", "message":
+			value := gjson.ParseBytes(raw)
+			if value.IsObject() || value.IsArray() {
+				delete(fields, name)
+				continue
+			}
+			if value.Type == gjson.String {
+				text := strings.TrimSpace(value.String())
+				if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
+					delete(fields, name)
+				}
+			}
+		case "data", "error":
+			if gjson.ParseBytes(raw).IsObject() {
+				safe, err := compatibleVideoPendingMetadata(raw)
+				if err != nil {
+					return nil, err
+				}
+				fields[name] = safe
+			} else {
+				delete(fields, name)
+			}
+		default:
+			delete(fields, name)
+		}
+	}
+	return json.Marshal(fields)
 }
 
 // Only site-owned poll URLs leave the relay. This rewrite also applies to
@@ -344,6 +535,10 @@ func (s *AudioTaskService) DeliverCompatibleVideoCreate(ctx context.Context, c *
 	}
 	if result.VideoResponseStatus == http.StatusGatewayTimeout && raw != "" {
 		// A task number on an incomplete synchronous wait is an accepted job.
+		rewritten, err = compatibleVideoPendingMetadata(rewritten)
+		if err != nil {
+			return err
+		}
 	} else if result.VideoResponseStatus >= 300 {
 		if err := s.RejectVideo(ctx, task); err != nil {
 			return err
@@ -353,6 +548,12 @@ func (s *AudioTaskService) DeliverCompatibleVideoCreate(ctx context.Context, c *
 		if err != nil {
 			s.MarkVideoUnknown(ctx, task, raw)
 			return err
+		}
+		if observation.Count == 0 && !observation.Failed {
+			rewritten, err = compatibleVideoPendingMetadata(rewritten)
+			if err != nil {
+				return err
+			}
 		}
 		if err = s.ObserveVideo(ctx, task, observation); err != nil {
 			if raw == "" {
