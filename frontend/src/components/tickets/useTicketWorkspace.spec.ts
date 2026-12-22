@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { useTicketWorkspace } from './useTicketWorkspace'
-import type { TicketApi, TicketDetail } from '@/api/tickets'
+import type { TicketApi, TicketDetail, TicketMessage } from '@/api/tickets'
 
 const detail = { id: 1, number: 'T-1', subject: 'Demo', status: 'pending', version: 1, messages: [] } as unknown as TicketDetail
 function setup(admin = false) {
@@ -155,6 +155,40 @@ describe('ticket workspace', () => {
     await state.open(detail.id)
     expect(await state.update({ status: 'pending', reason: 'Still failing' })).toBe(true)
     expect(api.update).toHaveBeenCalledWith(detail.id, expect.objectContaining({ status: 'pending', reason: 'Still failing' }))
+  })
+
+  it('retains already loaded older messages and the edited server snapshot', async () => {
+    const { api, state } = setup()
+    const message = (sequence: number): TicketMessage => ({
+      id: sequence, sequence, author: { id: 1, name: 'Owner' }, author_role: 'user', visibility: 'public',
+      authored_by_viewer: true, body: 'Original ' + sequence, created_at: '2026-12-21T00:00:00Z', attachments: []
+    })
+    const older = [message(1), message(2)]
+    const current = [message(3), message(4)]
+    const snapshot = { ...detail, messages: current, has_older_messages: true, unread: false, last_read_sequence: 4 }
+    vi.mocked(api.get).mockResolvedValueOnce(snapshot)
+    await state.open(1)
+    vi.mocked(api.get).mockResolvedValueOnce({ ...snapshot, messages: older, has_older_messages: false })
+    await state.loadOlder()
+    const updated = { ...older[0], body: 'Updated', edited_at: '2026-12-22T00:00:00Z' }
+    const edited = { ...snapshot, messages: current, has_older_messages: true, version: 2 }
+    vi.mocked(api.editMessage).mockResolvedValueOnce(edited)
+    vi.mocked(api.get).mockResolvedValueOnce({ ...edited, messages: [updated, older[1]], has_older_messages: false })
+    expect(await state.editMessage(1, 'Updated')).toBe(true)
+    expect(state.detail.value?.messages).toEqual([updated, older[1], ...current])
+    expect(state.detail.value?.has_older_messages).toBe(false)
+    expect(state.detail.value?.version).toBe(2)
+    expect(state.detail.value?.unread).toBe(false)
+    expect(state.detail.value?.last_read_sequence).toBe(4)
+
+    // A manual or scheduled refresh of the same open ticket must preserve the expanded range.
+    const refresh = { ...edited, messages: current, has_older_messages: true, version: 3 }
+    vi.mocked(api.get).mockResolvedValueOnce(refresh)
+    vi.mocked(api.get).mockResolvedValueOnce({ ...refresh, messages: [updated, older[1]], has_older_messages: false })
+    await state.open(1)
+    expect(state.detail.value?.messages).toEqual([updated, older[1], ...current])
+    expect(state.detail.value?.version).toBe(3)
+    expect(state.detail.value?.has_older_messages).toBe(false)
   })
 
   it('allows owner edits while closed and reuses the request ID on retry', async () => {

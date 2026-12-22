@@ -160,6 +160,21 @@ describe('ticket detail refresh and new messages', () => {
     }
   })
 
+  it('shows new message badges on public system events', async () => {
+    const { api, detail, wrapper } = mountDetail()
+    await flushPromises()
+    const system = { ...replyMessage(2, 'pending → in_progress'), author_role: 'system' as const }
+    const own = { ...system, id: 3, sequence: 3, authored_by_viewer: true }
+    vi.mocked(api.get).mockResolvedValueOnce({ ...detail, unread: true, messages: [...detail.messages, system, own] })
+    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
+    await flushPromises()
+    const capsules = wrapper.findAll('[data-testid="ticket-system-event"]')
+    expect(capsules[0].text()).toContain('tickets.newMessage')
+    expect(capsules[1].text()).not.toContain('tickets.newMessage')
+    expect(api.markRead).toHaveBeenCalledWith(1, 3)
+    wrapper.unmount()
+  })
+
   it('does not refresh over an administrator’s unsaved property change', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')

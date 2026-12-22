@@ -24,6 +24,7 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
   const error = ref('')
   const enabled = ref(true)
   let listGeneration = 0
+  let historyExpanded = false
   const pendingRequests = new Map<string, string>()
 
   function requestId(fingerprint: string) {
@@ -61,6 +62,11 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
     detailLoading.value = true
     try {
       const data = await api.get(id)
+      if (detail.value?.id === id && historyExpanded) {
+        await restoreLoadedHistory(data, detail.value.messages[0]?.sequence)
+      } else {
+        historyExpanded = false
+      }
       detail.value = data
       const sequence = data.messages.at(-1)?.sequence || 0
       newMessageAfterSequence.value = data.unread && sequence > data.last_read_sequence ? data.last_read_sequence : null
@@ -82,17 +88,47 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
   function closeDetail() {
     if (detailLoading.value || busy.value) return false
     detail.value = null
+    historyExpanded = false
     newMessageAfterSequence.value = null
     return true
   }
 
-  async function mutate(operation: () => Promise<TicketDetail>, fingerprint?: string) {
+  async function restoreLoadedHistory(data: TicketDetail, firstLoaded: number | undefined) {
+    if (firstLoaded === undefined) return
+    // Edit responses contain the newest page. Re-fetch the previously loaded
+    // range so older edited messages use the server's body and edit timestamp.
+    while (data.has_older_messages && data.messages[0]?.sequence > firstLoaded) {
+      const before = data.messages[0].sequence
+      const page = await api.get(data.id, before)
+      const preceding = page.messages.filter(message => message.sequence < before)
+      const retained = preceding.filter(message => message.sequence >= firstLoaded)
+      data.messages = [...retained, ...data.messages]
+      data.has_older_messages = page.has_older_messages || preceding.length > retained.length
+      if (!retained.length) break
+    }
+  }
+
+  async function mutate(operation: () => Promise<TicketDetail>, fingerprint?: string, preserveHistory = false) {
     if (busy.value || detailLoading.value) return false
     busy.value = true
     error.value = ''
+    const previousID = detail.value?.id
+    const firstLoaded = detail.value?.messages[0]?.sequence
     try {
-      detail.value = await operation()
-      newMessageAfterSequence.value = null
+      const data = await operation()
+      if (previousID === data.id && (preserveHistory || historyExpanded)) {
+        await restoreLoadedHistory(data, firstLoaded)
+      } else if (previousID !== data.id) {
+        historyExpanded = false
+      }
+      if (preserveHistory) {
+        if (data.unread && (data.messages.at(-1)?.sequence ?? 0) > data.last_read_sequence) {
+          newMessageAfterSequence.value = Math.min(newMessageAfterSequence.value ?? data.last_read_sequence, data.last_read_sequence)
+        }
+      } else {
+        newMessageAfterSequence.value = null
+      }
+      detail.value = data
       if (fingerprint) pendingRequests.delete(fingerprint)
       return true
     } catch (err) {
@@ -133,7 +169,7 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
     if (admin || !enabled.value || !detail.value || !text.trim()) return false
     const { id, version } = detail.value
     const fingerprint = JSON.stringify(['subject', id, text])
-    return mutate(() => api.editSubject(id, { text, version, request_id: requestId(fingerprint) }), fingerprint)
+    return mutate(() => api.editSubject(id, { text, version, request_id: requestId(fingerprint) }), fingerprint, true)
   }
 
   async function editMessage(messageId: number, text: string) {
@@ -142,7 +178,7 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
     const message = messages.find(item => item.id === messageId)
     if (!message || message.author_role !== 'user' || !message.authored_by_viewer || message.visibility !== 'public') return false
     const fingerprint = JSON.stringify(['edit', id, messageId, text])
-    return mutate(() => api.editMessage(id, messageId, { text, version, request_id: requestId(fingerprint) }), fingerprint)
+    return mutate(() => api.editMessage(id, messageId, { text, version, request_id: requestId(fingerprint) }), fingerprint, true)
   }
 
   async function loadOlder() {
@@ -150,6 +186,7 @@ export function useTicketWorkspace(api: TicketApi, admin: boolean) {
     detailLoading.value = true
     try {
       const data = await api.get(detail.value.id, detail.value.messages[0]?.sequence)
+      if (data.messages.length) historyExpanded = true
       detail.value.messages = [...data.messages, ...detail.value.messages]
       detail.value.has_older_messages = data.has_older_messages
     } catch (err) {

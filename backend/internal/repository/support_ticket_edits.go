@@ -21,11 +21,13 @@ func ticketAssignmentLabel(ctx context.Context, q ticketQuery, old, next int64) 
 		if id == 0 {
 			return ticketAssigneeLabel{Kind: "unassigned"}, nil
 		}
-		p, err := ticketPerson(ctx, q, id, true, true)
+		var name string
+		err := ticketLookupError(q.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(username,''),email)
+			FROM users WHERE id=$1 AND role='admin' AND status='active' AND deleted_at IS NULL`, id).Scan(&name))
 		if errors.Is(err, domain.ErrTicketNotFound) {
 			return ticketAssigneeLabel{Kind: "unavailable"}, nil
 		}
-		return ticketAssigneeLabel{Kind: "person", Name: p.Name}, err
+		return ticketAssigneeLabel{Kind: "person", Name: name}, err
 	}
 	from, err := label(old)
 	if err != nil {
