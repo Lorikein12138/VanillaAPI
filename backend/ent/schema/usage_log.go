@@ -181,6 +181,13 @@ func (UsageLog) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Comment("提交时请求的视频时长（秒），按秒计费的乘数"),
+		field.String("video_request_resolution").MaxLen(24).Optional().Nillable(),
+		field.Int("video_request_duration_seconds").Optional().Nillable(),
+		field.String("video_pricing_unit").MaxLen(24).Optional().Nillable(),
+		field.String("video_actual_resolution").MaxLen(24).Optional().Nillable(),
+		field.Int("video_actual_duration_seconds").Optional().Nillable(),
+		field.Bool("account_stats_cost_unknown").Optional().Nillable(),
+		field.Bool("video_profit_deviation").Optional().Nillable(),
 		// Cache TTL Override 标记（管理员强制替换了缓存 TTL 计费）
 		field.Bool("cache_ttl_overridden").
 			Default(false),

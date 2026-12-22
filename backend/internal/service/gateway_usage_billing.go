@@ -161,9 +161,9 @@ type postUsageBillingParams struct {
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
 	SimpleModeKeyRateLimitOnly bool
-	// DurableAudioTask settles balance, subscription and key windows via
+	// DurableMediaTask settles balance, subscription and key windows via
 	// idempotent invalidation before the ledger releases its reservations.
-	DurableAudioTask bool
+	DurableMediaTask bool
 	cacheTarget      BillingCache
 	// DeductionKey identifies the committed billing request for balance-low
 	// notification dedup. It is set from the billing command so replays of the
@@ -427,8 +427,15 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	if p.shouldUpdateRateLimits() {
 		cmd.APIKeyRateLimitCost = p.Cost.ActualCost
 	}
-	if p.shouldUpdateAccountQuota() {
+	if usageLog != nil && usageLog.VideoPricingUnit != nil {
+		// Free customer tiers can still have a real upstream cost.
+		if usageLog.AccountStatsCost != nil && p.Account.SupportsAccountQuota() && p.Account.HasAnyQuotaLimit() {
+			cmd.AccountQuotaCost = *usageLog.AccountStatsCost * p.AccountRateMultiplier
+		}
+	} else if p.shouldUpdateAccountQuota() {
 		cmd.AccountQuotaCost = p.Cost.TotalCost * p.AccountRateMultiplier
+	}
+	if cmd.AccountQuotaCost > 0 {
 		cmd.AccountQuotaHasDailyLimit = p.Account.GetQuotaDailyLimit() > 0
 		cmd.AccountQuotaHasWeeklyLimit = p.Account.GetQuotaWeeklyLimit() > 0
 	}
@@ -456,7 +463,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return true, nil
 	}
 
-	if !p.DurableAudioTask && !p.SimpleModeKeyRateLimitOnly && p.Cost.ActualCost > 0 {
+	if !p.DurableMediaTask && !p.SimpleModeKeyRateLimitOnly && p.Cost.ActualCost > 0 {
 		var groupID, keyID int64
 		if p.IsSubscriptionBill && p.APIKey.GroupID != nil {
 			groupID = *p.APIKey.GroupID
@@ -479,7 +486,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 
 	// A duplicate cannot tell whether the first writer exhausted the key
 	// and crashed before clearing its cached permissions.
-	if (result != nil && result.APIKeyQuotaExhausted) || (p.DurableAudioTask && cmd.APIKeyQuotaCost > 0) {
+	if (result != nil && result.APIKeyQuotaExhausted) || (p.DurableMediaTask && cmd.APIKeyQuotaCost > 0) {
 		if invalidator, ok := p.APIKeyService.(apiKeyAuthCacheInvalidator); ok && p.APIKey != nil && p.APIKey.Key != "" {
 			invalidator.InvalidateAuthCacheByKey(billingCtx, p.APIKey.Key)
 		}
@@ -515,7 +522,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 
 	// An audio observer can invalidate and reload the committed SQL value
 	// before a queued (or even synchronous) delta runs. Never apply both.
-	if !p.DurableAudioTask {
+	if !p.DurableMediaTask {
 		if p.IsSubscriptionBill {
 			if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
 				deps.billingCacheService.queueBillingDelta(cacheWriteTask{

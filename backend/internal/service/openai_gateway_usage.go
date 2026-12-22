@@ -484,7 +484,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Async Grok video: always use the stable task id for dedup (status + content polls
 	// share one bill). Context-local client/local IDs would otherwise create a new row
 	// per poll if Redis claim is lost.
-	if result.VideoCount > 0 {
+	if result.VideoQuote != nil {
+		requestID = result.RequestID
+	} else if result.VideoCount > 0 {
 		if stable := StableGrokVideoBillingRequestID(firstNonEmpty(
 			strings.TrimPrefix(strings.TrimSpace(result.RequestID), "grok-video:"),
 			strings.TrimSpace(result.ResponseID),
@@ -560,6 +562,32 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.VideoResolution = optionalTrimmedStringPtr(NormalizeVideoBillingResolutionOrDefault(result.VideoResolution))
 		videoDurationSeconds := NormalizeVideoBillingDurationSecondsOrDefault(result.VideoDurationSeconds)
 		usageLog.VideoDurationSeconds = &videoDurationSeconds
+		if q := result.VideoQuote; q != nil {
+			usageLog.VideoRequestResolution = new(q.Input.Resolution)
+			usageLog.VideoRequestDurationSeconds = new(q.Input.DurationSeconds)
+			usageLog.VideoPricingUnit = new(q.Customer.Unit)
+			usageLog.VideoActualResolution = optionalTrimmedStringPtr(result.VideoResolution)
+			if result.VideoDurationSeconds > 0 {
+				usageLog.VideoActualDurationSeconds = new(result.VideoDurationSeconds)
+			}
+			usageLog.VideoResolution = usageLog.VideoRequestResolution
+			usageLog.VideoDurationSeconds = usageLog.VideoRequestDurationSeconds
+			if q.Customer.Unit == VideoPricingUnitPerSecond {
+				if usageLog.VideoActualResolution != nil {
+					usageLog.VideoResolution = usageLog.VideoActualResolution
+				}
+				if usageLog.VideoActualDurationSeconds != nil {
+					usageLog.VideoDurationSeconds = usageLog.VideoActualDurationSeconds
+				}
+			}
+			if tier := q.Customer.Tier; tier != nil {
+				maxSeconds := "*"
+				if tier.MaxDurationSeconds != nil {
+					maxSeconds = strconv.Itoa(*tier.MaxDurationSeconds)
+				}
+				usageLog.BillingTier = new(fmt.Sprintf("%s:(%d,%s]", firstNonEmpty(tier.Resolution, "*"), tier.MinDurationSeconds, maxSeconds))
+			}
+		}
 	}
 	if cost != nil {
 		usageLog.InputCost = cost.InputCost
@@ -640,6 +668,13 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）
 	if result.VideoQuote != nil {
 		usageLog.AccountStatsCost = result.VideoQuote.AccountCost(result.VideoCount, result.VideoResolution, result.VideoDurationSeconds)
+		if q := result.VideoQuote; q.AccountSelection != nil && q.AccountSelection.Unit == VideoPricingUnitPerSecond && (result.VideoInvalidSpec || result.VideoDurationSeconds <= 0 || result.VideoResolution == "") {
+			usageLog.AccountStatsCost = nil
+		}
+		usageLog.AccountStatsCostUnknown = new(usageLog.AccountStatsCost == nil)
+		if usageLog.AccountStatsCost != nil {
+			usageLog.VideoProfitDeviation = new(result.VideoQuote.ProfitDeviation(cost.ActualCost, usageLog.AccountStatsCost))
+		}
 		if usageLog.AccountStatsCost == nil {
 			logger.LegacyPrintf("service.openai_gateway", "video account cost unknown, account_id=%d request_id=%s", account.ID, result.RequestID)
 		} else if result.VideoQuote.ProfitDeviation(cost.ActualCost, usageLog.AccountStatsCost) {
@@ -662,7 +697,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
-		if result.AudioGeneration {
+		if result.AudioGeneration || result.VideoQuote != nil {
 			if _, err := s.usageLogRepo.Create(ctx, usageLog); err != nil {
 				return err
 			}
@@ -686,11 +721,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
-		DurableAudioTask:           result.AudioGeneration,
+		DurableMediaTask:           result.AudioGeneration || result.VideoQuote != nil,
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {
-		if result.AudioDurationMS > 0 {
+		if result.AudioDurationMS > 0 || result.VideoQuote != nil {
 			return billingErr
 		}
 		if referenceFee > 0 {
@@ -703,9 +738,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		return billingErr
 	}
-	// Durable audio tasks retry this idempotent insert even when the financial
+	// Durable media tasks retry this idempotent insert even when the financial
 	// deduction already committed. A dropped best-effort log cannot close them.
-	if result.AudioGeneration {
+	if result.AudioGeneration || result.VideoQuote != nil {
 		_, err := s.usageLogRepo.Create(ctx, usageLog)
 		return err
 	}

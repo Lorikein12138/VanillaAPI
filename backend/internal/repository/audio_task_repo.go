@@ -22,10 +22,10 @@ func (r *audioTaskRepository) Insert(ctx context.Context, t *service.AudioTask) 
 	}
 	result, err := r.db.ExecContext(ctx, `
 		INSERT INTO audio_generation_tasks
-			(task_id, upstream_id, user_id, api_key_id, group_id, account_id, snapshot, state, duration_ms, next_attempt_at)
-		VALUES ($1,NULLIF($2,''),$3,$4,$5,$6,$7,$8,$9,NOW() + INTERVAL '10 seconds')
+			(task_id, upstream_id, user_id, api_key_id, group_id, account_id, snapshot, state, duration_ms, video_protocol, next_attempt_at)
+		VALUES ($1,NULLIF($2,''),$3,$4,$5,$6,$7,$8,CASE WHEN $10::text='' THEN $9::bigint END,NULLIF($10,''),NOW() + INTERVAL '10 seconds')
 		ON CONFLICT DO NOTHING`,
-		t.ID, t.UpstreamID, t.UserID, t.APIKeyID, t.GroupID, t.AccountID, string(data), t.State, t.DurationMS)
+		t.ID, t.UpstreamID, t.UserID, t.APIKeyID, t.GroupID, t.AccountID, string(data), t.State, t.DurationMS, t.VideoProtocol())
 	if err != nil {
 		return false, err
 	}
@@ -33,7 +33,7 @@ func (r *audioTaskRepository) Insert(ctx context.Context, t *service.AudioTask) 
 	return n == 1, err
 }
 
-const audioTaskColumns = "task_id, COALESCE(upstream_id,''), user_id, api_key_id, group_id, account_id, snapshot, state, duration_ms"
+const audioTaskColumns = "task_id, COALESCE(video_id,upstream_id,''), user_id, api_key_id, group_id, account_id, snapshot, state, COALESCE(duration_ms,0)"
 
 func scanAudioTask(row *sql.Row) (*service.AudioTask, error) {
 	var t service.AudioTask
@@ -78,7 +78,7 @@ func (r *audioTaskRepository) ClaimDue(ctx context.Context) (*service.AudioTask,
 
 func (r *audioTaskRepository) Transition(ctx context.Context, id, from, to string, durationMS int64) (*service.AudioTask, error) {
 	t, err := scanAudioTask(r.db.QueryRowContext(ctx, `
-		UPDATE audio_generation_tasks SET state=$3, duration_ms=$4, next_attempt_at=NOW()+INTERVAL '20 seconds'
+		UPDATE audio_generation_tasks SET state=$3, duration_ms=CASE WHEN video_protocol IS NULL THEN $4::bigint END, next_attempt_at=NOW()+INTERVAL '20 seconds'
 		WHERE task_id=$1 AND state=$2 RETURNING `+audioTaskColumns, id, from, to, durationMS))
 	if err != nil || t != nil {
 		return t, err
@@ -89,20 +89,27 @@ func (r *audioTaskRepository) Transition(ctx context.Context, id, from, to strin
 // Serialize only the bounded Redis refresh/release against state changes. A
 // late refresh must never recreate a hold after the final release. Both Redis
 // operations are idempotent if this transaction fails after running the callback.
-func (r *audioTaskRepository) SyncReservation(ctx context.Context, id string, update func(terminal bool) error) error {
+func (r *audioTaskRepository) SyncReservation(ctx context.Context, id string, update func(terminal bool, additional *service.TaskInflightReservation) error) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	var terminal, released bool
+	var data []byte
+	var additional *service.TaskInflightReservation
 	err = tx.QueryRowContext(ctx, `
-		SELECT state IN ('settled','failed'), released_at IS NOT NULL
-		FROM audio_generation_tasks WHERE task_id=$1 FOR UPDATE`, id).Scan(&terminal, &released)
+		SELECT state IN ('settled','failed'), released_at IS NOT NULL, snapshot#>'{Video,Additional,Hold}'
+		FROM audio_generation_tasks WHERE task_id=$1 FOR UPDATE`, id).Scan(&terminal, &released, &data)
 	if err != nil || released {
 		return err
 	}
-	if err = update(terminal); err != nil {
+	if len(data) > 0 {
+		if err = json.Unmarshal(data, &additional); err != nil {
+			return err
+		}
+	}
+	if err = update(terminal, additional); err != nil {
 		return err
 	}
 	if terminal {
@@ -111,4 +118,44 @@ func (r *audioTaskRepository) SyncReservation(ctx context.Context, id string, up
 		}
 	}
 	return tx.Commit()
+}
+
+func (r *audioTaskRepository) FindVideo(ctx context.Context, protocol, id string) (*service.AudioTask, error) {
+	return scanAudioTask(r.db.QueryRowContext(ctx, "SELECT "+audioTaskColumns+" FROM audio_generation_tasks WHERE video_protocol=$1 AND video_id=$2", protocol, id))
+}
+
+// Only fill previously absent evidence. A lost acknowledgement or competing
+// observation returns the durable winner without modifying its terms.
+func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change service.VideoTaskChange) (*service.AudioTask, error) {
+	var query string
+	var value any
+	switch {
+	case change.UpstreamID != "":
+		query = "video_id=$2 WHERE video_id IS NULL AND state='pending'"
+		value = change.UpstreamID
+	case change.Observation != nil:
+		query = `snapshot=jsonb_set(snapshot,'{Video,Observation}',$2::jsonb),
+			state=CASE WHEN ($2::jsonb->>'Failed')::boolean THEN 'failed' ELSE 'ready' END
+			WHERE state='pending'`
+		data, err := json.Marshal(change.Observation)
+		if err != nil {
+			return nil, err
+		}
+		value = string(data)
+	case change.Additional != nil:
+		query = `snapshot=jsonb_set(snapshot,'{Video,Additional}',$2::jsonb)
+			WHERE state='ready' AND snapshot#>'{Video,Additional}' IS NULL`
+		data, err := json.Marshal(change.Additional)
+		if err != nil {
+			return nil, err
+		}
+		value = string(data)
+	default:
+		return nil, errors.New("empty video task change")
+	}
+	t, err := scanAudioTask(r.db.QueryRowContext(ctx, "UPDATE audio_generation_tasks SET "+query+" AND task_id=$1 AND video_protocol IS NOT NULL RETURNING "+audioTaskColumns, id, value))
+	if err != nil || t != nil {
+		return t, err
+	}
+	return r.Get(ctx, id)
 }

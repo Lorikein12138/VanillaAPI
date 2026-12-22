@@ -688,6 +688,10 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		return nil, fmt.Errorf("account platform %s is not supported for grok media", account.Platform)
 	}
 
+	videoTask, err := videoTaskForRequest(ctx, account, VideoProtocolGrok, requestID)
+	if err != nil {
+		return nil, err
+	}
 	token, _, err := s.getRequestCredential(ctx, c, account)
 	if err != nil {
 		return nil, err
@@ -770,7 +774,11 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	defer releaseUpstreamCtx()
-	if videoQuote != nil {
+	if videoTask != nil && c == nil {
+		// Reconciliation GETs must respect the worker deadline and shutdown.
+		upstreamCtx = ctx
+	}
+	if videoQuote != nil || videoTask != nil {
 		upstreamCtx = WithHTTPUpstreamRedirectsDisabled(upstreamCtx)
 	}
 	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, endpoint.httpMethod(), targetURL, bodyReader)
@@ -835,6 +843,9 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(errorBody))
 	}
+	if videoTask != nil && resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("video task status %d", resp.StatusCode)
+	}
 	if resp.StatusCode >= 400 {
 		observeAdaptiveHTTPFailure(originalAdaptiveContext, adaptiveObservation, account, upstreamModel, resp.StatusCode)
 		return s.handleGrokMediaErrorResponse(ctx, resp, c, account, requestIDHeader, requestModel)
@@ -842,7 +853,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 
 	s.updateGrokUsageFromResponse(withGrokTeamRateLimitModel(ctx, requestModel), account, resp.Header, resp.StatusCode)
 	tooLarge := TooLargeWriter(openAITooLargeError)
-	if videoQuote != nil {
+	if videoQuote != nil || videoTask != nil {
 		tooLarge = nil
 	}
 	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, tooLarge)
@@ -871,6 +882,11 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		}
 	}
 	if endpoint == GrokMediaEndpointVideoStatus {
+		if videoTask != nil {
+			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, respBody, false); err != nil {
+				return nil, err
+			}
+		}
 		respBody = rewriteGrokMediaVideoContentURLs(
 			respBody,
 			requestID,
@@ -971,7 +987,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	if statusResp.StatusCode >= 300 {
 		defer func() { _ = statusResp.Body.Close() }()
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
-		if statusResp.StatusCode < 400 {
+		if statusResp.StatusCode < 400 || ctx.Value(videoTaskContextKey{}) != nil {
 			return nil, fmt.Errorf("grok media status redirect is not allowed")
 		}
 		return s.handleGrokMediaErrorResponse(ctx, statusResp, c, account, statusRequestID, "")
@@ -983,6 +999,11 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		return nil, err
 	}
 
+	if task, _ := ctx.Value(videoTaskContextKey{}).(*VideoTask); task != nil {
+		if err = s.audioTasks.observeNativeVideo(ctx, task, statusBody, true); err != nil {
+			return nil, err
+		}
+	}
 	contentURL, err := grokMediaSignedVideoContentURL(statusBody, requestID)
 	if err != nil {
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())

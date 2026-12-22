@@ -29,6 +29,7 @@ var errAudioTaskConflict = errors.New("audio task identity or terminal state con
 // AudioTaskSnapshot is an explicit allowlist. Never serialize Account, APIKey,
 // the original payload, a result URL, or upstream headers into the task ledger.
 type AudioTaskSnapshot struct {
+	Video                                     *VideoTaskSnapshot `json:",omitempty"`
 	ReconciliationID                          string
 	Quote                                     GrokVideoPendingBilling
 	SubscriptionID                            int64
@@ -49,12 +50,14 @@ type AudioTask struct {
 }
 
 type AudioTaskRepository interface {
+	FindVideo(context.Context, string, string) (*AudioTask, error)
+	SaveVideo(context.Context, string, VideoTaskChange) (*AudioTask, error)
 	Insert(context.Context, *AudioTask) (bool, error)
 	Get(context.Context, string) (*AudioTask, error)
 	GetByUpstreamIdentity(context.Context, *AudioTask) (*AudioTask, error)
 	ClaimDue(context.Context) (*AudioTask, error)
 	Transition(ctx context.Context, id, from, to string, durationMS int64) (*AudioTask, error)
-	SyncReservation(ctx context.Context, id string, update func(terminal bool) error) error
+	SyncReservation(ctx context.Context, id string, update func(terminal bool, additional *TaskInflightReservation) error) error
 }
 
 type AudioTaskService struct {
@@ -123,6 +126,32 @@ func audioTaskLogField(value string, maxLen int, key *APIKey, account *Account) 
 	return value
 }
 
+func newMediaTask(in *OpenAIRecordUsageInput, id string, q GrokVideoPendingBilling) *AudioTask {
+	key, account := in.APIKey, in.Account
+	t := &AudioTask{
+		ID: id, State: audioPending,
+		UserID: key.UserID, APIKeyID: key.ID, GroupID: *key.GroupID, AccountID: account.ID,
+		Snapshot: AudioTaskSnapshot{
+			ReconciliationID: uuid.NewString(),
+			Quote:            q, GroupPlatform: key.Group.Platform, QuotaPlatform: in.QuotaPlatform, AccountType: account.Type,
+			KeyQuota: key.Quota, KeyRate5h: key.RateLimit5h, KeyRate1d: key.RateLimit1d, KeyRate7d: key.RateLimit7d,
+			AccountQuota: account.GetQuotaLimit(), AccountDaily: account.GetQuotaDailyLimit(), AccountWeekly: account.GetQuotaWeeklyLimit(),
+			InboundEndpoint: in.InboundEndpoint, UpstreamEndpoint: in.UpstreamEndpoint,
+			RequestHash: in.RequestPayloadHash, OriginHash: audioTaskOrigin(account),
+			UserAgent: audioTaskLogField(in.UserAgent, 512, key, account),
+			SessionID: audioTaskLogField(sanitizeSessionID(in.SessionID), maxPersistedSessionIDLength, key, account),
+		},
+	}
+	if clientIP := net.ParseIP(in.IPAddress); clientIP != nil {
+		t.Snapshot.IPAddress = clientIP.String()
+	}
+	if key.Group.IsSubscriptionType() && in.Subscription != nil {
+		t.Snapshot.SubscriptionID = in.Subscription.ID
+	}
+
+	return t
+}
+
 // Accept persists both queued tasks and synchronous successes before any client
 // delivery. Only an acknowledged insert transfers ownership of the Redis holds.
 func (s *AudioTaskService) Accept(ctx context.Context, in *OpenAIRecordUsageInput, maxMS int64, hold *InflightReservation) error {
@@ -146,26 +175,7 @@ func (s *AudioTaskService) Accept(ctx context.Context, in *OpenAIRecordUsageInpu
 	if !q.ValidAudioBillingSnapshot() || q.OriginalModel == "" || q.UpstreamModel == "" || q.AudioChannelMappedModel == "" {
 		return errAudioTaskConflict
 	}
-	t := &AudioTask{
-		ID: result.ResponseID, State: audioPending,
-		UserID: key.UserID, APIKeyID: key.ID, GroupID: *key.GroupID, AccountID: account.ID,
-		Snapshot: AudioTaskSnapshot{
-			ReconciliationID: uuid.NewString(),
-			Quote:            q, GroupPlatform: key.Group.Platform, QuotaPlatform: in.QuotaPlatform, AccountType: account.Type,
-			KeyQuota: key.Quota, KeyRate5h: key.RateLimit5h, KeyRate1d: key.RateLimit1d, KeyRate7d: key.RateLimit7d,
-			AccountQuota: account.GetQuotaLimit(), AccountDaily: account.GetQuotaDailyLimit(), AccountWeekly: account.GetQuotaWeeklyLimit(),
-			InboundEndpoint: in.InboundEndpoint, UpstreamEndpoint: in.UpstreamEndpoint,
-			RequestHash: in.RequestPayloadHash, OriginHash: audioTaskOrigin(account),
-			UserAgent: audioTaskLogField(in.UserAgent, 512, key, account),
-			SessionID: audioTaskLogField(sanitizeSessionID(in.SessionID), maxPersistedSessionIDLength, key, account),
-		},
-	}
-	if clientIP := net.ParseIP(in.IPAddress); clientIP != nil {
-		t.Snapshot.IPAddress = clientIP.String()
-	}
-	if key.Group.IsSubscriptionType() && in.Subscription != nil {
-		t.Snapshot.SubscriptionID = in.Subscription.ID
-	}
+	t := newMediaTask(in, result.ResponseID, q)
 	if result.AudioDurationMS > 0 {
 		if result.AudioDurationMS > maxMS || !strings.HasPrefix(result.RequestID, "seedance-audio:") || len(result.RequestID) > 255 {
 			return errAudioTaskConflict
@@ -313,11 +323,20 @@ func (s *AudioTaskService) invalidateBillingCache(ctx context.Context, t *AudioT
 // credential rotation cannot change a retry's financial identity.
 func (s *AudioTaskService) record(ctx context.Context, t *AudioTask) error {
 	p, q := t.Snapshot, t.Snapshot.Quote
-	if !q.ValidAudioBillingSnapshot() || t.DurationMS <= 0 || t.DurationMS > q.AudioMaxDurationMS {
-		return errAudioTaskConflict
+	var rate float64
+	if p.Video != nil {
+		if p.Video.Observation == nil || p.Video.Observation.Count <= 0 || p.Video.Quote.AccountID != t.AccountID {
+			return errAudioTaskConflict
+		}
+		rate = p.Video.Quote.Input.RateMultiplier
+	} else {
+		if !q.ValidAudioBillingSnapshot() || t.DurationMS <= 0 || t.DurationMS > q.AudioMaxDurationMS {
+			return errAudioTaskConflict
+		}
+		rate = *q.AudioQuotedMultiplier
 	}
 	if s.gateway.usageBillingRepo == nil && (s.gateway.cfg == nil || s.gateway.cfg.RunMode != config.RunModeSimple) {
-		return errors.New("durable audio billing unavailable")
+		return errors.New("durable media billing unavailable")
 	}
 	user := &User{ID: t.UserID}
 	if s.gateway.balanceNotifyService != nil && s.gateway.userRepo != nil {
@@ -326,7 +345,7 @@ func (s *AudioTaskService) record(ctx context.Context, t *AudioTask) error {
 			user = current
 		}
 	}
-	group := &Group{ID: t.GroupID, Platform: p.GroupPlatform, RateMultiplier: *q.AudioQuotedMultiplier}
+	group := &Group{ID: t.GroupID, Platform: p.GroupPlatform, RateMultiplier: rate}
 	key := &APIKey{ID: t.APIKeyID, UserID: t.UserID, User: user, GroupID: &group.ID, Group: group,
 		Quota: p.KeyQuota, RateLimit5h: p.KeyRate5h, RateLimit1d: p.KeyRate1d, RateLimit7d: p.KeyRate7d}
 	if key.Quota > 0 {
@@ -349,6 +368,17 @@ func (s *AudioTaskService) record(ctx context.Context, t *AudioTask) error {
 	if p.SubscriptionID > 0 {
 		group.SubscriptionType = SubscriptionTypeSubscription
 		subscription = &UserSubscription{ID: p.SubscriptionID, UserID: t.UserID, GroupID: t.GroupID}
+	}
+	if v := p.Video; v != nil {
+		account.Platform = v.AccountPlatform
+		account.RateMultiplier = &v.Quote.AccountMultiplier
+		group.DailyLimitUSD, group.WeeklyLimitUSD, group.MonthlyLimitUSD = v.DailyLimit, v.WeeklyLimit, v.MonthlyLimit
+		return s.recordVideo(ctx, t, &OpenAIRecordUsageInput{
+			APIKey: key, User: user, Account: account, Subscription: subscription,
+			APIKeyService: s.keys, RequestPayloadHash: p.RequestHash, PricingAt: v.Quote.Input.PricingAt, QuotaPlatform: p.QuotaPlatform,
+			InboundEndpoint: p.InboundEndpoint, UpstreamEndpoint: p.UpstreamEndpoint, IPAddress: p.IPAddress,
+			ChannelUsageFields: ChannelUsageFields{OriginalModel: v.Quote.OriginalModel, ChannelMappedModel: v.Quote.ChannelMappedModel},
+		})
 	}
 	pricingAt, err := time.Parse(time.RFC3339Nano, q.CreatedAt)
 	if err != nil {
@@ -383,8 +413,9 @@ func (s *AudioTaskService) record(ctx context.Context, t *AudioTask) error {
 func (s *AudioTaskService) syncReservation(ctx context.Context, t *AudioTask) error {
 	ctx, cancel := context.WithTimeout(ctx, inflightReservationRenewTimeout)
 	defer cancel()
-	return s.repo.SyncReservation(ctx, t.ID, func(terminal bool) error {
-		return s.gateway.billingCacheService.syncAudioReservation(ctx, t.Snapshot.Quote.AudioReservation, terminal)
+	return s.repo.SyncReservation(ctx, t.ID, func(terminal bool, additional *TaskInflightReservation) error {
+		cache := s.gateway.billingCacheService
+		return errors.Join(cache.syncAudioReservation(ctx, t.Snapshot.Quote.AudioReservation, terminal), cache.syncAudioReservation(ctx, additional, terminal))
 	})
 }
 
@@ -401,7 +432,7 @@ func (s *AudioTaskService) RunOnce(ctx context.Context) (bool, error) {
 		if GrokVideoE2EDuration(t.Snapshot.Quote.CreatedAt, time.Now()) >= time.Hour {
 			// This random reference is searchable in snapshot->>'ReconciliationID'
 			// without logging upstream IDs, credentials, URLs or raw errors.
-			slog.Warn("unresolved audio task", "task_ref", t.Snapshot.ReconciliationID, "account_id", t.AccountID, "state", t.State, "reason", reason)
+			slog.Warn("unresolved media task", "task_ref", t.Snapshot.ReconciliationID, "account_id", t.AccountID, "state", t.State, "reason", reason)
 		}
 	}
 	if t.State == audioSettled || t.State == audioFailed {
@@ -419,10 +450,21 @@ func (s *AudioTaskService) RunOnce(ctx context.Context) (bool, error) {
 		}
 		return true, err
 	}
+	if t.Snapshot.Video != nil && t.UpstreamID == "" {
+		report("unknown_create_outcome")
+		return true, renewErr
+	}
 	account, err := s.gateway.accountRepo.GetByID(ctx, t.AccountID)
 	if err != nil || account == nil || account.ID != t.AccountID {
 		report("account_unavailable")
-		return true, fmt.Errorf("audio task account unavailable")
+		return true, fmt.Errorf("media task account unavailable")
+	}
+	if t.Snapshot.Video != nil {
+		err = errors.Join(renewErr, s.pollVideo(ctx, t, account))
+		if err != nil {
+			report("video_status_or_settlement_failed")
+		}
+		return true, err
 	}
 	result, err := s.gateway.ForwardSeedance(WithAudioTask(ctx, t), nil, account, SeedanceEndpointStatus, t.ID, nil)
 	if err != nil {
@@ -447,7 +489,7 @@ func (s *AudioTaskService) Start() {
 				found, err := s.RunOnce(ctx)
 				if err != nil && ctx.Err() == nil {
 					// Upstream errors can include sensitive URLs and headers.
-					slog.Warn("audio task reconciliation deferred", "error_type", fmt.Sprintf("%T", err))
+					slog.Warn("media task reconciliation deferred", "error_type", fmt.Sprintf("%T", err))
 				}
 				if !found {
 					select {

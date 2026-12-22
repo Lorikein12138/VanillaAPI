@@ -202,6 +202,9 @@ func (p grokMediaSlotProber) ProbeMediaEligibility(ctx context.Context, id int64
 }
 
 func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...string) (*OpenAIGatewayHandler, *grokMediaSlotsCache, *grokMediaSlotBindings, *grokMediaSlotUpstream) {
+	return newGrokMediaSlotHandlerWithBilling(t, oauth, mismatch, nil, platforms...)
+}
+func newGrokMediaSlotHandlerWithBilling(t *testing.T, oauth, mismatch bool, cache *service.BillingCacheService, platforms ...string) (*OpenAIGatewayHandler, *grokMediaSlotsCache, *grokMediaSlotBindings, *grokMediaSlotUpstream) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	accounts := make([]service.Account, 3)
@@ -246,7 +249,7 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 	if len(platforms) > 1 {
 		channelService = service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{channels: []service.Channel{{ID: 1, Name: "audio", Status: service.StatusActive, GroupIDs: []int64{24}, BillingModelSource: service.BillingModelSourceRequested, RestrictModels: true, AccountStatsPricingRules: []service.AccountStatsPricingRule{{GroupIDs: []int64{24}, Pricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"channel-audio"}, BillingMode: service.BillingModeAudio, AudioSecondPrice: new(0.03), AudioReferenceVideoSecondPrice: new(0.09)}}}}, ModelMapping: map[string]map[string]string{service.PlatformOpenAI: {"audio-alias": "channel-audio"}}, ModelPricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"audio-alias"}, BillingMode: service.BillingModeAudio, AudioSecondPrice: new(0.0375), AudioReferenceVideoSecondPrice: new(0.1125)}}}}, groupPlatforms: map[int64]string{24: service.PlatformOpenAI}}, nil, nil, nil, nil)
 	}
-	gateway := service.NewOpenAIGatewayService(repo, upstream.usage, nil, nil, nil, nil, bindings, cfg, nil, concurrency, billingService, nil, nil, upstream, &service.DeferredService{}, nil, provider, service.NewModelPricingResolver(channelService, billingService), channelService, nil, nil, nil)
+	gateway := service.NewOpenAIGatewayService(repo, upstream.usage, nil, nil, nil, nil, bindings, cfg, nil, concurrency, billingService, nil, cache, upstream, &service.DeferredService{}, nil, provider, service.NewModelPricingResolver(channelService, billingService), channelService, nil, nil, nil)
 	groupID := int64(24)
 	require.NoError(t, gateway.BindGrokMediaVideoRequestAccount(context.Background(), &groupID, "task", 10, 20, 1))
 	bindings.writes = 0
@@ -461,10 +464,36 @@ func TestGrokMediaVideoQuoteRejectsBeforePOST(t *testing.T) {
 	}
 }
 
+func TestGrokMediaVideoTaskDurableBeforePOST(t *testing.T) {
+	h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
+	ledger := &testAudioLedger{transientBind: true, transientInsert: true}
+	service.NewAudioTaskService(ledger, h.gatewayService, nil)
+	c, w := grokMediaSlotContext(t.Context(), true)
+	key, _ := middleware2.GetAPIKeyFromContext(c)
+	key.Group.RateMultiplier = 1
+	key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: new(.1)}}}}
+	call := upstream.call
+	upstream.call = func(r *http.Request, id int64) (*http.Response, error) {
+		require.NotNil(t, ledger.task, "no durable intent before POST")
+		require.Empty(t, ledger.task.UpstreamID)
+		require.Equal(t, id, ledger.task.AccountID)
+		require.Empty(t, w.Body.String())
+		return call(r, id)
+	}
+	h.GrokVideoGeneration(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Equal(t, "task", ledger.task.UpstreamID)
+	require.Equal(t, "pending", ledger.task.State)
+	require.Equal(t, 1, upstream.calls)
+	slots.assertReleased(t)
+}
+
 func TestGrokMediaVideoQuoteAmbiguousCreateNeverReplays(t *testing.T) {
 	for _, scenario := range []string{"eof", "accepted_error", "server_error"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
+			ledger := &testAudioLedger{}
+			service.NewAudioTaskService(ledger, h.gatewayService, nil)
 			c, w := grokMediaSlotContext(t.Context(), true)
 			key, _ := middleware2.GetAPIKeyFromContext(c)
 			key.Group.RateMultiplier = 1
@@ -482,6 +511,13 @@ func TestGrokMediaVideoQuoteAmbiguousCreateNeverReplays(t *testing.T) {
 			h.GrokVideoGeneration(c)
 			require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
 			require.Equal(t, 1, upstream.calls)
+			require.NotNil(t, ledger.task)
+			require.False(t, ledger.released)
+			if scenario == "accepted_error" {
+				require.Equal(t, "task-accepted", ledger.task.UpstreamID)
+			} else {
+				require.Empty(t, ledger.task.UpstreamID)
+			}
 			slots.assertReleased(t)
 		})
 	}
@@ -494,12 +530,14 @@ func TestGrokMediaVideoQuoteRejectedAttemptReleasesHoldBeforeRetry(t *testing.T)
 			name = "same_account"
 		}
 		t.Run(name, func(t *testing.T) {
-			h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
 			cache := newHandlerInflightCache(10)
 			cfg := &config.Config{RunMode: config.RunModeStandard}
 			cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60}
 			billing := service.NewBillingCacheService(cache, &cachedBillingUserRepo{balance: 10}, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billing.Stop)
+			h, slots, _, upstream := newGrokMediaSlotHandlerWithBilling(t, false, false, billing)
+			ledger := &testAudioLedger{}
+			service.NewAudioTaskService(ledger, h.gatewayService, nil)
 			h.billingCacheService = billing
 			c, w := grokMediaSlotContext(t.Context(), true)
 			key, _ := middleware2.GetAPIKeyFromContext(c)
@@ -538,7 +576,10 @@ func TestGrokMediaVideoQuoteRejectedAttemptReleasesHoldBeforeRetry(t *testing.T)
 			h.GrokVideoGeneration(c)
 			events, _ := c.Get(service.OpsUpstreamErrorsKey)
 			require.Equal(t, 2, upstream.calls, "%s events=%v", w.Body.String(), events)
-			require.Zero(t, cache.count())
+			require.Equal(t, 200, w.Code, w.Body.String())
+			require.Equal(t, 1, cache.count())
+			require.True(t, ledger.released)
+			require.Len(t, ledger.tasks, 2)
 			slots.assertReleased(t)
 		})
 	}

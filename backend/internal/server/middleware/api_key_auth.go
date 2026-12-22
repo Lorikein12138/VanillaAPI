@@ -192,7 +192,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		skipBilling := c.Request.URL.Path == "/v1/usage" ||
 			billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
-			isOwnedAudioTaskRead(c, apiKey, tasks) ||
+			isOwnedMediaTaskRead(c, apiKey, tasks) ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
@@ -367,9 +367,9 @@ func isAsyncImageTaskRead(method, path string) bool {
 }
 
 // Completion can consume the owner's last credit before they collect the
-// result. Only an authenticated, unexpired key reading its own audio task is
-// exempt from balance, quota and subscription checks. POST and video stay gated.
-func isOwnedAudioTaskRead(c *gin.Context, key *service.APIKey, tasks *service.AudioTaskService) bool {
+// result. Only an authenticated, unexpired key reading its own media task is
+// exempt from balance, quota and subscription checks. Creation stays gated.
+func isOwnedMediaTaskRead(c *gin.Context, key *service.APIKey, tasks *service.AudioTaskService) bool {
 	if tasks == nil || c.Request.Method != http.MethodGet || key.Status == service.StatusAPIKeyExpired || key.IsExpired() {
 		return false
 	}
@@ -377,7 +377,19 @@ func isOwnedAudioTaskRead(c *gin.Context, key *service.APIKey, tasks *service.Au
 	case "/api/v3/contents/generations/tasks/:task_id", "/v3/contents/generations/tasks/:task_id",
 		"/v1/contents/generations/tasks/:task_id", "/contents/generations/tasks/:task_id":
 		task, err := tasks.Lookup(c.Request.Context(), service.SeedanceTaskKey(c.Param("task_id")), key.User.ID, key.ID, key.GroupID)
-		return err == nil && task != nil && task.Snapshot.Quote.AudioGeneration
+		if err != nil || task != nil {
+			return err == nil && task.Snapshot.Quote.AudioGeneration
+		}
+		video, err := tasks.LookupVideo(c.Request.Context(), service.VideoProtocolSeedance, c.Param("task_id"), key.User.ID, key.ID, key.GroupID)
+		return err == nil && video != nil
+	}
+	switch strings.TrimPrefix(c.FullPath(), "/v1") {
+	case "/videos/:request_id", "/videos/:request_id/content",
+		"/videos/generations/:request_id", "/videos/generations/:request_id/content",
+		"/videos/edits/:request_id", "/videos/edits/:request_id/content",
+		"/videos/extensions/:request_id", "/videos/extensions/:request_id/content":
+		video, err := tasks.LookupVideo(c.Request.Context(), service.VideoProtocolGrok, c.Param("request_id"), key.User.ID, key.ID, key.GroupID)
+		return err == nil && video != nil
 	}
 	return false
 }

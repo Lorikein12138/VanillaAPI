@@ -54417,90 +54417,99 @@ func (m *UsageCleanupTaskMutation) ResetEdge(name string) error {
 // UsageLogMutation represents an operation that mutates the UsageLog nodes in the graph.
 type UsageLogMutation struct {
 	config
-	op                           Op
-	typ                          string
-	id                           *int64
-	request_id                   *string
-	model                        *string
-	requested_model              *string
-	upstream_model               *string
-	upstream_response_model      *string
-	upstream_model_mismatch      *bool
-	channel_id                   *int64
-	addchannel_id                *int64
-	model_mapping_chain          *string
-	billing_tier                 *string
-	billing_mode                 *string
-	input_tokens                 *int
-	addinput_tokens              *int
-	output_tokens                *int
-	addoutput_tokens             *int
-	cache_creation_tokens        *int
-	addcache_creation_tokens     *int
-	cache_read_tokens            *int
-	addcache_read_tokens         *int
-	cache_creation_5m_tokens     *int
-	addcache_creation_5m_tokens  *int
-	cache_creation_1h_tokens     *int
-	addcache_creation_1h_tokens  *int
-	cache_creation_30m_tokens    *int
-	addcache_creation_30m_tokens *int
-	cache_creation_12h_tokens    *int
-	addcache_creation_12h_tokens *int
-	input_cost                   *float64
-	addinput_cost                *float64
-	output_cost                  *float64
-	addoutput_cost               *float64
-	cache_creation_cost          *float64
-	addcache_creation_cost       *float64
-	cache_read_cost              *float64
-	addcache_read_cost           *float64
-	total_cost                   *float64
-	addtotal_cost                *float64
-	actual_cost                  *float64
-	addactual_cost               *float64
-	rate_multiplier              *float64
-	addrate_multiplier           *float64
-	long_context_billing_applied *bool
-	account_rate_multiplier      *float64
-	addaccount_rate_multiplier   *float64
-	billing_type                 *int8
-	addbilling_type              *int8
-	stream                       *bool
-	duration_ms                  *int
-	addduration_ms               *int
-	first_token_ms               *int
-	addfirst_token_ms            *int
-	user_agent                   *string
-	ip_address                   *string
-	image_count                  *int
-	addimage_count               *int
-	image_size                   *string
-	image_input_size             *string
-	image_output_size            *string
-	image_size_source            *string
-	image_size_breakdown         *map[string]int
-	video_count                  *int
-	addvideo_count               *int
-	video_resolution             *string
-	video_duration_seconds       *int
-	addvideo_duration_seconds    *int
-	cache_ttl_overridden         *bool
-	created_at                   *time.Time
-	clearedFields                map[string]struct{}
-	user                         *int64
-	cleareduser                  bool
-	api_key                      *int64
-	clearedapi_key               bool
-	account                      *int64
-	clearedaccount               bool
-	group                        *int64
-	clearedgroup                 bool
-	subscription                 *int64
-	clearedsubscription          bool
-	done                         bool
-	oldValue                     func(context.Context) (*UsageLog, error)
-	predicates                   []predicate.UsageLog
+	op                                Op
+	typ                               string
+	id                                *int64
+	request_id                        *string
+	model                             *string
+	requested_model                   *string
+	upstream_model                    *string
+	upstream_response_model           *string
+	upstream_model_mismatch           *bool
+	channel_id                        *int64
+	addchannel_id                     *int64
+	model_mapping_chain               *string
+	billing_tier                      *string
+	billing_mode                      *string
+	input_tokens                      *int
+	addinput_tokens                   *int
+	output_tokens                     *int
+	addoutput_tokens                  *int
+	cache_creation_tokens             *int
+	addcache_creation_tokens          *int
+	cache_read_tokens                 *int
+	addcache_read_tokens              *int
+	cache_creation_5m_tokens          *int
+	addcache_creation_5m_tokens       *int
+	cache_creation_1h_tokens          *int
+	addcache_creation_1h_tokens       *int
+	cache_creation_30m_tokens         *int
+	addcache_creation_30m_tokens      *int
+	cache_creation_12h_tokens         *int
+	addcache_creation_12h_tokens      *int
+	input_cost                        *float64
+	addinput_cost                     *float64
+	output_cost                       *float64
+	addoutput_cost                    *float64
+	cache_creation_cost               *float64
+	addcache_creation_cost            *float64
+	cache_read_cost                   *float64
+	addcache_read_cost                *float64
+	total_cost                        *float64
+	addtotal_cost                     *float64
+	actual_cost                       *float64
+	addactual_cost                    *float64
+	rate_multiplier                   *float64
+	addrate_multiplier                *float64
+	long_context_billing_applied      *bool
+	account_rate_multiplier           *float64
+	addaccount_rate_multiplier        *float64
+	billing_type                      *int8
+	addbilling_type                   *int8
+	stream                            *bool
+	duration_ms                       *int
+	addduration_ms                    *int
+	first_token_ms                    *int
+	addfirst_token_ms                 *int
+	user_agent                        *string
+	ip_address                        *string
+	image_count                       *int
+	addimage_count                    *int
+	image_size                        *string
+	image_input_size                  *string
+	image_output_size                 *string
+	image_size_source                 *string
+	image_size_breakdown              *map[string]int
+	video_count                       *int
+	addvideo_count                    *int
+	video_resolution                  *string
+	video_duration_seconds            *int
+	addvideo_duration_seconds         *int
+	video_request_resolution          *string
+	video_request_duration_seconds    *int
+	addvideo_request_duration_seconds *int
+	video_pricing_unit                *string
+	video_actual_resolution           *string
+	video_actual_duration_seconds     *int
+	addvideo_actual_duration_seconds  *int
+	account_stats_cost_unknown        *bool
+	video_profit_deviation            *bool
+	cache_ttl_overridden              *bool
+	created_at                        *time.Time
+	clearedFields                     map[string]struct{}
+	user                              *int64
+	cleareduser                       bool
+	api_key                           *int64
+	clearedapi_key                    bool
+	account                           *int64
+	clearedaccount                    bool
+	group                             *int64
+	clearedgroup                      bool
+	subscription                      *int64
+	clearedsubscription               bool
+	done                              bool
+	oldValue                          func(context.Context) (*UsageLog, error)
+	predicates                        []predicate.UsageLog
 }
 
 var _ ent.Mutation = (*UsageLogMutation)(nil)
@@ -57044,6 +57053,391 @@ func (m *UsageLogMutation) ResetVideoDurationSeconds() {
 	delete(m.clearedFields, usagelog.FieldVideoDurationSeconds)
 }
 
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (m *UsageLogMutation) SetVideoRequestResolution(s string) {
+	m.video_request_resolution = &s
+}
+
+// VideoRequestResolution returns the value of the "video_request_resolution" field in the mutation.
+func (m *UsageLogMutation) VideoRequestResolution() (r string, exists bool) {
+	v := m.video_request_resolution
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoRequestResolution returns the old "video_request_resolution" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldVideoRequestResolution(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoRequestResolution is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoRequestResolution requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoRequestResolution: %w", err)
+	}
+	return oldValue.VideoRequestResolution, nil
+}
+
+// ClearVideoRequestResolution clears the value of the "video_request_resolution" field.
+func (m *UsageLogMutation) ClearVideoRequestResolution() {
+	m.video_request_resolution = nil
+	m.clearedFields[usagelog.FieldVideoRequestResolution] = struct{}{}
+}
+
+// VideoRequestResolutionCleared returns if the "video_request_resolution" field was cleared in this mutation.
+func (m *UsageLogMutation) VideoRequestResolutionCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldVideoRequestResolution]
+	return ok
+}
+
+// ResetVideoRequestResolution resets all changes to the "video_request_resolution" field.
+func (m *UsageLogMutation) ResetVideoRequestResolution() {
+	m.video_request_resolution = nil
+	delete(m.clearedFields, usagelog.FieldVideoRequestResolution)
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (m *UsageLogMutation) SetVideoRequestDurationSeconds(i int) {
+	m.video_request_duration_seconds = &i
+	m.addvideo_request_duration_seconds = nil
+}
+
+// VideoRequestDurationSeconds returns the value of the "video_request_duration_seconds" field in the mutation.
+func (m *UsageLogMutation) VideoRequestDurationSeconds() (r int, exists bool) {
+	v := m.video_request_duration_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoRequestDurationSeconds returns the old "video_request_duration_seconds" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldVideoRequestDurationSeconds(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoRequestDurationSeconds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoRequestDurationSeconds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoRequestDurationSeconds: %w", err)
+	}
+	return oldValue.VideoRequestDurationSeconds, nil
+}
+
+// AddVideoRequestDurationSeconds adds i to the "video_request_duration_seconds" field.
+func (m *UsageLogMutation) AddVideoRequestDurationSeconds(i int) {
+	if m.addvideo_request_duration_seconds != nil {
+		*m.addvideo_request_duration_seconds += i
+	} else {
+		m.addvideo_request_duration_seconds = &i
+	}
+}
+
+// AddedVideoRequestDurationSeconds returns the value that was added to the "video_request_duration_seconds" field in this mutation.
+func (m *UsageLogMutation) AddedVideoRequestDurationSeconds() (r int, exists bool) {
+	v := m.addvideo_request_duration_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearVideoRequestDurationSeconds clears the value of the "video_request_duration_seconds" field.
+func (m *UsageLogMutation) ClearVideoRequestDurationSeconds() {
+	m.video_request_duration_seconds = nil
+	m.addvideo_request_duration_seconds = nil
+	m.clearedFields[usagelog.FieldVideoRequestDurationSeconds] = struct{}{}
+}
+
+// VideoRequestDurationSecondsCleared returns if the "video_request_duration_seconds" field was cleared in this mutation.
+func (m *UsageLogMutation) VideoRequestDurationSecondsCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldVideoRequestDurationSeconds]
+	return ok
+}
+
+// ResetVideoRequestDurationSeconds resets all changes to the "video_request_duration_seconds" field.
+func (m *UsageLogMutation) ResetVideoRequestDurationSeconds() {
+	m.video_request_duration_seconds = nil
+	m.addvideo_request_duration_seconds = nil
+	delete(m.clearedFields, usagelog.FieldVideoRequestDurationSeconds)
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (m *UsageLogMutation) SetVideoPricingUnit(s string) {
+	m.video_pricing_unit = &s
+}
+
+// VideoPricingUnit returns the value of the "video_pricing_unit" field in the mutation.
+func (m *UsageLogMutation) VideoPricingUnit() (r string, exists bool) {
+	v := m.video_pricing_unit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoPricingUnit returns the old "video_pricing_unit" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldVideoPricingUnit(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoPricingUnit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoPricingUnit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoPricingUnit: %w", err)
+	}
+	return oldValue.VideoPricingUnit, nil
+}
+
+// ClearVideoPricingUnit clears the value of the "video_pricing_unit" field.
+func (m *UsageLogMutation) ClearVideoPricingUnit() {
+	m.video_pricing_unit = nil
+	m.clearedFields[usagelog.FieldVideoPricingUnit] = struct{}{}
+}
+
+// VideoPricingUnitCleared returns if the "video_pricing_unit" field was cleared in this mutation.
+func (m *UsageLogMutation) VideoPricingUnitCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldVideoPricingUnit]
+	return ok
+}
+
+// ResetVideoPricingUnit resets all changes to the "video_pricing_unit" field.
+func (m *UsageLogMutation) ResetVideoPricingUnit() {
+	m.video_pricing_unit = nil
+	delete(m.clearedFields, usagelog.FieldVideoPricingUnit)
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (m *UsageLogMutation) SetVideoActualResolution(s string) {
+	m.video_actual_resolution = &s
+}
+
+// VideoActualResolution returns the value of the "video_actual_resolution" field in the mutation.
+func (m *UsageLogMutation) VideoActualResolution() (r string, exists bool) {
+	v := m.video_actual_resolution
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoActualResolution returns the old "video_actual_resolution" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldVideoActualResolution(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoActualResolution is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoActualResolution requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoActualResolution: %w", err)
+	}
+	return oldValue.VideoActualResolution, nil
+}
+
+// ClearVideoActualResolution clears the value of the "video_actual_resolution" field.
+func (m *UsageLogMutation) ClearVideoActualResolution() {
+	m.video_actual_resolution = nil
+	m.clearedFields[usagelog.FieldVideoActualResolution] = struct{}{}
+}
+
+// VideoActualResolutionCleared returns if the "video_actual_resolution" field was cleared in this mutation.
+func (m *UsageLogMutation) VideoActualResolutionCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldVideoActualResolution]
+	return ok
+}
+
+// ResetVideoActualResolution resets all changes to the "video_actual_resolution" field.
+func (m *UsageLogMutation) ResetVideoActualResolution() {
+	m.video_actual_resolution = nil
+	delete(m.clearedFields, usagelog.FieldVideoActualResolution)
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (m *UsageLogMutation) SetVideoActualDurationSeconds(i int) {
+	m.video_actual_duration_seconds = &i
+	m.addvideo_actual_duration_seconds = nil
+}
+
+// VideoActualDurationSeconds returns the value of the "video_actual_duration_seconds" field in the mutation.
+func (m *UsageLogMutation) VideoActualDurationSeconds() (r int, exists bool) {
+	v := m.video_actual_duration_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoActualDurationSeconds returns the old "video_actual_duration_seconds" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldVideoActualDurationSeconds(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoActualDurationSeconds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoActualDurationSeconds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoActualDurationSeconds: %w", err)
+	}
+	return oldValue.VideoActualDurationSeconds, nil
+}
+
+// AddVideoActualDurationSeconds adds i to the "video_actual_duration_seconds" field.
+func (m *UsageLogMutation) AddVideoActualDurationSeconds(i int) {
+	if m.addvideo_actual_duration_seconds != nil {
+		*m.addvideo_actual_duration_seconds += i
+	} else {
+		m.addvideo_actual_duration_seconds = &i
+	}
+}
+
+// AddedVideoActualDurationSeconds returns the value that was added to the "video_actual_duration_seconds" field in this mutation.
+func (m *UsageLogMutation) AddedVideoActualDurationSeconds() (r int, exists bool) {
+	v := m.addvideo_actual_duration_seconds
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearVideoActualDurationSeconds clears the value of the "video_actual_duration_seconds" field.
+func (m *UsageLogMutation) ClearVideoActualDurationSeconds() {
+	m.video_actual_duration_seconds = nil
+	m.addvideo_actual_duration_seconds = nil
+	m.clearedFields[usagelog.FieldVideoActualDurationSeconds] = struct{}{}
+}
+
+// VideoActualDurationSecondsCleared returns if the "video_actual_duration_seconds" field was cleared in this mutation.
+func (m *UsageLogMutation) VideoActualDurationSecondsCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldVideoActualDurationSeconds]
+	return ok
+}
+
+// ResetVideoActualDurationSeconds resets all changes to the "video_actual_duration_seconds" field.
+func (m *UsageLogMutation) ResetVideoActualDurationSeconds() {
+	m.video_actual_duration_seconds = nil
+	m.addvideo_actual_duration_seconds = nil
+	delete(m.clearedFields, usagelog.FieldVideoActualDurationSeconds)
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (m *UsageLogMutation) SetAccountStatsCostUnknown(b bool) {
+	m.account_stats_cost_unknown = &b
+}
+
+// AccountStatsCostUnknown returns the value of the "account_stats_cost_unknown" field in the mutation.
+func (m *UsageLogMutation) AccountStatsCostUnknown() (r bool, exists bool) {
+	v := m.account_stats_cost_unknown
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountStatsCostUnknown returns the old "account_stats_cost_unknown" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldAccountStatsCostUnknown(ctx context.Context) (v *bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountStatsCostUnknown is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountStatsCostUnknown requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountStatsCostUnknown: %w", err)
+	}
+	return oldValue.AccountStatsCostUnknown, nil
+}
+
+// ClearAccountStatsCostUnknown clears the value of the "account_stats_cost_unknown" field.
+func (m *UsageLogMutation) ClearAccountStatsCostUnknown() {
+	m.account_stats_cost_unknown = nil
+	m.clearedFields[usagelog.FieldAccountStatsCostUnknown] = struct{}{}
+}
+
+// AccountStatsCostUnknownCleared returns if the "account_stats_cost_unknown" field was cleared in this mutation.
+func (m *UsageLogMutation) AccountStatsCostUnknownCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldAccountStatsCostUnknown]
+	return ok
+}
+
+// ResetAccountStatsCostUnknown resets all changes to the "account_stats_cost_unknown" field.
+func (m *UsageLogMutation) ResetAccountStatsCostUnknown() {
+	m.account_stats_cost_unknown = nil
+	delete(m.clearedFields, usagelog.FieldAccountStatsCostUnknown)
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (m *UsageLogMutation) SetVideoProfitDeviation(b bool) {
+	m.video_profit_deviation = &b
+}
+
+// VideoProfitDeviation returns the value of the "video_profit_deviation" field in the mutation.
+func (m *UsageLogMutation) VideoProfitDeviation() (r bool, exists bool) {
+	v := m.video_profit_deviation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVideoProfitDeviation returns the old "video_profit_deviation" field's value of the UsageLog entity.
+// If the UsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UsageLogMutation) OldVideoProfitDeviation(ctx context.Context) (v *bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVideoProfitDeviation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVideoProfitDeviation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVideoProfitDeviation: %w", err)
+	}
+	return oldValue.VideoProfitDeviation, nil
+}
+
+// ClearVideoProfitDeviation clears the value of the "video_profit_deviation" field.
+func (m *UsageLogMutation) ClearVideoProfitDeviation() {
+	m.video_profit_deviation = nil
+	m.clearedFields[usagelog.FieldVideoProfitDeviation] = struct{}{}
+}
+
+// VideoProfitDeviationCleared returns if the "video_profit_deviation" field was cleared in this mutation.
+func (m *UsageLogMutation) VideoProfitDeviationCleared() bool {
+	_, ok := m.clearedFields[usagelog.FieldVideoProfitDeviation]
+	return ok
+}
+
+// ResetVideoProfitDeviation resets all changes to the "video_profit_deviation" field.
+func (m *UsageLogMutation) ResetVideoProfitDeviation() {
+	m.video_profit_deviation = nil
+	delete(m.clearedFields, usagelog.FieldVideoProfitDeviation)
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (m *UsageLogMutation) SetCacheTTLOverridden(b bool) {
 	m.cache_ttl_overridden = &b
@@ -57285,7 +57679,7 @@ func (m *UsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 49)
+	fields := make([]string, 0, 56)
 	if m.user != nil {
 		fields = append(fields, usagelog.FieldUserID)
 	}
@@ -57427,6 +57821,27 @@ func (m *UsageLogMutation) Fields() []string {
 	if m.video_duration_seconds != nil {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
 	}
+	if m.video_request_resolution != nil {
+		fields = append(fields, usagelog.FieldVideoRequestResolution)
+	}
+	if m.video_request_duration_seconds != nil {
+		fields = append(fields, usagelog.FieldVideoRequestDurationSeconds)
+	}
+	if m.video_pricing_unit != nil {
+		fields = append(fields, usagelog.FieldVideoPricingUnit)
+	}
+	if m.video_actual_resolution != nil {
+		fields = append(fields, usagelog.FieldVideoActualResolution)
+	}
+	if m.video_actual_duration_seconds != nil {
+		fields = append(fields, usagelog.FieldVideoActualDurationSeconds)
+	}
+	if m.account_stats_cost_unknown != nil {
+		fields = append(fields, usagelog.FieldAccountStatsCostUnknown)
+	}
+	if m.video_profit_deviation != nil {
+		fields = append(fields, usagelog.FieldVideoProfitDeviation)
+	}
 	if m.cache_ttl_overridden != nil {
 		fields = append(fields, usagelog.FieldCacheTTLOverridden)
 	}
@@ -57535,6 +57950,20 @@ func (m *UsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.VideoResolution()
 	case usagelog.FieldVideoDurationSeconds:
 		return m.VideoDurationSeconds()
+	case usagelog.FieldVideoRequestResolution:
+		return m.VideoRequestResolution()
+	case usagelog.FieldVideoRequestDurationSeconds:
+		return m.VideoRequestDurationSeconds()
+	case usagelog.FieldVideoPricingUnit:
+		return m.VideoPricingUnit()
+	case usagelog.FieldVideoActualResolution:
+		return m.VideoActualResolution()
+	case usagelog.FieldVideoActualDurationSeconds:
+		return m.VideoActualDurationSeconds()
+	case usagelog.FieldAccountStatsCostUnknown:
+		return m.AccountStatsCostUnknown()
+	case usagelog.FieldVideoProfitDeviation:
+		return m.VideoProfitDeviation()
 	case usagelog.FieldCacheTTLOverridden:
 		return m.CacheTTLOverridden()
 	case usagelog.FieldCreatedAt:
@@ -57642,6 +58071,20 @@ func (m *UsageLogMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldVideoResolution(ctx)
 	case usagelog.FieldVideoDurationSeconds:
 		return m.OldVideoDurationSeconds(ctx)
+	case usagelog.FieldVideoRequestResolution:
+		return m.OldVideoRequestResolution(ctx)
+	case usagelog.FieldVideoRequestDurationSeconds:
+		return m.OldVideoRequestDurationSeconds(ctx)
+	case usagelog.FieldVideoPricingUnit:
+		return m.OldVideoPricingUnit(ctx)
+	case usagelog.FieldVideoActualResolution:
+		return m.OldVideoActualResolution(ctx)
+	case usagelog.FieldVideoActualDurationSeconds:
+		return m.OldVideoActualDurationSeconds(ctx)
+	case usagelog.FieldAccountStatsCostUnknown:
+		return m.OldAccountStatsCostUnknown(ctx)
+	case usagelog.FieldVideoProfitDeviation:
+		return m.OldVideoProfitDeviation(ctx)
 	case usagelog.FieldCacheTTLOverridden:
 		return m.OldCacheTTLOverridden(ctx)
 	case usagelog.FieldCreatedAt:
@@ -57984,6 +58427,55 @@ func (m *UsageLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetVideoDurationSeconds(v)
 		return nil
+	case usagelog.FieldVideoRequestResolution:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoRequestResolution(v)
+		return nil
+	case usagelog.FieldVideoRequestDurationSeconds:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoRequestDurationSeconds(v)
+		return nil
+	case usagelog.FieldVideoPricingUnit:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoPricingUnit(v)
+		return nil
+	case usagelog.FieldVideoActualResolution:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoActualResolution(v)
+		return nil
+	case usagelog.FieldVideoActualDurationSeconds:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoActualDurationSeconds(v)
+		return nil
+	case usagelog.FieldAccountStatsCostUnknown:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountStatsCostUnknown(v)
+		return nil
+	case usagelog.FieldVideoProfitDeviation:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVideoProfitDeviation(v)
+		return nil
 	case usagelog.FieldCacheTTLOverridden:
 		v, ok := value.(bool)
 		if !ok {
@@ -58075,6 +58567,12 @@ func (m *UsageLogMutation) AddedFields() []string {
 	if m.addvideo_duration_seconds != nil {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
 	}
+	if m.addvideo_request_duration_seconds != nil {
+		fields = append(fields, usagelog.FieldVideoRequestDurationSeconds)
+	}
+	if m.addvideo_actual_duration_seconds != nil {
+		fields = append(fields, usagelog.FieldVideoActualDurationSeconds)
+	}
 	return fields
 }
 
@@ -58129,6 +58627,10 @@ func (m *UsageLogMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedVideoCount()
 	case usagelog.FieldVideoDurationSeconds:
 		return m.AddedVideoDurationSeconds()
+	case usagelog.FieldVideoRequestDurationSeconds:
+		return m.AddedVideoRequestDurationSeconds()
+	case usagelog.FieldVideoActualDurationSeconds:
+		return m.AddedVideoActualDurationSeconds()
 	}
 	return nil, false
 }
@@ -58299,6 +58801,20 @@ func (m *UsageLogMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddVideoDurationSeconds(v)
 		return nil
+	case usagelog.FieldVideoRequestDurationSeconds:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVideoRequestDurationSeconds(v)
+		return nil
+	case usagelog.FieldVideoActualDurationSeconds:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVideoActualDurationSeconds(v)
+		return nil
 	}
 	return fmt.Errorf("unknown UsageLog numeric field %s", name)
 }
@@ -58372,6 +58888,27 @@ func (m *UsageLogMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(usagelog.FieldVideoDurationSeconds) {
 		fields = append(fields, usagelog.FieldVideoDurationSeconds)
+	}
+	if m.FieldCleared(usagelog.FieldVideoRequestResolution) {
+		fields = append(fields, usagelog.FieldVideoRequestResolution)
+	}
+	if m.FieldCleared(usagelog.FieldVideoRequestDurationSeconds) {
+		fields = append(fields, usagelog.FieldVideoRequestDurationSeconds)
+	}
+	if m.FieldCleared(usagelog.FieldVideoPricingUnit) {
+		fields = append(fields, usagelog.FieldVideoPricingUnit)
+	}
+	if m.FieldCleared(usagelog.FieldVideoActualResolution) {
+		fields = append(fields, usagelog.FieldVideoActualResolution)
+	}
+	if m.FieldCleared(usagelog.FieldVideoActualDurationSeconds) {
+		fields = append(fields, usagelog.FieldVideoActualDurationSeconds)
+	}
+	if m.FieldCleared(usagelog.FieldAccountStatsCostUnknown) {
+		fields = append(fields, usagelog.FieldAccountStatsCostUnknown)
+	}
+	if m.FieldCleared(usagelog.FieldVideoProfitDeviation) {
+		fields = append(fields, usagelog.FieldVideoProfitDeviation)
 	}
 	return fields
 }
@@ -58452,6 +58989,27 @@ func (m *UsageLogMutation) ClearField(name string) error {
 		return nil
 	case usagelog.FieldVideoDurationSeconds:
 		m.ClearVideoDurationSeconds()
+		return nil
+	case usagelog.FieldVideoRequestResolution:
+		m.ClearVideoRequestResolution()
+		return nil
+	case usagelog.FieldVideoRequestDurationSeconds:
+		m.ClearVideoRequestDurationSeconds()
+		return nil
+	case usagelog.FieldVideoPricingUnit:
+		m.ClearVideoPricingUnit()
+		return nil
+	case usagelog.FieldVideoActualResolution:
+		m.ClearVideoActualResolution()
+		return nil
+	case usagelog.FieldVideoActualDurationSeconds:
+		m.ClearVideoActualDurationSeconds()
+		return nil
+	case usagelog.FieldAccountStatsCostUnknown:
+		m.ClearAccountStatsCostUnknown()
+		return nil
+	case usagelog.FieldVideoProfitDeviation:
+		m.ClearVideoProfitDeviation()
 		return nil
 	}
 	return fmt.Errorf("unknown UsageLog nullable field %s", name)
@@ -58601,6 +59159,27 @@ func (m *UsageLogMutation) ResetField(name string) error {
 		return nil
 	case usagelog.FieldVideoDurationSeconds:
 		m.ResetVideoDurationSeconds()
+		return nil
+	case usagelog.FieldVideoRequestResolution:
+		m.ResetVideoRequestResolution()
+		return nil
+	case usagelog.FieldVideoRequestDurationSeconds:
+		m.ResetVideoRequestDurationSeconds()
+		return nil
+	case usagelog.FieldVideoPricingUnit:
+		m.ResetVideoPricingUnit()
+		return nil
+	case usagelog.FieldVideoActualResolution:
+		m.ResetVideoActualResolution()
+		return nil
+	case usagelog.FieldVideoActualDurationSeconds:
+		m.ResetVideoActualDurationSeconds()
+		return nil
+	case usagelog.FieldAccountStatsCostUnknown:
+		m.ResetAccountStatsCostUnknown()
+		return nil
+	case usagelog.FieldVideoProfitDeviation:
+		m.ResetVideoProfitDeviation()
 		return nil
 	case usagelog.FieldCacheTTLOverridden:
 		m.ResetCacheTTLOverridden()

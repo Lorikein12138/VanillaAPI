@@ -637,6 +637,104 @@ func (_c *UsageLogCreate) SetNillableVideoDurationSeconds(v *int) *UsageLogCreat
 	return _c
 }
 
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (_c *UsageLogCreate) SetVideoRequestResolution(v string) *UsageLogCreate {
+	_c.mutation.SetVideoRequestResolution(v)
+	return _c
+}
+
+// SetNillableVideoRequestResolution sets the "video_request_resolution" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableVideoRequestResolution(v *string) *UsageLogCreate {
+	if v != nil {
+		_c.SetVideoRequestResolution(*v)
+	}
+	return _c
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (_c *UsageLogCreate) SetVideoRequestDurationSeconds(v int) *UsageLogCreate {
+	_c.mutation.SetVideoRequestDurationSeconds(v)
+	return _c
+}
+
+// SetNillableVideoRequestDurationSeconds sets the "video_request_duration_seconds" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableVideoRequestDurationSeconds(v *int) *UsageLogCreate {
+	if v != nil {
+		_c.SetVideoRequestDurationSeconds(*v)
+	}
+	return _c
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (_c *UsageLogCreate) SetVideoPricingUnit(v string) *UsageLogCreate {
+	_c.mutation.SetVideoPricingUnit(v)
+	return _c
+}
+
+// SetNillableVideoPricingUnit sets the "video_pricing_unit" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableVideoPricingUnit(v *string) *UsageLogCreate {
+	if v != nil {
+		_c.SetVideoPricingUnit(*v)
+	}
+	return _c
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (_c *UsageLogCreate) SetVideoActualResolution(v string) *UsageLogCreate {
+	_c.mutation.SetVideoActualResolution(v)
+	return _c
+}
+
+// SetNillableVideoActualResolution sets the "video_actual_resolution" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableVideoActualResolution(v *string) *UsageLogCreate {
+	if v != nil {
+		_c.SetVideoActualResolution(*v)
+	}
+	return _c
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (_c *UsageLogCreate) SetVideoActualDurationSeconds(v int) *UsageLogCreate {
+	_c.mutation.SetVideoActualDurationSeconds(v)
+	return _c
+}
+
+// SetNillableVideoActualDurationSeconds sets the "video_actual_duration_seconds" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableVideoActualDurationSeconds(v *int) *UsageLogCreate {
+	if v != nil {
+		_c.SetVideoActualDurationSeconds(*v)
+	}
+	return _c
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (_c *UsageLogCreate) SetAccountStatsCostUnknown(v bool) *UsageLogCreate {
+	_c.mutation.SetAccountStatsCostUnknown(v)
+	return _c
+}
+
+// SetNillableAccountStatsCostUnknown sets the "account_stats_cost_unknown" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableAccountStatsCostUnknown(v *bool) *UsageLogCreate {
+	if v != nil {
+		_c.SetAccountStatsCostUnknown(*v)
+	}
+	return _c
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (_c *UsageLogCreate) SetVideoProfitDeviation(v bool) *UsageLogCreate {
+	_c.mutation.SetVideoProfitDeviation(v)
+	return _c
+}
+
+// SetNillableVideoProfitDeviation sets the "video_profit_deviation" field if the given value is not nil.
+func (_c *UsageLogCreate) SetNillableVideoProfitDeviation(v *bool) *UsageLogCreate {
+	if v != nil {
+		_c.SetVideoProfitDeviation(*v)
+	}
+	return _c
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_c *UsageLogCreate) SetCacheTTLOverridden(v bool) *UsageLogCreate {
 	_c.mutation.SetCacheTTLOverridden(v)
@@ -967,6 +1065,21 @@ func (_c *UsageLogCreate) check() error {
 			return &ValidationError{Name: "video_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_resolution": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.VideoRequestResolution(); ok {
+		if err := usagelog.VideoRequestResolutionValidator(v); err != nil {
+			return &ValidationError{Name: "video_request_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_request_resolution": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.VideoPricingUnit(); ok {
+		if err := usagelog.VideoPricingUnitValidator(v); err != nil {
+			return &ValidationError{Name: "video_pricing_unit", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_pricing_unit": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.VideoActualResolution(); ok {
+		if err := usagelog.VideoActualResolutionValidator(v); err != nil {
+			return &ValidationError{Name: "video_actual_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_actual_resolution": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.CacheTTLOverridden(); !ok {
 		return &ValidationError{Name: "cache_ttl_overridden", err: errors.New(`ent: missing required field "UsageLog.cache_ttl_overridden"`)}
 	}
@@ -1176,6 +1289,34 @@ func (_c *UsageLogCreate) createSpec() (*UsageLog, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.VideoDurationSeconds(); ok {
 		_spec.SetField(usagelog.FieldVideoDurationSeconds, field.TypeInt, value)
 		_node.VideoDurationSeconds = &value
+	}
+	if value, ok := _c.mutation.VideoRequestResolution(); ok {
+		_spec.SetField(usagelog.FieldVideoRequestResolution, field.TypeString, value)
+		_node.VideoRequestResolution = &value
+	}
+	if value, ok := _c.mutation.VideoRequestDurationSeconds(); ok {
+		_spec.SetField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt, value)
+		_node.VideoRequestDurationSeconds = &value
+	}
+	if value, ok := _c.mutation.VideoPricingUnit(); ok {
+		_spec.SetField(usagelog.FieldVideoPricingUnit, field.TypeString, value)
+		_node.VideoPricingUnit = &value
+	}
+	if value, ok := _c.mutation.VideoActualResolution(); ok {
+		_spec.SetField(usagelog.FieldVideoActualResolution, field.TypeString, value)
+		_node.VideoActualResolution = &value
+	}
+	if value, ok := _c.mutation.VideoActualDurationSeconds(); ok {
+		_spec.SetField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt, value)
+		_node.VideoActualDurationSeconds = &value
+	}
+	if value, ok := _c.mutation.AccountStatsCostUnknown(); ok {
+		_spec.SetField(usagelog.FieldAccountStatsCostUnknown, field.TypeBool, value)
+		_node.AccountStatsCostUnknown = &value
+	}
+	if value, ok := _c.mutation.VideoProfitDeviation(); ok {
+		_spec.SetField(usagelog.FieldVideoProfitDeviation, field.TypeBool, value)
+		_node.VideoProfitDeviation = &value
 	}
 	if value, ok := _c.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
@@ -2153,6 +2294,144 @@ func (u *UsageLogUpsert) AddVideoDurationSeconds(v int) *UsageLogUpsert {
 // ClearVideoDurationSeconds clears the value of the "video_duration_seconds" field.
 func (u *UsageLogUpsert) ClearVideoDurationSeconds() *UsageLogUpsert {
 	u.SetNull(usagelog.FieldVideoDurationSeconds)
+	return u
+}
+
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (u *UsageLogUpsert) SetVideoRequestResolution(v string) *UsageLogUpsert {
+	u.Set(usagelog.FieldVideoRequestResolution, v)
+	return u
+}
+
+// UpdateVideoRequestResolution sets the "video_request_resolution" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateVideoRequestResolution() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldVideoRequestResolution)
+	return u
+}
+
+// ClearVideoRequestResolution clears the value of the "video_request_resolution" field.
+func (u *UsageLogUpsert) ClearVideoRequestResolution() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldVideoRequestResolution)
+	return u
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (u *UsageLogUpsert) SetVideoRequestDurationSeconds(v int) *UsageLogUpsert {
+	u.Set(usagelog.FieldVideoRequestDurationSeconds, v)
+	return u
+}
+
+// UpdateVideoRequestDurationSeconds sets the "video_request_duration_seconds" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateVideoRequestDurationSeconds() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldVideoRequestDurationSeconds)
+	return u
+}
+
+// AddVideoRequestDurationSeconds adds v to the "video_request_duration_seconds" field.
+func (u *UsageLogUpsert) AddVideoRequestDurationSeconds(v int) *UsageLogUpsert {
+	u.Add(usagelog.FieldVideoRequestDurationSeconds, v)
+	return u
+}
+
+// ClearVideoRequestDurationSeconds clears the value of the "video_request_duration_seconds" field.
+func (u *UsageLogUpsert) ClearVideoRequestDurationSeconds() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldVideoRequestDurationSeconds)
+	return u
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (u *UsageLogUpsert) SetVideoPricingUnit(v string) *UsageLogUpsert {
+	u.Set(usagelog.FieldVideoPricingUnit, v)
+	return u
+}
+
+// UpdateVideoPricingUnit sets the "video_pricing_unit" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateVideoPricingUnit() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldVideoPricingUnit)
+	return u
+}
+
+// ClearVideoPricingUnit clears the value of the "video_pricing_unit" field.
+func (u *UsageLogUpsert) ClearVideoPricingUnit() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldVideoPricingUnit)
+	return u
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (u *UsageLogUpsert) SetVideoActualResolution(v string) *UsageLogUpsert {
+	u.Set(usagelog.FieldVideoActualResolution, v)
+	return u
+}
+
+// UpdateVideoActualResolution sets the "video_actual_resolution" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateVideoActualResolution() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldVideoActualResolution)
+	return u
+}
+
+// ClearVideoActualResolution clears the value of the "video_actual_resolution" field.
+func (u *UsageLogUpsert) ClearVideoActualResolution() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldVideoActualResolution)
+	return u
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsert) SetVideoActualDurationSeconds(v int) *UsageLogUpsert {
+	u.Set(usagelog.FieldVideoActualDurationSeconds, v)
+	return u
+}
+
+// UpdateVideoActualDurationSeconds sets the "video_actual_duration_seconds" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateVideoActualDurationSeconds() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldVideoActualDurationSeconds)
+	return u
+}
+
+// AddVideoActualDurationSeconds adds v to the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsert) AddVideoActualDurationSeconds(v int) *UsageLogUpsert {
+	u.Add(usagelog.FieldVideoActualDurationSeconds, v)
+	return u
+}
+
+// ClearVideoActualDurationSeconds clears the value of the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsert) ClearVideoActualDurationSeconds() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldVideoActualDurationSeconds)
+	return u
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (u *UsageLogUpsert) SetAccountStatsCostUnknown(v bool) *UsageLogUpsert {
+	u.Set(usagelog.FieldAccountStatsCostUnknown, v)
+	return u
+}
+
+// UpdateAccountStatsCostUnknown sets the "account_stats_cost_unknown" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateAccountStatsCostUnknown() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldAccountStatsCostUnknown)
+	return u
+}
+
+// ClearAccountStatsCostUnknown clears the value of the "account_stats_cost_unknown" field.
+func (u *UsageLogUpsert) ClearAccountStatsCostUnknown() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldAccountStatsCostUnknown)
+	return u
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (u *UsageLogUpsert) SetVideoProfitDeviation(v bool) *UsageLogUpsert {
+	u.Set(usagelog.FieldVideoProfitDeviation, v)
+	return u
+}
+
+// UpdateVideoProfitDeviation sets the "video_profit_deviation" field to the value that was provided on create.
+func (u *UsageLogUpsert) UpdateVideoProfitDeviation() *UsageLogUpsert {
+	u.SetExcluded(usagelog.FieldVideoProfitDeviation)
+	return u
+}
+
+// ClearVideoProfitDeviation clears the value of the "video_profit_deviation" field.
+func (u *UsageLogUpsert) ClearVideoProfitDeviation() *UsageLogUpsert {
+	u.SetNull(usagelog.FieldVideoProfitDeviation)
 	return u
 }
 
@@ -3183,6 +3462,167 @@ func (u *UsageLogUpsertOne) UpdateVideoDurationSeconds() *UsageLogUpsertOne {
 func (u *UsageLogUpsertOne) ClearVideoDurationSeconds() *UsageLogUpsertOne {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.ClearVideoDurationSeconds()
+	})
+}
+
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (u *UsageLogUpsertOne) SetVideoRequestResolution(v string) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoRequestResolution(v)
+	})
+}
+
+// UpdateVideoRequestResolution sets the "video_request_resolution" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateVideoRequestResolution() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoRequestResolution()
+	})
+}
+
+// ClearVideoRequestResolution clears the value of the "video_request_resolution" field.
+func (u *UsageLogUpsertOne) ClearVideoRequestResolution() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoRequestResolution()
+	})
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (u *UsageLogUpsertOne) SetVideoRequestDurationSeconds(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoRequestDurationSeconds(v)
+	})
+}
+
+// AddVideoRequestDurationSeconds adds v to the "video_request_duration_seconds" field.
+func (u *UsageLogUpsertOne) AddVideoRequestDurationSeconds(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddVideoRequestDurationSeconds(v)
+	})
+}
+
+// UpdateVideoRequestDurationSeconds sets the "video_request_duration_seconds" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateVideoRequestDurationSeconds() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoRequestDurationSeconds()
+	})
+}
+
+// ClearVideoRequestDurationSeconds clears the value of the "video_request_duration_seconds" field.
+func (u *UsageLogUpsertOne) ClearVideoRequestDurationSeconds() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoRequestDurationSeconds()
+	})
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (u *UsageLogUpsertOne) SetVideoPricingUnit(v string) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoPricingUnit(v)
+	})
+}
+
+// UpdateVideoPricingUnit sets the "video_pricing_unit" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateVideoPricingUnit() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoPricingUnit()
+	})
+}
+
+// ClearVideoPricingUnit clears the value of the "video_pricing_unit" field.
+func (u *UsageLogUpsertOne) ClearVideoPricingUnit() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoPricingUnit()
+	})
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (u *UsageLogUpsertOne) SetVideoActualResolution(v string) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoActualResolution(v)
+	})
+}
+
+// UpdateVideoActualResolution sets the "video_actual_resolution" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateVideoActualResolution() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoActualResolution()
+	})
+}
+
+// ClearVideoActualResolution clears the value of the "video_actual_resolution" field.
+func (u *UsageLogUpsertOne) ClearVideoActualResolution() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoActualResolution()
+	})
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsertOne) SetVideoActualDurationSeconds(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoActualDurationSeconds(v)
+	})
+}
+
+// AddVideoActualDurationSeconds adds v to the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsertOne) AddVideoActualDurationSeconds(v int) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddVideoActualDurationSeconds(v)
+	})
+}
+
+// UpdateVideoActualDurationSeconds sets the "video_actual_duration_seconds" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateVideoActualDurationSeconds() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoActualDurationSeconds()
+	})
+}
+
+// ClearVideoActualDurationSeconds clears the value of the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsertOne) ClearVideoActualDurationSeconds() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoActualDurationSeconds()
+	})
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (u *UsageLogUpsertOne) SetAccountStatsCostUnknown(v bool) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetAccountStatsCostUnknown(v)
+	})
+}
+
+// UpdateAccountStatsCostUnknown sets the "account_stats_cost_unknown" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateAccountStatsCostUnknown() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateAccountStatsCostUnknown()
+	})
+}
+
+// ClearAccountStatsCostUnknown clears the value of the "account_stats_cost_unknown" field.
+func (u *UsageLogUpsertOne) ClearAccountStatsCostUnknown() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearAccountStatsCostUnknown()
+	})
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (u *UsageLogUpsertOne) SetVideoProfitDeviation(v bool) *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoProfitDeviation(v)
+	})
+}
+
+// UpdateVideoProfitDeviation sets the "video_profit_deviation" field to the value that was provided on create.
+func (u *UsageLogUpsertOne) UpdateVideoProfitDeviation() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoProfitDeviation()
+	})
+}
+
+// ClearVideoProfitDeviation clears the value of the "video_profit_deviation" field.
+func (u *UsageLogUpsertOne) ClearVideoProfitDeviation() *UsageLogUpsertOne {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoProfitDeviation()
 	})
 }
 
@@ -4381,6 +4821,167 @@ func (u *UsageLogUpsertBulk) UpdateVideoDurationSeconds() *UsageLogUpsertBulk {
 func (u *UsageLogUpsertBulk) ClearVideoDurationSeconds() *UsageLogUpsertBulk {
 	return u.Update(func(s *UsageLogUpsert) {
 		s.ClearVideoDurationSeconds()
+	})
+}
+
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (u *UsageLogUpsertBulk) SetVideoRequestResolution(v string) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoRequestResolution(v)
+	})
+}
+
+// UpdateVideoRequestResolution sets the "video_request_resolution" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateVideoRequestResolution() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoRequestResolution()
+	})
+}
+
+// ClearVideoRequestResolution clears the value of the "video_request_resolution" field.
+func (u *UsageLogUpsertBulk) ClearVideoRequestResolution() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoRequestResolution()
+	})
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (u *UsageLogUpsertBulk) SetVideoRequestDurationSeconds(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoRequestDurationSeconds(v)
+	})
+}
+
+// AddVideoRequestDurationSeconds adds v to the "video_request_duration_seconds" field.
+func (u *UsageLogUpsertBulk) AddVideoRequestDurationSeconds(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddVideoRequestDurationSeconds(v)
+	})
+}
+
+// UpdateVideoRequestDurationSeconds sets the "video_request_duration_seconds" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateVideoRequestDurationSeconds() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoRequestDurationSeconds()
+	})
+}
+
+// ClearVideoRequestDurationSeconds clears the value of the "video_request_duration_seconds" field.
+func (u *UsageLogUpsertBulk) ClearVideoRequestDurationSeconds() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoRequestDurationSeconds()
+	})
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (u *UsageLogUpsertBulk) SetVideoPricingUnit(v string) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoPricingUnit(v)
+	})
+}
+
+// UpdateVideoPricingUnit sets the "video_pricing_unit" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateVideoPricingUnit() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoPricingUnit()
+	})
+}
+
+// ClearVideoPricingUnit clears the value of the "video_pricing_unit" field.
+func (u *UsageLogUpsertBulk) ClearVideoPricingUnit() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoPricingUnit()
+	})
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (u *UsageLogUpsertBulk) SetVideoActualResolution(v string) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoActualResolution(v)
+	})
+}
+
+// UpdateVideoActualResolution sets the "video_actual_resolution" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateVideoActualResolution() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoActualResolution()
+	})
+}
+
+// ClearVideoActualResolution clears the value of the "video_actual_resolution" field.
+func (u *UsageLogUpsertBulk) ClearVideoActualResolution() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoActualResolution()
+	})
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsertBulk) SetVideoActualDurationSeconds(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoActualDurationSeconds(v)
+	})
+}
+
+// AddVideoActualDurationSeconds adds v to the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsertBulk) AddVideoActualDurationSeconds(v int) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.AddVideoActualDurationSeconds(v)
+	})
+}
+
+// UpdateVideoActualDurationSeconds sets the "video_actual_duration_seconds" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateVideoActualDurationSeconds() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoActualDurationSeconds()
+	})
+}
+
+// ClearVideoActualDurationSeconds clears the value of the "video_actual_duration_seconds" field.
+func (u *UsageLogUpsertBulk) ClearVideoActualDurationSeconds() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoActualDurationSeconds()
+	})
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (u *UsageLogUpsertBulk) SetAccountStatsCostUnknown(v bool) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetAccountStatsCostUnknown(v)
+	})
+}
+
+// UpdateAccountStatsCostUnknown sets the "account_stats_cost_unknown" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateAccountStatsCostUnknown() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateAccountStatsCostUnknown()
+	})
+}
+
+// ClearAccountStatsCostUnknown clears the value of the "account_stats_cost_unknown" field.
+func (u *UsageLogUpsertBulk) ClearAccountStatsCostUnknown() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearAccountStatsCostUnknown()
+	})
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (u *UsageLogUpsertBulk) SetVideoProfitDeviation(v bool) *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.SetVideoProfitDeviation(v)
+	})
+}
+
+// UpdateVideoProfitDeviation sets the "video_profit_deviation" field to the value that was provided on create.
+func (u *UsageLogUpsertBulk) UpdateVideoProfitDeviation() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.UpdateVideoProfitDeviation()
+	})
+}
+
+// ClearVideoProfitDeviation clears the value of the "video_profit_deviation" field.
+func (u *UsageLogUpsertBulk) ClearVideoProfitDeviation() *UsageLogUpsertBulk {
+	return u.Update(func(s *UsageLogUpsert) {
+		s.ClearVideoProfitDeviation()
 	})
 }
 

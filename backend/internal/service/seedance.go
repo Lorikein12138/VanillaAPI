@@ -103,6 +103,10 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	if task != nil {
 		upstreamTaskID = task.UpstreamID
 	}
+	videoTask, err := videoTaskForRequest(ctx, account, VideoProtocolSeedance, upstreamTaskID)
+	if err != nil {
+		return nil, err
+	}
 	target, err := buildSeedanceURL(base, endpoint, upstreamTaskID)
 	if err != nil {
 		return nil, err
@@ -180,7 +184,7 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 		return nil, fmt.Errorf("seedance account missing api_key")
 	}
 	started := time.Now()
-	if videoQuote != nil {
+	if videoQuote != nil || videoTask != nil {
 		ctx = WithHTTPUpstreamRedirectsDisabled(ctx)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
@@ -248,6 +252,9 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 			return nil, unknownVideoCreateOutcome(videoQuote, resp, responseBody, "unexpected artifact in upstream error")
 		}
 		return nil, fmt.Errorf("audio artifact returned with upstream error")
+	}
+	if videoTask != nil && resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("video upstream status %d", resp.StatusCode)
 	}
 	if resp.StatusCode >= 300 {
 		if videoQuote != nil && !definitiveVideoCreateRejection(resp.StatusCode, responseBody) {
@@ -343,7 +350,17 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 			result.AudioDurationMS = seedanceAudioDuration(responseBody)
 		}
 	}
-	if endpoint.IsVideoLookupRequest() {
+	if videoTask != nil {
+		if audioArtifact {
+			return nil, errVideoConflict
+		}
+		// A DELETE acknowledgement alone cannot prove cancellation.
+		if endpoint != SeedanceEndpointDelete || len(responseBody) > 0 {
+			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, responseBody, false); err != nil {
+				return nil, err
+			}
+		}
+	} else if endpoint.IsVideoLookupRequest() {
 		var pending *GrokVideoPendingBilling
 		if task != nil {
 			pending = &task.Snapshot.Quote

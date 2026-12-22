@@ -117,6 +117,20 @@ type UsageLog struct {
 	VideoResolution *string `json:"video_resolution,omitempty"`
 	// 提交时请求的视频时长（秒），按秒计费的乘数
 	VideoDurationSeconds *int `json:"video_duration_seconds,omitempty"`
+	// VideoRequestResolution holds the value of the "video_request_resolution" field.
+	VideoRequestResolution *string `json:"video_request_resolution,omitempty"`
+	// VideoRequestDurationSeconds holds the value of the "video_request_duration_seconds" field.
+	VideoRequestDurationSeconds *int `json:"video_request_duration_seconds,omitempty"`
+	// VideoPricingUnit holds the value of the "video_pricing_unit" field.
+	VideoPricingUnit *string `json:"video_pricing_unit,omitempty"`
+	// VideoActualResolution holds the value of the "video_actual_resolution" field.
+	VideoActualResolution *string `json:"video_actual_resolution,omitempty"`
+	// VideoActualDurationSeconds holds the value of the "video_actual_duration_seconds" field.
+	VideoActualDurationSeconds *int `json:"video_actual_duration_seconds,omitempty"`
+	// AccountStatsCostUnknown holds the value of the "account_stats_cost_unknown" field.
+	AccountStatsCostUnknown *bool `json:"account_stats_cost_unknown,omitempty"`
+	// VideoProfitDeviation holds the value of the "video_profit_deviation" field.
+	VideoProfitDeviation *bool `json:"video_profit_deviation,omitempty"`
 	// CacheTTLOverridden holds the value of the "cache_ttl_overridden" field.
 	CacheTTLOverridden bool `json:"cache_ttl_overridden,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
@@ -206,13 +220,13 @@ func (*UsageLog) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case usagelog.FieldImageSizeBreakdown:
 			values[i] = new([]byte)
-		case usagelog.FieldUpstreamModelMismatch, usagelog.FieldLongContextBillingApplied, usagelog.FieldStream, usagelog.FieldCacheTTLOverridden:
+		case usagelog.FieldUpstreamModelMismatch, usagelog.FieldLongContextBillingApplied, usagelog.FieldStream, usagelog.FieldAccountStatsCostUnknown, usagelog.FieldVideoProfitDeviation, usagelog.FieldCacheTTLOverridden:
 			values[i] = new(sql.NullBool)
 		case usagelog.FieldInputCost, usagelog.FieldOutputCost, usagelog.FieldCacheCreationCost, usagelog.FieldCacheReadCost, usagelog.FieldTotalCost, usagelog.FieldActualCost, usagelog.FieldRateMultiplier, usagelog.FieldAccountRateMultiplier:
 			values[i] = new(sql.NullFloat64)
-		case usagelog.FieldID, usagelog.FieldUserID, usagelog.FieldAPIKeyID, usagelog.FieldAccountID, usagelog.FieldChannelID, usagelog.FieldGroupID, usagelog.FieldSubscriptionID, usagelog.FieldInputTokens, usagelog.FieldOutputTokens, usagelog.FieldCacheCreationTokens, usagelog.FieldCacheReadTokens, usagelog.FieldCacheCreation5mTokens, usagelog.FieldCacheCreation1hTokens, usagelog.FieldCacheCreation30mTokens, usagelog.FieldCacheCreation12hTokens, usagelog.FieldBillingType, usagelog.FieldDurationMs, usagelog.FieldFirstTokenMs, usagelog.FieldImageCount, usagelog.FieldVideoCount, usagelog.FieldVideoDurationSeconds:
+		case usagelog.FieldID, usagelog.FieldUserID, usagelog.FieldAPIKeyID, usagelog.FieldAccountID, usagelog.FieldChannelID, usagelog.FieldGroupID, usagelog.FieldSubscriptionID, usagelog.FieldInputTokens, usagelog.FieldOutputTokens, usagelog.FieldCacheCreationTokens, usagelog.FieldCacheReadTokens, usagelog.FieldCacheCreation5mTokens, usagelog.FieldCacheCreation1hTokens, usagelog.FieldCacheCreation30mTokens, usagelog.FieldCacheCreation12hTokens, usagelog.FieldBillingType, usagelog.FieldDurationMs, usagelog.FieldFirstTokenMs, usagelog.FieldImageCount, usagelog.FieldVideoCount, usagelog.FieldVideoDurationSeconds, usagelog.FieldVideoRequestDurationSeconds, usagelog.FieldVideoActualDurationSeconds:
 			values[i] = new(sql.NullInt64)
-		case usagelog.FieldRequestID, usagelog.FieldModel, usagelog.FieldRequestedModel, usagelog.FieldUpstreamModel, usagelog.FieldUpstreamResponseModel, usagelog.FieldModelMappingChain, usagelog.FieldBillingTier, usagelog.FieldBillingMode, usagelog.FieldUserAgent, usagelog.FieldIPAddress, usagelog.FieldImageSize, usagelog.FieldImageInputSize, usagelog.FieldImageOutputSize, usagelog.FieldImageSizeSource, usagelog.FieldVideoResolution:
+		case usagelog.FieldRequestID, usagelog.FieldModel, usagelog.FieldRequestedModel, usagelog.FieldUpstreamModel, usagelog.FieldUpstreamResponseModel, usagelog.FieldModelMappingChain, usagelog.FieldBillingTier, usagelog.FieldBillingMode, usagelog.FieldUserAgent, usagelog.FieldIPAddress, usagelog.FieldImageSize, usagelog.FieldImageInputSize, usagelog.FieldImageOutputSize, usagelog.FieldImageSizeSource, usagelog.FieldVideoResolution, usagelog.FieldVideoRequestResolution, usagelog.FieldVideoPricingUnit, usagelog.FieldVideoActualResolution:
 			values[i] = new(sql.NullString)
 		case usagelog.FieldCreatedAt:
 			values[i] = new(sql.NullTime)
@@ -542,6 +556,55 @@ func (_m *UsageLog) assignValues(columns []string, values []any) error {
 				_m.VideoDurationSeconds = new(int)
 				*_m.VideoDurationSeconds = int(value.Int64)
 			}
+		case usagelog.FieldVideoRequestResolution:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field video_request_resolution", values[i])
+			} else if value.Valid {
+				_m.VideoRequestResolution = new(string)
+				*_m.VideoRequestResolution = value.String
+			}
+		case usagelog.FieldVideoRequestDurationSeconds:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field video_request_duration_seconds", values[i])
+			} else if value.Valid {
+				_m.VideoRequestDurationSeconds = new(int)
+				*_m.VideoRequestDurationSeconds = int(value.Int64)
+			}
+		case usagelog.FieldVideoPricingUnit:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field video_pricing_unit", values[i])
+			} else if value.Valid {
+				_m.VideoPricingUnit = new(string)
+				*_m.VideoPricingUnit = value.String
+			}
+		case usagelog.FieldVideoActualResolution:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field video_actual_resolution", values[i])
+			} else if value.Valid {
+				_m.VideoActualResolution = new(string)
+				*_m.VideoActualResolution = value.String
+			}
+		case usagelog.FieldVideoActualDurationSeconds:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field video_actual_duration_seconds", values[i])
+			} else if value.Valid {
+				_m.VideoActualDurationSeconds = new(int)
+				*_m.VideoActualDurationSeconds = int(value.Int64)
+			}
+		case usagelog.FieldAccountStatsCostUnknown:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field account_stats_cost_unknown", values[i])
+			} else if value.Valid {
+				_m.AccountStatsCostUnknown = new(bool)
+				*_m.AccountStatsCostUnknown = value.Bool
+			}
+		case usagelog.FieldVideoProfitDeviation:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field video_profit_deviation", values[i])
+			} else if value.Valid {
+				_m.VideoProfitDeviation = new(bool)
+				*_m.VideoProfitDeviation = value.Bool
+			}
 		case usagelog.FieldCacheTTLOverridden:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field cache_ttl_overridden", values[i])
@@ -795,6 +858,41 @@ func (_m *UsageLog) String() string {
 	builder.WriteString(", ")
 	if v := _m.VideoDurationSeconds; v != nil {
 		builder.WriteString("video_duration_seconds=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.VideoRequestResolution; v != nil {
+		builder.WriteString("video_request_resolution=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.VideoRequestDurationSeconds; v != nil {
+		builder.WriteString("video_request_duration_seconds=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.VideoPricingUnit; v != nil {
+		builder.WriteString("video_pricing_unit=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.VideoActualResolution; v != nil {
+		builder.WriteString("video_actual_resolution=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.VideoActualDurationSeconds; v != nil {
+		builder.WriteString("video_actual_duration_seconds=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.AccountStatsCostUnknown; v != nil {
+		builder.WriteString("account_stats_cost_unknown=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.VideoProfitDeviation; v != nil {
+		builder.WriteString("video_profit_deviation=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

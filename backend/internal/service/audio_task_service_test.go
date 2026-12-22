@@ -220,11 +220,11 @@ func (r *audioHandoffLedger) Insert(_ context.Context, t *AudioTask) (bool, erro
 	return true, nil
 }
 
-func (r *audioHandoffLedger) SyncReservation(_ context.Context, _ string, update func(bool) error) error {
+func (r *audioHandoffLedger) SyncReservation(_ context.Context, _ string, update func(bool, *TaskInflightReservation) error) error {
 	if r.saved == nil {
 		return errors.New("reservation attempted before task persistence")
 	}
-	return update(false)
+	return update(false, nil)
 }
 
 func TestAudioTaskSaveBeforeRestoringExpiredHold(t *testing.T) {
@@ -330,9 +330,9 @@ func (l *audioSettlementLedger) Transition(_ context.Context, _, _, to string, _
 	return l.task, nil
 }
 
-func (l *audioSettlementLedger) SyncReservation(_ context.Context, _ string, update func(bool) error) error {
+func (l *audioSettlementLedger) SyncReservation(_ context.Context, _ string, update func(bool, *TaskInflightReservation) error) error {
 	l.released = true
-	return update(true)
+	return update(true, nil)
 }
 
 func TestAudioTaskDuplicateRequiresFreshBalanceBeforeRelease(t *testing.T) {
