@@ -245,9 +245,7 @@ func (g *Group) GetVideoPrice(resolution string) *float64 {
 	case VideoBillingResolution1440P:
 		return g.VideoPrice1440P
 	default:
-		// Extended resolutions are only available through model-specific prices.
-		// Unknown legacy values are normalized to 480p before entering this switch.
-		return nil
+		return g.VideoPrice480P
 	}
 }
 
@@ -258,6 +256,13 @@ func (g *Group) GetVideoPriceForModel(model, resolution string) *float64 {
 	}
 	if price := LookupVideoModelPrice(g.VideoModelPrices, model, resolution); price != nil {
 		return price
+	}
+	// The original six flat prices have no extended-resolution counterpart.
+	// Compatible endpoint quotes require a configured price for such a tier.
+	if normalized, known := LookupVideoBillingResolution(resolution); known {
+		if _, native := lookupNativeVideoBillingResolution(normalized); !native {
+			return nil
+		}
 	}
 	return g.GetVideoPrice(resolution)
 }

@@ -357,6 +357,9 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 	}
 	if o.Resolution != "" {
 		resolution, ok := LookupVideoBillingResolution(o.Resolution)
+		if t.VideoProtocol() != VideoProtocolCompatible {
+			resolution, ok = lookupNativeVideoBillingResolution(o.Resolution)
+		}
 		if !ok {
 			return errVideoConflict
 		}
@@ -531,7 +534,7 @@ func (s *AudioTaskService) observeNativeVideo(ctx context.Context, t *VideoTask,
 		}
 		if r := gjson.GetBytes(body, resPath); r.Exists() && r.Type != gjson.Null {
 			var ok bool
-			o.Resolution, ok = LookupVideoBillingResolution(r.String())
+			o.Resolution, ok = lookupNativeVideoBillingResolution(r.String())
 			o.InvalidSpec = o.InvalidSpec || !ok
 		}
 	case "failed", "cancelled", "canceled", "expired":

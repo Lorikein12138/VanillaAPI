@@ -10,7 +10,6 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -121,8 +120,8 @@ func parseVideoQuoteSpec(endpoint GrokMediaEndpoint, contentType string, body []
 	if !exists && grok {
 		resolution = "480p"
 	}
-	resolution, ok := LookupVideoBillingResolution(resolution)
-	if !ok || !slices.Contains(nativeVideoBillingResolutions, resolution) {
+	resolution, ok := lookupNativeVideoBillingResolution(resolution)
+	if !ok {
 		return result, fmt.Errorf("invalid video resolution")
 	}
 	result.DurationSeconds = seconds

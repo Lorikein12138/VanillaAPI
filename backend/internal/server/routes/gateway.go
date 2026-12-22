@@ -797,7 +797,13 @@ func compositeTargetPlatformMiddleware(
 		routePath := c.FullPath()
 		model := requestmodel.FromBodyForRoute(routePath, c.GetHeader("Content-Type"), body)
 		if model != "" {
-			decision, err := resolver.Resolve(c.Request.Context(), apiKey.Group.ID, model, compositeRouteEndpointForPath(c.Request.URL.Path))
+			var decision service.CompositeRouteDecision
+			var err error
+			if routePath == "/v1/video/generations" {
+				decision, err = resolver.ResolveCompatibleVideo(c.Request.Context(), apiKey.Group.ID, model)
+			} else {
+				decision, err = resolver.Resolve(c.Request.Context(), apiKey.Group.ID, model, compositeRouteEndpointForPath(c.Request.URL.Path))
+			}
 			if err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"type": "server_error", "message": "Failed to resolve composite model route"}})
 				c.Abort()

@@ -354,3 +354,16 @@ func TestCompatibleVideoProductionResolutionPrices(t *testing.T) {
 	require.False(t, price.Matched)
 	require.Error(t, ValidateIntervals(card.Intervals, BillingModeVideo))
 }
+
+func TestCompatibleVideoExtendedResolutionDoesNotUseNativeFallback(t *testing.T) {
+	billing := &BillingService{}
+	group := &Group{Platform: PlatformGrok, VideoPrice480P: new(.2)}
+	input := VideoPricingInput{Model: "video", Resolution: "2160p", DurationSeconds: 5, Count: 1}
+	price, err := billing.selectVideoPricingForEndpoint(t.Context(), input, group, nil, CompatibleVideoCreate)
+	require.True(t, err != nil || !price.Explicit)
+	group.VideoModelPrices = map[string]map[string]float64{"video": {"2160p": .7}}
+	price, err = billing.selectVideoPricingForEndpoint(t.Context(), input, group, nil, CompatibleVideoCreate)
+	require.NoError(t, err)
+	require.True(t, price.Explicit)
+	require.Equal(t, .7, price.UnitPrice)
+}

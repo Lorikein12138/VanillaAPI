@@ -102,6 +102,9 @@ func (u *attemptPolicyUpstream) respondFor(req *http.Request, body []byte) *http
 		return compositeDispatchResponse("application/json",
 			`{"id":"resp_pin","object":"response","status":"completed","model":"deepseek-chat","output":[],"usage":{"input_tokens":200000,"output_tokens":100000,"total_tokens":300000}}`)
 	}
+	if strings.HasSuffix(req.URL.Path, "/video/generations") {
+		return compositeDispatchResponse("application/json", `{"task_no":"mock-job","status":"pending"}`)
+	}
 	return compositeDispatchResponse("application/json", `{"id":"resp_pin","object":"chat.completion","model":"deepseek-chat","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":200000,"completion_tokens":100000,"total_tokens":300000}}`)
 }
 
@@ -289,6 +292,10 @@ func (c *attemptPolicyStickyCache) ReleaseGrokVideoBilled(context.Context, strin
 	return nil
 }
 
+func (c *attemptPolicyStickyCache) ClaimVideoSource(context.Context, string, string, time.Duration) (bool, error) {
+	return true, nil
+}
+
 func (c *attemptPolicyStickyCache) SetReasoningContent(context.Context, string, string, time.Duration) error {
 	return nil
 }
@@ -360,6 +367,85 @@ type attemptPolicyRouterInput struct {
 	userRepo    *attemptPolicyUserRepo
 	stickyCache *attemptPolicyStickyCache
 	groupMutate func(group *service.Group)
+	routes      []service.CompositeModelRoute
+	videoLedger service.AudioTaskRepository
+}
+
+type compatibleVideoRouteLedger struct {
+	service.AudioTaskRepository
+	task *service.AudioTask
+}
+
+func (l *compatibleVideoRouteLedger) Insert(_ context.Context, task *service.AudioTask) (bool, error) {
+	l.task = task
+	return true, nil
+}
+
+func (l *compatibleVideoRouteLedger) SyncReservation(_ context.Context, _ string, update func(bool, *service.TaskInflightReservation) error) error {
+	return update(false, nil)
+}
+
+func (l *compatibleVideoRouteLedger) SaveVideo(_ context.Context, _ string, change service.VideoTaskChange) (*service.AudioTask, error) {
+	if change.Arm {
+		l.task.Snapshot.Video.Preparing = false
+	}
+	if change.UpstreamID != "" {
+		l.task.UpstreamID, l.task.PublicID = change.UpstreamID, change.UpstreamID
+	}
+	return l.task, nil
+}
+
+func TestCompatibleVideoCompositeRouteUsesVideoOwnership(t *testing.T) {
+	for _, scenario := range []string{"disabled-strong-claim", "channel-mapped", "strong-mapped-claim", "mapped-pool", "explicit-route"} {
+		t.Run(scenario, func(t *testing.T) {
+			openai := newAttemptPolicyAccount(1, service.PlatformOpenAI, 1, map[string]any{"public-video": "openai-wire"})
+			grok := newAttemptPolicyAccount(2, service.PlatformGrok, 2, map[string]any{"public-*": "grok-wire"})
+			grok.Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: true}
+			var channel *service.Channel
+			var routes []service.CompositeModelRoute
+			expectedAccount, expectedModel, expectedPlatform := int64(2), "grok-wire", service.PlatformGrok
+			if scenario == "channel-mapped" || scenario == "strong-mapped-claim" || scenario == "mapped-pool" {
+				grok.Credentials["model_mapping"] = map[string]any{"mapped-video": "grok-wire"}
+				channel = &service.Channel{ID: 3, Status: service.StatusActive, GroupIDs: []int64{attemptPolicyGroupID}, ModelMapping: map[string]map[string]string{service.PlatformGrok: {"public-video": "mapped-video"}}}
+				if scenario == "channel-mapped" {
+					openai.Platform = service.PlatformAnthropic
+				} else if scenario == "strong-mapped-claim" {
+					openai.Credentials["model_mapping"] = map[string]any{"public-*": "openai-wire"}
+					openai.Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: true}
+				} else {
+					openai.Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: true}
+					grok.Priority, openai.Priority = 1, 2
+				}
+			}
+			if scenario == "explicit-route" {
+				grok.Credentials["model_mapping"] = map[string]any{"public-video": "grok-wire"}
+				openai.Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: true}
+				openai.Credentials["model_mapping"] = map[string]any{"routed-video": "openai-wire"}
+				routes = []service.CompositeModelRoute{{GroupID: attemptPolicyGroupID, Enabled: true, PublicModel: "public-video", MatchType: service.CompositeRouteMatchExact, Endpoint: service.CompositeRouteEndpointAny, TargetPlatform: service.PlatformOpenAI, UpstreamModel: "routed-video"}}
+				expectedAccount, expectedModel, expectedPlatform = 1, "openai-wire", service.PlatformOpenAI
+			}
+			upstream := &attemptPolicyUpstream{}
+			ledger := &compatibleVideoRouteLedger{}
+			router := newCompositePoolAttemptPolicyRouter(t, attemptPolicyRouterInput{
+				accounts: []service.Account{openai, grok}, upstream: upstream, channel: channel, routes: routes, videoLedger: ledger,
+				groupMutate: func(group *service.Group) {
+					group.AllowImageGeneration = true
+					group.ModelPricing = []service.ChannelModelPricing{
+						{Platform: service.PlatformGrok, Models: []string{"*"}, BillingMode: service.BillingModePerRequest, PerRequestPrice: new(.2)},
+						{Platform: service.PlatformOpenAI, Models: []string{"*"}, BillingMode: service.BillingModePerRequest, PerRequestPrice: new(.3)},
+					}
+				},
+			})
+			w := postPoolPolicyRequest(t, router, "/v1/video/generations", `{"model":"public-video","duration":60}`)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			captured := upstream.snapshot()
+			require.Len(t, captured, 1)
+			require.Equal(t, expectedAccount, captured[0].accountID)
+			require.Equal(t, expectedModel, gjson.GetBytes(captured[0].body, "model").String())
+			require.Equal(t, expectedPlatform, ledger.task.Snapshot.Video.AccountPlatform)
+			require.Equal(t, expectedPlatform, ledger.task.Snapshot.QuotaPlatform)
+		})
+	}
 }
 
 func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInput) *gin.Engine {
@@ -413,7 +499,7 @@ func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInp
 	concurrencyService := service.NewConcurrencyService(&compositeDispatchConcurrencyCache{})
 	deferred := &service.DeferredService{}
 
-	compositeResolver := service.NewCompositeRouteResolver(nil)
+	compositeResolver := service.NewCompositeRouteResolver(compositeRouteRepoStub{routes: in.routes})
 
 	genericGateway := service.NewGatewayService(
 		repo, groupRepo, nil, nil, nil, nil, nil, nil, cfg, nil,
@@ -426,6 +512,9 @@ func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInp
 		billingService, nil, billingCache, in.upstream, deferred,
 		nil, nil, pricingResolver, channelSvc, nil, nil, &attemptPolicyQuotaRepo{},
 	)
+	if in.videoLedger != nil {
+		service.NewAudioTaskService(in.videoLedger, openAIGateway, &service.APIKeyService{})
+	}
 
 	handlers := &handler.Handlers{
 		Gateway: handler.NewGatewayHandler(
@@ -448,6 +537,7 @@ func newCompositePoolAttemptPolicyRouter(t *testing.T, in attemptPolicyRouterInp
 			groupID := group.ID
 			c.Set(string(servermiddleware.ContextKeyAPIKey), &service.APIKey{
 				ID:      attemptPolicyAPIKey,
+				UserID:  attemptPolicyUserID,
 				GroupID: &groupID,
 				User:    &service.User{ID: attemptPolicyUserID, Status: service.StatusActive},
 				Group:   group,

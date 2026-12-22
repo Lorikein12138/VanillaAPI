@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -39,15 +40,58 @@ func IsCompatibleVideoPlatform(platform string) bool {
 // the account's own model mapping, independent of text-model family detection.
 func compatibleVideoSchedulingModelSupported(ctx context.Context, account *Account, requestedModel string) bool {
 	mapped := resolveOpenAIVideoSchedulingModel(ctx, nil, nil, account, requestedModel)
-	if !account.isModelMappingSupported(mapped) {
+	strength := compatibleVideoClaimStrength(account, mapped)
+	if strength == CompositeClaimNone {
 		return false
 	}
-	if source, _ := CompositeRouteSourceFromContext(ctx); source == CompositeRouteSourceAccountPool {
-		if public, _ := RequestedPublicModelFromContext(ctx); public != "" {
-			return CompositeAccountMeetsClaimTier(ctx, account, public)
-		}
+	if source, _ := CompositeRouteSourceFromContext(ctx); source == CompositeRouteSourceAccountPool || source == CompositeRouteSourceAccount {
+		required, ok := ctx.Value(ctxkey.CompositeRequiredClaimStrength).(CompositeClaimStrength)
+		return !ok || strength >= required
 	}
 	return true
+}
+
+func compatibleVideoClaimStrength(account *Account, mapped string) CompositeClaimStrength {
+	if !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) || !account.isModelMappingSupported(mapped) {
+		return CompositeClaimNone
+	}
+	mapping := account.GetModelMapping()
+	if strength := compositeMappingClaimStrength(account, mapping, mapped); strength != CompositeClaimNone {
+		return strength
+	}
+	// A deliberately unrestricted compatible account can serve relay-specific
+	// model names, but a precise declared account mapping takes precedence.
+	if len(mapping) == 0 || account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled() {
+		return CompositeClaimWildcard
+	}
+	return CompositeClaimNone
+}
+
+func (s *GatewayService) resolveCompatibleVideoModelOwnership(ctx context.Context, groupID int64, model string) (CompositeModelOwnership, error) {
+	if s == nil || s.accountRepo == nil || groupID <= 0 || strings.TrimSpace(model) == "" {
+		return CompositeModelOwnership{}, nil
+	}
+	platforms := []string{PlatformOpenAI, PlatformGrok}
+	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, &groupID, platforms, false)
+	if err != nil {
+		return CompositeModelOwnership{}, err
+	}
+	models := make(map[string]string, len(platforms))
+	for _, platform := range platforms {
+		models[platform] = s.ResolveChannelMapping(WithResolvedTargetPlatform(ctx, platform), groupID, model).MappedModel
+	}
+	strongPlatforms := make(map[string]struct{})
+	wildcardPlatforms := make(map[string]struct{})
+	for i := range accounts {
+		account := &accounts[i]
+		switch compatibleVideoClaimStrength(account, models[account.Platform]) {
+		case CompositeClaimExplicit:
+			strongPlatforms[account.Platform] = struct{}{}
+		case CompositeClaimWildcard:
+			wildcardPlatforms[account.Platform] = struct{}{}
+		}
+	}
+	return compositeOwnershipFromClaims(CompositeModelOwnership{}, strongPlatforms, wildcardPlatforms), nil
 }
 
 func compatibleVideoPrincipal(a *Account) string {

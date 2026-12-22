@@ -1,6 +1,9 @@
 package service
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	VideoBillingResolution360P  = "360p"
@@ -92,10 +95,18 @@ func LookupVideoBillingResolution(resolution string) (string, bool) {
 	}
 }
 
-// NormalizeVideoBillingResolutionOrDefault 用于运行时计费：上游回传的分辨率
-// 缺失或无法识别时按最低档兜底，保证请求仍可计费。
+func lookupNativeVideoBillingResolution(resolution string) (string, bool) {
+	normalized, ok := LookupVideoBillingResolution(resolution)
+	if ok && slices.Contains(nativeVideoBillingResolutions, normalized) {
+		return normalized, true
+	}
+	return "", false
+}
+
+// NormalizeVideoBillingResolutionOrDefault preserves legacy native billing:
+// missing and unknown native resolutions use the original 480p fallback.
 func NormalizeVideoBillingResolutionOrDefault(resolution string) string {
-	if normalized, ok := LookupVideoBillingResolution(resolution); ok {
+	if normalized, ok := lookupNativeVideoBillingResolution(resolution); ok {
 		return normalized
 	}
 	return VideoBillingResolution480P

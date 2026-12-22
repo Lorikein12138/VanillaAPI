@@ -36,6 +36,13 @@ func (d CompositeRouteDecision) AmbiguousMessage() string {
 type CompositeRouteResolver struct {
 	repo                   CompositeModelRouteRepository
 	modelOwnershipResolver CompositeModelOwnershipResolver
+	videoOwnershipResolver CompositeModelOwnershipResolver
+}
+
+func (r *CompositeRouteResolver) SetCompatibleVideoModelOwnershipResolver(resolver CompositeModelOwnershipResolver) {
+	if r != nil {
+		r.videoOwnershipResolver = resolver
+	}
 }
 
 func NewCompositeRouteResolver(repo CompositeModelRouteRepository) *CompositeRouteResolver {
@@ -95,6 +102,16 @@ func filterSystemOneRouteModels(routes []CompositeModelRoute, models []string, e
 }
 
 func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, model, endpoint string) (CompositeRouteDecision, error) {
+	return r.resolve(ctx, groupID, model, endpoint, false)
+}
+
+// ResolveCompatibleVideo keeps explicit routes authoritative and resolves
+// implicit ownership using compatible video capability, not text detection.
+func (r *CompositeRouteResolver) ResolveCompatibleVideo(ctx context.Context, groupID int64, model string) (CompositeRouteDecision, error) {
+	return r.resolve(ctx, groupID, model, CompositeRouteEndpointAny, true)
+}
+
+func (r *CompositeRouteResolver) resolve(ctx context.Context, groupID int64, model, endpoint string, video bool) (CompositeRouteDecision, error) {
 	model = strings.TrimSpace(model)
 	endpoint = normalizeCompositeRouteEndpoint(endpoint)
 	decision := CompositeRouteDecision{
@@ -130,12 +147,19 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 		}
 	}
 
-	if r != nil && r.modelOwnershipResolver != nil && groupID > 0 {
-		ownership, err := r.modelOwnershipResolver(ctx, groupID, model)
+	var ownershipResolver CompositeModelOwnershipResolver
+	if r != nil {
+		ownershipResolver = r.modelOwnershipResolver
+		if video {
+			ownershipResolver = r.videoOwnershipResolver
+		}
+	}
+	if ownershipResolver != nil && groupID > 0 {
+		ownership, err := ownershipResolver(ctx, groupID, model)
 		if err != nil {
 			// A recognizable model can still use the existing detector when the
 			// account catalog is temporarily unavailable. Unknown aliases cannot.
-			if _, detectable := DetectModelPlatform(model); !detectable {
+			if _, detectable := DetectModelPlatform(model); video || !detectable {
 				return decision, fmt.Errorf("resolve account model ownership: %w", err)
 			}
 		} else if len(normalizeCompositeCandidatePlatforms(ownership.CandidatePlatforms)) > 1 {
@@ -180,6 +204,10 @@ func (r *CompositeRouteResolver) Resolve(ctx context.Context, groupID int64, mod
 		}
 	}
 
+	if video {
+		decision.Reason = "no compatible video account claims model"
+		return decision, nil
+	}
 	if platform, ok := DetectModelPlatform(model); ok {
 		return CompositeRouteDecision{
 			Matched:        true,
