@@ -30,6 +30,7 @@ type VideoTask = AudioTask
 type VideoTaskSnapshot struct {
 	Preparing, Unknown                    bool
 	CandidateID                           string             `json:",omitempty"`
+	CandidateSourceConflict               bool               `json:",omitempty"`
 	Decision                              *VideoTaskDecision `json:",omitempty"`
 	Protocol, AccountPlatform             string
 	Quote                                 VideoQuote
@@ -64,7 +65,7 @@ type VideoTaskDecision struct {
 }
 
 type VideoTaskChange struct {
-	ForceAlias                     bool
+	ForceAlias, SourceConflict     bool
 	Arm, AbortPreparation, Unknown bool
 	CandidateID                    string
 	Decision                       *VideoTaskDecision
@@ -258,12 +259,19 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 
 func (s *AudioTaskService) saveVideo(ctx context.Context, t *VideoTask, change VideoTaskChange) (*VideoTask, error) {
 	if change.UpstreamID != "" {
+		// Acquire before checking legacy state. The same intent can retry after
+		// lost SQL acknowledgements or a concurrent reconciliation. Leave this
+		// short lease to expire on uncertainty; SQL remains authoritative once
+		// binding succeeds, and a later retry can always reclaim an expired lease.
+		if err := s.claimVideoSource(ctx, t.VideoProtocol(), change.UpstreamID, t.AccountID, "durable:"+t.ID, time.Minute); err != nil {
+			return nil, err
+		}
 		accountID, err := s.legacyVideoOwner(ctx, t.VideoProtocol(), change.UpstreamID, t.UserID, t.APIKeyID, &t.GroupID)
 		if err != nil {
 			return nil, err
 		}
 		if accountID > 0 && accountID == t.AccountID {
-			return nil, errVideoConflict
+			return nil, errVideoSourceConflict
 		}
 		change.ForceAlias = accountID > 0
 		if !change.ForceAlias && (t.VideoProtocol() == VideoProtocolGrok || t.VideoProtocol() == VideoProtocolSeedance) {
@@ -303,8 +311,17 @@ func (s *AudioTaskService) AcceptVideo(ctx context.Context, t *VideoTask, id str
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	if t.Snapshot.Video.CandidateSourceConflict && t.UpstreamID == "" {
+		return nil, errVideoSourceConflict
+	}
 	current, err := s.saveVideo(ctx, t, VideoTaskChange{UpstreamID: id})
 	if err != nil {
+		if errors.Is(err, errVideoSourceConflict) {
+			// A known source collision requires operator verification. Otherwise
+			// the worker could bind and charge this duplicate when a legacy claim
+			// expires, even though that earlier task was delivered and billed.
+			s.MarkVideoUnknownAfterError(ctx, t, id, err)
+		}
 		return nil, err
 	}
 	if current.UpstreamID != id {
@@ -551,7 +568,7 @@ func (s *AudioTaskService) DeliverVideoCreate(ctx context.Context, c *gin.Contex
 	task, err := s.AcceptVideo(ctx, intent, id)
 	if err != nil {
 		if intent != nil {
-			s.MarkVideoUnknown(ctx, intent, id)
+			s.MarkVideoUnknownAfterError(ctx, intent, id, err)
 			slog.Warn("video acceptance pending reconciliation", "task_ref", intent.Snapshot.ReconciliationID, "upstream_task_id", id)
 		}
 		return err

@@ -125,6 +125,7 @@ func (l *testAudioLedger) SaveVideo(_ context.Context, id string, c service.Vide
 		if c.Unknown {
 			v.Snapshot.Video.Unknown = true
 			v.Snapshot.Video.CandidateID = c.CandidateID
+			v.Snapshot.Video.CandidateSourceConflict = v.Snapshot.Video.CandidateSourceConflict || c.SourceConflict
 		}
 		if c.Decision != nil {
 			v.Snapshot.Video.Decision = c.Decision

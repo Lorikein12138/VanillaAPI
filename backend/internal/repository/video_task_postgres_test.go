@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -301,6 +302,81 @@ func TestPostgresVideoTaskSettlement(t *testing.T) {
 				require.NoError(t, s.RejectVideo(ctx, durable))
 			})
 		}
+	})
+	t.Run("same provider source cannot gain another billing identity", func(t *testing.T) {
+		legacyAccount := *a
+		require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO accounts(name,platform,type) VALUES('source fixture','grok','apikey') RETURNING id").Scan(&legacyAccount.ID))
+		legacyInput, legacyQuote := *in, *quote
+		legacyInput.Account, legacyQuote.AccountID = &legacyAccount, legacyAccount.ID
+		publish := func(gw *service.OpenAIGatewayService, k *service.APIKey, raw string) (string, error) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", nil)
+			result := &service.OpenAIForwardResult{ResponseID: raw, VideoResponseStatus: http.StatusOK, VideoResponseBody: []byte(`{"request_id":"` + raw + `","status":"pending"}`)}
+			err := gw.PublishLegacyVideo(ctx, c, k, &legacyAccount, service.GrokMediaEndpointVideosGenerations, result, service.GrokVideoPendingBilling{Model: "public", VideoDurationSeconds: 5})
+			if err != nil {
+				return "", err
+			}
+			return strings.TrimSpace(w.Body.String()), nil
+		}
+		const raw = "same-source"
+		v, err := s.BeginVideo(ctx, service.VideoProtocolGrok, in, quote, nil)
+		require.NoError(t, err)
+		bound, err := s.AcceptVideo(ctx, v, raw)
+		require.NoError(t, err)
+		body, err := publish(gatewayForTest(), key, raw)
+		require.NoError(t, err)
+		var created struct {
+			RequestID string `json:"request_id"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &created))
+		require.NotEqual(t, raw, created.RequestID)
+		for _, k := range []*service.APIKey{key, {UserID: key.UserID + 1, ID: key.ID + 1, GroupID: key.GroupID, Group: key.Group}} {
+			_, err := publish(gatewayForTest(), k, raw)
+			require.Error(t, err)
+		}
+		duplicate, err := s.BeginVideo(ctx, service.VideoProtocolGrok, &legacyInput, &legacyQuote, nil)
+		require.NoError(t, err)
+		_, err = worker().AcceptVideo(ctx, duplicate, raw)
+		require.Error(t, err)
+		status, err := worker().ReconcileVideo(ctx, duplicate.Snapshot.ReconciliationID, nil, 99, "admin")
+		require.NoError(t, err)
+		require.True(t, status.CandidateSourceConflict)
+		require.Equal(t, raw, status.CandidateID)
+		otherUser := service.User{Balance: 10}
+		require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO users(email,password_hash,balance) VALUES('source-owner@example.test','fixture',10) RETURNING id").Scan(&otherUser.ID))
+		otherKey := service.APIKey{Key: "other-source-fixture", User: &otherUser, UserID: otherUser.ID, GroupID: key.GroupID, Group: group}
+		require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO api_keys(user_id,group_id,key,name) VALUES($1,$2,$3,'source fixture') RETURNING id", otherUser.ID, group.ID, otherKey.Key).Scan(&otherKey.ID))
+		foreignInput := legacyInput
+		foreignInput.User, foreignInput.APIKey = &otherUser, &otherKey
+		foreignTask, err := s.BeginVideo(ctx, service.VideoProtocolGrok, &foreignInput, &legacyQuote, nil)
+		require.NoError(t, err)
+		_, err = worker().AcceptVideo(ctx, foreignTask, raw)
+		require.Error(t, err)
+		require.NoError(t, s.RejectVideo(ctx, foreignTask))
+		// A known duplicate may not become a new billing identity after the
+		// time-limited legacy source claim expires. Keep its candidate for ops.
+		s.MarkVideoUnknown(ctx, duplicate, raw)
+		require.NoError(t, rdb.Del(ctx, fmt.Sprintf("%s%s:%d:%s", videoSourcePrefix, service.VideoProtocolGrok, legacyAccount.ID, raw)).Err())
+		_, err = worker().AcceptVideo(ctx, duplicate, raw)
+		require.Error(t, err)
+		_, err = worker().ReconcileVideo(ctx, duplicate.Snapshot.ReconciliationID, &service.VideoTaskRecovery{VideoTaskIdentity: status.VideoTaskIdentity, CandidateID: raw, Action: "bind", Confirmed: true, UpstreamID: raw}, 99, "admin")
+		require.Error(t, err)
+		_, err = gatewayForTest().LegacyVideoContext(ctx, key, legacyAccount.ID, created.RequestID)
+		require.NoError(t, err)
+		require.NoError(t, s.RejectVideo(ctx, duplicate))
+		require.NoError(t, s.RejectVideo(ctx, bound))
+		// A simultaneous durable bind and legacy publication for the same source
+		// must choose exactly one billing identity, even on separate gateways.
+		const raceRaw = "same-source-race"
+		raceTask, err := s.BeginVideo(ctx, service.VideoProtocolGrok, &legacyInput, &legacyQuote, nil)
+		require.NoError(t, err)
+		result := make(chan error, 1)
+		go func() { _, e := worker().AcceptVideo(ctx, raceTask, raceRaw); result <- e }()
+		_, legacyErr := publish(gatewayForTest(), key, raceRaw)
+		durableErr := <-result
+		require.NotEqual(t, legacyErr == nil, durableErr == nil)
+		require.NoError(t, s.RejectVideo(ctx, raceTask))
 	})
 	t.Run("conflicting candidate recovery", func(t *testing.T) {
 		const candidate = "existing-task"

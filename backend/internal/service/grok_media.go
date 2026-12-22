@@ -322,13 +322,7 @@ func (s *OpenAIGatewayService) BindGrokMediaVideoRequestAccount(
 	}
 	// Video jobs may complete well after WS sticky TTL (default 1h). Bind at least
 	// as long as the pending-billing snapshot so late status/content polls resolve.
-	ttl := grokVideoPendingBillingTTL(s.cfg)
-	if s.cfg != nil && s.cfg.Gateway.OpenAIWS.StickySessionTTLSeconds > 0 {
-		if sticky := time.Duration(s.cfg.Gateway.OpenAIWS.StickySessionTTLSeconds) * time.Second; sticky > ttl {
-			ttl = sticky
-		}
-	}
-	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, accountID, ttl)
+	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, accountID, grokVideoRequestBindingTTL(s.cfg))
 }
 
 func (s *OpenAIGatewayService) ResolveGrokMediaVideoRequestAccount(
@@ -454,6 +448,16 @@ func grokVideoPendingBillingTTL(cfg *config.Config) time.Duration {
 	// Video generation can take several minutes; keep create-time pricing for a day.
 	_ = cfg
 	return 24 * time.Hour
+}
+
+func grokVideoRequestBindingTTL(cfg *config.Config) time.Duration {
+	ttl := grokVideoPendingBillingTTL(cfg)
+	if cfg != nil && cfg.Gateway.OpenAIWS.StickySessionTTLSeconds > 0 {
+		if sticky := time.Duration(cfg.Gateway.OpenAIWS.StickySessionTTLSeconds) * time.Second; sticky > ttl {
+			ttl = sticky
+		}
+	}
+	return ttl
 }
 
 func grokVideoBilledClaimTTL(cfg *config.Config) time.Duration {

@@ -440,12 +440,33 @@ func TestVideoTaskDurableBeforeLegacyCollision(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
 	require.NotEmpty(t, created.ID)
-	require.NotEqual(t, l.task.PublicID, created.ID)
+	publicDurable := l.task.PublicID
+	require.NotEqual(t, publicDurable, created.ID)
+	// Provider B may return its existing upstream task on another POST.
+	up.accounts[a-1].Schedulable = false
+	c, w = legacyCtx(true)
+	h.GrokVideoGeneration(c)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	require.Equal(t, 3, up.calls)
+	// Switching pricing on the same upstream account must still conflict.
+	c, w = legacyCtx(true)
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: new(.2)}}}}
+	h.GrokVideoGeneration(c)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	require.NotEmpty(t, w.Header().Get("X-Video-Task-Ref"))
+	duplicate, err := l.FindVideoReference(t.Context(), w.Header().Get("X-Video-Task-Ref"))
+	require.NoError(t, err)
+	require.NotNil(t, duplicate)
+	require.Empty(t, duplicate.UpstreamID)
+	require.True(t, duplicate.Snapshot.Video.CandidateSourceConflict)
+	require.Equal(t, 4, up.calls)
+	up.accounts[a-1].Schedulable = true
 	for _, job := range []struct {
 		id      string
 		account int64
 		cost    float64
-	}{{created.ID, b, .15}, {l.task.PublicID, a, .4}} {
+	}{{created.ID, b, .15}, {publicDurable, a, .4}} {
 		up.call = func(r *http.Request, id int64) (*http.Response, error) {
 			require.Equal(t, http.MethodGet, r.Method)
 			require.Equal(t, job.account, id)

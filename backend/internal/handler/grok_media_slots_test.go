@@ -121,11 +121,26 @@ func (s *grokMediaSlotsCache) assertReleased(t *testing.T) {
 type grokMediaSlotBindings struct {
 	failPending bool
 	testutil.StubGatewayCache
-	owner   int64
-	writes  int
-	key     string
-	billed  map[string]bool
-	pending map[string][]byte
+	owner     int64
+	writes    int
+	key       string
+	billed    map[string]bool
+	pending   map[string][]byte
+	sourcesMu sync.Mutex
+	sources   map[string]string
+}
+
+func (s *grokMediaSlotBindings) ClaimVideoSource(_ context.Context, source, token string, _ time.Duration) (bool, error) {
+	s.sourcesMu.Lock()
+	defer s.sourcesMu.Unlock()
+	if s.sources == nil {
+		s.sources = make(map[string]string)
+	}
+	if current := s.sources[source]; current != "" && current != token {
+		return false, nil
+	}
+	s.sources[source] = token
+	return true, nil
 }
 
 func (s *grokMediaSlotBindings) SetGrokVideoPendingBilling(_ context.Context, key string, body []byte, _ time.Duration) error {

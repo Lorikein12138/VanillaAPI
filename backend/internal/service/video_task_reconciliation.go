@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -12,12 +13,18 @@ import (
 // MarkVideoUnknown is best effort. Even without this write the armed, unbound
 // intent remains recoverable after the in-flight request grace period.
 func (s *AudioTaskService) MarkVideoUnknown(ctx context.Context, t *VideoTask, id string) {
+	s.MarkVideoUnknownAfterError(ctx, t, id, nil)
+}
+
+// Preserve known source conflicts on every persistence attempt, including a
+// second attempt by the original request handler after binding fails.
+func (s *AudioTaskService) MarkVideoUnknownAfterError(ctx context.Context, t *VideoTask, id string, cause error) {
 	if !isSafeUpstreamPathSegment(id) {
 		id = ""
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, _ = s.saveVideo(ctx, t, VideoTaskChange{Unknown: true, CandidateID: id})
+	_, _ = s.saveVideo(ctx, t, VideoTaskChange{Unknown: true, CandidateID: id, SourceConflict: errors.Is(cause, errVideoSourceConflict)})
 }
 
 type VideoTaskIdentity struct {
@@ -39,20 +46,21 @@ type VideoTaskRecovery struct {
 
 type VideoTaskStatus struct {
 	VideoTaskIdentity
-	Reference   string `json:"task_ref"`
-	State       string `json:"state"`
-	CreatedAt   string `json:"created_at"`
-	Model       string `json:"model"`
-	UpstreamID  string `json:"upstream_id,omitempty"`
-	CandidateID string `json:"candidate_id,omitempty"`
-	PublicID    string `json:"public_id,omitempty"`
-	Unknown     bool   `json:"unknown"`
+	Reference               string `json:"task_ref"`
+	State                   string `json:"state"`
+	CreatedAt               string `json:"created_at"`
+	Model                   string `json:"model"`
+	UpstreamID              string `json:"upstream_id,omitempty"`
+	CandidateID             string `json:"candidate_id,omitempty"`
+	CandidateSourceConflict bool   `json:"candidate_source_conflict,omitempty"`
+	PublicID                string `json:"public_id,omitempty"`
+	Unknown                 bool   `json:"unknown"`
 }
 
 func videoTaskStatus(t *VideoTask) *VideoTaskStatus {
 	v := t.Snapshot.Video
 	return &VideoTaskStatus{VideoTaskIdentity: VideoTaskIdentity{v.Protocol, t.AccountID, t.UserID, t.APIKeyID, t.GroupID},
-		Reference: t.Snapshot.ReconciliationID, State: t.State, CreatedAt: t.Snapshot.Quote.CreatedAt, Model: v.Quote.OriginalModel, UpstreamID: t.UpstreamID, PublicID: t.PublicID, CandidateID: v.CandidateID,
+		Reference: t.Snapshot.ReconciliationID, State: t.State, CreatedAt: t.Snapshot.Quote.CreatedAt, Model: v.Quote.OriginalModel, UpstreamID: t.UpstreamID, PublicID: t.PublicID, CandidateID: v.CandidateID, CandidateSourceConflict: v.CandidateSourceConflict,
 		Unknown: t.State == audioPending && t.UpstreamID == "" && !v.Preparing && (v.Unknown || GrokVideoE2EDuration(t.Snapshot.Quote.CreatedAt, time.Now()) >= time.Hour)}
 }
 
@@ -79,7 +87,7 @@ func (s *AudioTaskService) ReconcileVideo(ctx context.Context, ref string, in *V
 	// Changing or rejecting a provider candidate requires explicit evidence.
 	// Compare the observed value again in SQL before replacing the binding.
 	reason := strings.TrimSpace(in.Reason)
-	if len(reason) > 512 || strings.ContainsFunc(reason, unicode.IsControl) || status.CandidateID != "" && status.CandidateID != in.UpstreamID && (in.CandidateID != status.CandidateID || reason == "") {
+	if len(reason) > 512 || strings.ContainsFunc(reason, unicode.IsControl) || status.CandidateID != "" && (status.CandidateID != in.UpstreamID || status.CandidateSourceConflict) && (in.CandidateID != status.CandidateID || reason == "") {
 		return nil, errVideoConflict
 	}
 	d := &VideoTaskDecision{CandidateID: status.CandidateID, Reason: reason, Action: in.Action, ActorID: actorID, AdminKeyID: adminKeyID, At: time.Now().UTC()}

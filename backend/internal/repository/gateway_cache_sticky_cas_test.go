@@ -97,6 +97,42 @@ func TestGatewayCacheClaimSessionAccountIDReportsOnlyCreation(t *testing.T) {
 	require.False(t, claimed)
 }
 
+func TestGatewayCacheClaimVideoSource(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	cache := &gatewayCache{rdb: client}
+	ctx := t.Context()
+	const source = "grok:1:raw"
+	const sourceTTL = 72 * time.Hour
+	ok, err := cache.ClaimVideoSource(ctx, source, "durable:one", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	mr.FastForward(45 * time.Second)
+	ok, err = cache.ClaimVideoSource(ctx, source, "durable:one", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = cache.ClaimVideoSource(ctx, source, "legacy:two", sourceTTL)
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.Equal(t, time.Minute, mr.TTL(videoSourcePrefix+source))
+	mr.FastForward(time.Minute)
+	ok, err = cache.ClaimVideoSource(ctx, source, "legacy:two", sourceTTL)
+	require.NoError(t, err)
+	require.True(t, ok)
+	mr.FastForward(24 * time.Hour)
+	ok, err = cache.ClaimVideoSource(ctx, source, "durable:three", time.Minute)
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.Equal(t, 48*time.Hour, mr.TTL(videoSourcePrefix+source))
+	ok, err = cache.ClaimVideoSource(ctx, "grok:2:raw", "durable:three", time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = (&gatewayCache{}).ClaimVideoSource(ctx, source, "durable:three", time.Minute)
+	require.Error(t, err)
+	require.False(t, ok)
+}
+
 func TestGatewayCacheCompareAndRollbackSessionAccountID(t *testing.T) {
 	const (
 		groupID     = int64(7)

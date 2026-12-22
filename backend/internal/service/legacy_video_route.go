@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -20,6 +21,35 @@ type legacyVideoRoute struct {
 }
 
 type legacyVideoRouteKey struct{}
+
+type videoSourceAdmissionCache interface {
+	ClaimVideoSource(ctx context.Context, source, token string, ttl time.Duration) (bool, error)
+}
+
+var errVideoSourceConflict = fmt.Errorf("%w: provider source already claimed", errVideoConflict)
+
+// The source namespace is shared by all owners. Public IDs are owner scoped,
+// but two owners must never establish separate billing identities for the same
+// provider task on one account. Durable intents retain their SQL unique key;
+// legacy sources retain their claim for the lifetime of the billing window.
+func (s *AudioTaskService) claimVideoSource(ctx context.Context, protocol, raw string, accountID int64, token string, ttl time.Duration) error {
+	if s.gateway == nil {
+		return ErrBillingServiceUnavailable
+	}
+	cache, ok := s.gateway.cache.(videoSourceAdmissionCache)
+	if !ok {
+		return ErrBillingServiceUnavailable
+	}
+	source := fmt.Sprintf("%s:%d:%s", protocol, accountID, raw)
+	claimed, err := cache.ClaimVideoSource(ctx, source, token, ttl)
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return errVideoSourceConflict
+	}
+	return nil
+}
 
 func (s *AudioTaskService) claimVideoPublicID(ctx context.Context, protocol, raw string, userID, keyID, groupID, accountID int64) (bool, error) {
 	if strings.HasPrefix(raw, legacyVideoPrefix) {
@@ -86,6 +116,12 @@ func (s *OpenAIGatewayService) PublishLegacyVideo(ctx context.Context, c *gin.Co
 			if protocol == VideoProtocolGrok {
 				result.VideoResponseBody = rewriteGrokMediaVideoContentURLs(result.VideoResponseBody, raw, grokMediaContentProxyURL(c, public))
 			}
+		}
+		// Hold through the original binding and billed-claim lifetimes. Never
+		// delete on an ambiguous cache write: it may already have published the
+		// only valid legacy identity. A subsequent POST is acceptance-unknown.
+		if err := s.audioTasks.claimVideoSource(ctx, protocol, raw, a.ID, "legacy:"+uuid.NewString(), grokVideoRequestBindingTTL(s.cfg)+grokVideoBilledClaimTTL(s.cfg)); err != nil {
+			return err
 		}
 	}
 	bindErr := s.BindGrokMediaVideoRequestAccount(ctx, key.GroupID, publicKey, key.UserID, key.ID, a.ID)

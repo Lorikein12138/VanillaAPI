@@ -4,8 +4,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGrokVideoTaskBindingLifetime(t *testing.T) {
+	require.Equal(t, 24*time.Hour, grokVideoRequestBindingTTL(nil))
+	cfg := &config.Config{}
+	cfg.Gateway.OpenAIWS.StickySessionTTLSeconds = 4 * 24 * 60 * 60
+	require.Equal(t, 4*24*time.Hour, grokVideoRequestBindingTTL(cfg))
+	require.Equal(t, 24*time.Hour, grokVideoPendingBillingTTL(cfg))
+}
 
 func TestGrokVideoE2EDurationFromCreatedAt(t *testing.T) {
 	t.Parallel()

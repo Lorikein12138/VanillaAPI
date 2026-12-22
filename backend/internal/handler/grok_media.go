@@ -581,7 +581,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 						_, err = tasks.AcceptVideo(requestCtx, intent, unknownVideoCreate.UpstreamTaskID)
 					}
 					if err != nil {
-						tasks.MarkVideoUnknown(requestCtx, intent, unknownVideoCreate.UpstreamTaskID)
+						tasks.MarkVideoUnknownAfterError(requestCtx, intent, unknownVideoCreate.UpstreamTaskID, err)
 					}
 					reqLog.Warn("video.create_outcome_unknown", zap.String("task_ref", intent.Snapshot.ReconciliationID), zap.Int64("account_id", account.ID), zap.String("upstream_task_id", unknownVideoCreate.UpstreamTaskID), zap.Int("upstream_status", unknownVideoCreate.StatusCode), zap.Bool("bound", err == nil))
 				}

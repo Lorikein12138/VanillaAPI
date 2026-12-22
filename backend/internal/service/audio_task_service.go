@@ -462,7 +462,7 @@ func (s *AudioTaskService) RunOnce(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	if t.Snapshot.Video != nil && t.UpstreamID == "" {
-		if id := t.Snapshot.Video.CandidateID; id != "" {
+		if id := t.Snapshot.Video.CandidateID; id != "" && !t.Snapshot.Video.CandidateSourceConflict {
 			_, e := s.AcceptVideo(ctx, t, id)
 			if e != nil {
 				report("video_binding_failed")

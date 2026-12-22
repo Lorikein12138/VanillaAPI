@@ -155,6 +155,9 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 		value = change.Arm
 	case change.Unknown:
 		query = `snapshot=jsonb_set(jsonb_set(snapshot,'{Video,Unknown}','true'),'{Video,CandidateID}',to_jsonb($2::text)) WHERE state='pending' AND video_id IS NULL AND COALESCE(snapshot#>>'{Video,CandidateID}','')=''`
+		if change.SourceConflict {
+			query = `snapshot=jsonb_set(jsonb_set(jsonb_set(snapshot,'{Video,Unknown}','true'),'{Video,CandidateID}',to_jsonb($2::text)),'{Video,CandidateSourceConflict}','true') WHERE state='pending' AND video_id IS NULL AND COALESCE(snapshot#>>'{Video,CandidateID}','') IN ('',$2::text)`
+		}
 		value = change.CandidateID
 	case change.UpstreamID != "":
 		query = `video_upstream_id=$2::text, video_id=CASE WHEN EXISTS (
@@ -166,6 +169,9 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
 		if change.ForceAlias {
 			query = `video_upstream_id=$2::text,video_id='va-video-' || (snapshot->>'ReconciliationID')
  WHERE video_id IS NULL AND state='pending'`
+		}
+		if change.Decision == nil || change.Decision.Reason == "" {
+			query += ` AND snapshot#>>'{Video,CandidateSourceConflict}' IS DISTINCT FROM 'true'`
 		}
 		value = change.UpstreamID
 	case change.Observation != nil:

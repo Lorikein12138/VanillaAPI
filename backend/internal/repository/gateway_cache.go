@@ -266,7 +266,24 @@ var _ service.GatewayStickySessionRollbackCache = (*gatewayCache)(nil)
 const (
 	grokVideoPendingBillingPrefix = "grok_video_pending:"
 	grokVideoBilledPrefix         = "grok_video_billed:"
+	videoSourcePrefix             = "video_source:"
 )
+
+var claimVideoSourceScript = redis.NewScript(`
+local current = redis.call('GET', KEYS[1])
+if current and current ~= ARGV[1] then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+return 1
+`)
+
+func (c *gatewayCache) ClaimVideoSource(ctx context.Context, source, token string, ttl time.Duration) (bool, error) {
+	if c == nil || c.rdb == nil || source == "" || token == "" || ttl.Milliseconds() <= 0 {
+		return false, errors.New("invalid video source claim")
+	}
+	return claimVideoSourceScript.Run(ctx, c.rdb, []string{videoSourcePrefix + source}, token, ttl.Milliseconds()).Bool()
+}
 
 func (c *gatewayCache) SetGrokVideoPendingBilling(ctx context.Context, key string, payload []byte, ttl time.Duration) error {
 	if c == nil || c.rdb == nil {
