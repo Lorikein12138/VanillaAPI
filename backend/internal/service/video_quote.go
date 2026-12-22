@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -518,32 +517,7 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 	var firstFallback *VideoPriceSelection
 	for i, model := range models {
 		spec.Model = model
-		selection, err := resolver.ResolveVideoPricing(ctx, spec, gid, key.Group)
-		if endpoint == CompatibleVideoCreate {
-			if err != nil && !errors.Is(err, ErrVideoPriceNotFound) {
-				return nil, err
-			}
-			groupCard := matchVideoGroupModelPricing(ctx, key.Group, model)
-			if groupCard != nil && groupCard.BillingMode == BillingModePerRequest {
-				selection = SelectVideoCardPricing(groupCard, spec, PricingSourceGroup)
-				err = nil
-			}
-			if spec.Resolution == "" && selection.Matched && selection.Unit == VideoPricingUnitPerRequest {
-				var card *ChannelModelPricing
-				if selection.Source == PricingSourceGroup {
-					card = groupCard
-				} else if gid != nil {
-					card, err = resolver.lookupChannelPricingStrictNormalized(ctx, *gid, model)
-				}
-				if err != nil {
-					return nil, err
-				}
-				if card == nil || card.PerRequestPrice == nil || len(card.VideoRequestPriceTiers) > 0 {
-					return nil, ErrVideoPriceNotFound
-				}
-				selection.UnitPrice = *card.PerRequestPrice
-			}
-		}
+		selection, err := resolver.resolveVideoPricingForEndpoint(ctx, spec, gid, key.Group, endpoint)
 		if err != nil && !selection.HasRequestTiers {
 			return nil, err
 		}

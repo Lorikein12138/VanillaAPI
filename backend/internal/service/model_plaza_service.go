@@ -34,7 +34,12 @@ type PlazaModel struct {
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
-	TimePricing *TimePricingSchedule
+	TimePricing                   *TimePricingSchedule
+	VideoPricingEndpoint          string
+	VideoPriceReasoning           map[string]map[string]float64
+	CompatibleVideoPricing        *ChannelModelPricing
+	CompatibleVideoPriceReasoning map[string]map[string]float64
+	compatibleVideo               bool
 }
 
 // PlazaGroup 模型广场中以分组为顶层的条目。
@@ -268,6 +273,8 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		g := groupEnt[gid]
 		for j := range pg.Models {
 			// The paid price can use catalog prices as its billing base.
+			model := &pg.Models[j]
+			model.compatibleVideo = directories[gid].supportsCompatibleVideo(model.Platform, model.Name)
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
 			m := &pg.Models[j]
 			m.OriginalPriceSource = EffectiveModelPlazaPriceSource(g.ModelPlazaOriginalPriceSource)

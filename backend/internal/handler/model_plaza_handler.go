@@ -63,7 +63,11 @@ type modelPlazaModel struct {
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
-	TimePricing *modelPlazaTimePricing `json:"time_pricing,omitempty"`
+	TimePricing                   *modelPlazaTimePricing        `json:"time_pricing,omitempty"`
+	VideoPricingEndpoint          string                        `json:"video_pricing_endpoint,omitempty"`
+	VideoPriceReasoning           map[string]map[string]float64 `json:"video_price_reasoning,omitempty"`
+	CompatibleVideoPricing        *userSupportedModelPricing    `json:"compatible_video_pricing,omitempty"`
+	CompatibleVideoPriceReasoning map[string]map[string]float64 `json:"compatible_video_price_reasoning,omitempty"`
 }
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
@@ -213,15 +217,19 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 			currency = "USD"
 		}
 		models = append(models, modelPlazaModel{
-			OriginalLongContextBasis: string(m.OriginalLongContextBasis),
-			OriginalPriceSource:      source,
-			OriginalCurrency:         currency,
-			Name:                     m.Name,
-			Platform:                 m.Platform,
-			Pricing:                  toUserPricing(m.Pricing),
-			OriginalPricing:          toUserPricing(m.OriginalPricing),
-			LongContextBasis:         string(m.LongContextBasis),
-			TimePricing:              toModelPlazaTimePricing(m.TimePricing),
+			OriginalLongContextBasis:      string(m.OriginalLongContextBasis),
+			OriginalPriceSource:           source,
+			OriginalCurrency:              currency,
+			Name:                          m.Name,
+			Platform:                      m.Platform,
+			Pricing:                       toUserPricing(m.Pricing),
+			OriginalPricing:               toUserPricing(m.OriginalPricing),
+			LongContextBasis:              string(m.LongContextBasis),
+			TimePricing:                   toModelPlazaTimePricing(m.TimePricing),
+			VideoPricingEndpoint:          m.VideoPricingEndpoint,
+			VideoPriceReasoning:           m.VideoPriceReasoning,
+			CompatibleVideoPricing:        toUserPricing(m.CompatibleVideoPricing),
+			CompatibleVideoPriceReasoning: m.CompatibleVideoPriceReasoning,
 		})
 	}
 	dto := modelPlazaGroup{

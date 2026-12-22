@@ -1760,3 +1760,116 @@ func TestListPlazaGroups_VideoDurationTiersUseSettlementPrecedence(t *testing.T)
 		}
 	}
 }
+
+func TestListPlazaGroups_CompatibleVideoFixedOverrideAndLegacyEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name, platform, modelType string
+		compatible                bool
+		want                      float64
+	}{
+		{"composite", PlatformComposite, "video", true, 0.25},
+		{"unclassified", PlatformOpenAI, "", true, 0.25},
+		{"native", PlatformOpenAI, "video", false, 0.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := "video-model"
+			channel := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeVideo,
+				VideoRequestPriceTiers: []VideoRequestPriceTier{{PerRequestPrice: new(0.5)}}}
+			group := Group{ID: 10, Platform: tc.platform, ModelType: tc.modelType, ModelPricing: []ChannelModelPricing{{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModePerRequest, PerRequestPrice: new(0.25)}}}
+			service := newPlazaServiceWithBilling([]Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{channel}}}, []Group{group}, map[int64]string{10: tc.platform}, nil)
+			account := plazaMemberAccount(PlatformOpenAI, model)
+			account.Type = AccountTypeAPIKey
+			account.Credentials["base_url"] = "https://video.example.com"
+			account.Extra = map[string]any{OpenAIVideoGenerationsEnabledKey: tc.compatible}
+			service.accountRepo = &modelPlazaMembersRepoStub{accountsByGroup: map[int64][]Account{10: {account}}}
+			result, err := service.ListGroups(context.Background(), false)
+			require.NoError(t, err)
+			require.Len(t, result, 1)
+			selection := SelectVideoCardPricing(result[0].Models[0].Pricing, VideoPricingInput{Model: model, Resolution: "720p", DurationSeconds: 5}, "display")
+			require.True(t, selection.Matched)
+			require.Equal(t, tc.want, selection.UnitPrice)
+			if tc.compatible {
+				require.Equal(t, "/v1/video/generations", result[0].Models[0].VideoPricingEndpoint)
+			} else {
+				require.Empty(t, result[0].Models[0].VideoPricingEndpoint)
+			}
+		})
+	}
+}
+
+func TestListPlazaGroups_CompatibleVideoRejectsImplicitPrices(t *testing.T) {
+	model := "video-model"
+	for _, tc := range []struct {
+		name        string
+		groupCard   *ChannelModelPricing
+		compatible  bool
+		wantMissing bool
+	}{
+		{"compatible-partial", nil, true, true},
+		{"native-partial", nil, false, false},
+		{"compatible-shadowed", &ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeImage}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			channel := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeVideo, Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: new(0.0)}}}
+			group := Group{ID: 10, Platform: PlatformOpenAI}
+			if tc.groupCard != nil {
+				group.ModelPricing = []ChannelModelPricing{*tc.groupCard}
+			}
+			service := newPlazaServiceWithBilling([]Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{channel}}}, []Group{group}, map[int64]string{10: PlatformOpenAI}, nil)
+			account := plazaMemberAccount(PlatformOpenAI, model)
+			account.Type = AccountTypeAPIKey
+			account.Credentials["base_url"] = "https://video.example.com"
+			account.Extra = map[string]any{OpenAIVideoGenerationsEnabledKey: tc.compatible}
+			service.accountRepo = &modelPlazaMembersRepoStub{accountsByGroup: map[int64][]Account{10: {account}}}
+			result, err := service.ListGroups(context.Background(), false)
+			require.NoError(t, err)
+			pricing := result[0].Models[0].Pricing
+			missing := SelectVideoCardPricing(pricing, VideoPricingInput{Model: model, Resolution: "480p", DurationSeconds: 5}, "display")
+			require.Equal(t, !tc.wantMissing, missing.Matched)
+			if tc.groupCard == nil {
+				zero := SelectVideoCardPricing(pricing, VideoPricingInput{Model: model, Resolution: "720p", DurationSeconds: 5}, "display")
+				require.True(t, zero.Matched)
+				require.Zero(t, zero.UnitPrice)
+			}
+		})
+	}
+}
+
+func TestListPlazaGroups_VideoReasoningEffortFollowsPriceSource(t *testing.T) {
+	model := "mixed-video"
+	groupCard := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeVideo,
+		ReasoningEffortMultipliers: map[string]float64{"high": 2}, VideoRequestPriceTiers: []VideoRequestPriceTier{{Resolution: "720p", MaxDurationSeconds: new(5), PerRequestPrice: new(0.25)}}}
+	channel := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModeVideo,
+		ReasoningEffortMultipliers: map[string]float64{"high": 3}, VideoRequestPriceTiers: []VideoRequestPriceTier{{Resolution: "720p", MinDurationSeconds: 5, MaxDurationSeconds: new(10), PerRequestPrice: new(0.25)}}}
+	group := Group{ID: 10, Platform: PlatformOpenAI, ModelPricing: []ChannelModelPricing{groupCard}}
+	service := newPlazaServiceWithBilling([]Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{channel}}}, []Group{group}, map[int64]string{10: PlatformOpenAI}, nil)
+	result, err := service.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	pricing := result[0].Models[0].Pricing
+	require.Empty(t, pricing.ReasoningEffortMultipliers)
+	require.Len(t, pricing.VideoRequestPriceTiers, 2)
+	require.Equal(t, map[string]map[string]float64{"video-720p-0-5": {"high": 2}, "video-720p-5-10": {"high": 3}}, result[0].Models[0].VideoPriceReasoning)
+}
+
+func TestListPlazaGroups_CompatibleVideoSeparatesOtherRequestPricing(t *testing.T) {
+	model := "shared-request"
+	channel := ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{model, "ordinary-request"}, BillingMode: BillingModePerRequest, PerRequestPrice: new(0.5)}
+	group := Group{ID: 10, Platform: PlatformOpenAI, ModelPricing: []ChannelModelPricing{{Platform: PlatformOpenAI, Models: []string{model}, BillingMode: BillingModePerRequest, PerRequestPrice: new(0.25)}}}
+	service := newPlazaServiceWithBilling([]Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{channel}}}, []Group{group}, map[int64]string{10: PlatformOpenAI}, nil)
+	account := plazaMemberAccount(PlatformOpenAI, model)
+	account.Type = AccountTypeAPIKey
+	account.Credentials["base_url"] = "https://video.example.com"
+	account.Extra = map[string]any{OpenAIVideoGenerationsEnabledKey: true}
+	service.accountRepo = &modelPlazaMembersRepoStub{accountsByGroup: map[int64][]Account{10: {account, plazaMemberAccount(PlatformOpenAI, "ordinary-request")}}}
+	result, err := service.ListGroups(context.Background(), false)
+	require.NoError(t, err)
+	models := plazaModelsByName(result[0].Models)
+	ordinary := models["ordinary-request"]
+	require.Equal(t, BillingModePerRequest, ordinary.Pricing.BillingMode)
+	require.Nil(t, ordinary.CompatibleVideoPricing)
+	shared := models[model]
+	require.Equal(t, BillingModePerRequest, shared.Pricing.BillingMode)
+	require.NotNil(t, shared.CompatibleVideoPricing)
+	selection := SelectVideoCardPricing(shared.CompatibleVideoPricing, VideoPricingInput{Model: model, Resolution: "720p", DurationSeconds: 5}, "display")
+	require.Equal(t, 0.25, selection.UnitPrice)
+}

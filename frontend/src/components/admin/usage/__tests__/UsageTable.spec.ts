@@ -552,6 +552,42 @@ describe('admin UsageTable tooltip', () => {
     wrapper.unmount()
   })
 
+  it.each([undefined, 10])('omits inferred second price when actual video resolution is unknown (duration %s)', async (actualDuration) => {
+    const row = { ...baseImageRow, image_count: 0, billing_mode: 'video', video_count: 2,
+      video_pricing_unit: 'per_second' as const, video_resolution: '768p', video_duration_seconds: 10,
+      video_request_resolution: '768p', video_request_duration_seconds: 10, video_actual_duration_seconds: actualDuration,
+      total_cost: 2.5, actual_cost: 3.75, rate_multiplier: 1.5,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    const triggers = wrapper.findAll('.group.relative')
+    await triggers[triggers.length - 1].trigger('mouseenter')
+    expect(wrapper.text()).toContain('768p · 10 seconds')
+    expect(wrapper.text()).toContain('$2.50000000')
+    expect(wrapper.text()).not.toContain('$0.12500000')
+    wrapper.unmount()
+  })
+
+  it('uses uniform actual duration instead of requested duration for the second price', async () => {
+    const row = { ...baseImageRow, image_count: 0, billing_mode: 'video', video_count: 2,
+      video_pricing_unit: 'per_second' as const, video_resolution: '768p', video_duration_seconds: 10,
+      video_request_resolution: '768p', video_request_duration_seconds: 10, video_actual_resolution: '720p', video_actual_duration_seconds: 5,
+      total_cost: 1, actual_cost: 1.5, rate_multiplier: 1.5,
+    }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    const triggers = wrapper.findAll('.group.relative')
+    await triggers[triggers.length - 1].trigger('mouseenter')
+    expect(wrapper.text()).toContain('720p · 5 seconds')
+    expect(wrapper.text()).toContain('$0.10000000')
+    expect(wrapper.text()).not.toContain('$0.05000000')
+    wrapper.unmount()
+  })
+
   it('uses eight decimal places for missing cost values', async () => {
     const wrapper = mount(UsageTable, {
       props: {

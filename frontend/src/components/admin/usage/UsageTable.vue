@@ -161,7 +161,7 @@
         <template #cell-tokens="{ row }">
           <div v-if="(row.video_count ?? 0) > 0" class="flex flex-col gap-0.5">
             <span class="font-medium tabular-nums text-gray-900 dark:text-white">{{ t('usage.videoCount', { count: row.video_count }) }}</span>
-            <span class="text-xs text-gray-500 dark:text-gray-400">{{ videoSpec(row.video_resolution, row.video_duration_seconds) }}</span>
+            <span class="text-xs text-gray-500 dark:text-gray-400">{{ row.video_pricing_unit ? videoSpec(row.video_actual_resolution, row.video_actual_duration_seconds) : videoSpec(row.video_resolution, row.video_duration_seconds) }}</span>
           </div>
           <div v-else-if="row.billing_mode === BILLING_MODE_AUDIO" class="flex flex-col gap-0.5">
             <span class="font-medium tabular-nums text-gray-900 dark:text-white">
@@ -694,7 +694,8 @@ function videoSpec(resolution?: string | null, duration?: number | null): string
 
 function videoUnitPrice(row: AdminUsageLog): number | null {
   if (!row.video_pricing_unit || !row.video_count) return null
-  const quantity = row.video_pricing_unit === 'per_request' ? row.video_count : row.video_count * (row.video_duration_seconds ?? 0)
+  if (row.video_pricing_unit === 'per_second' && (!row.video_actual_resolution || !row.video_actual_duration_seconds)) return null
+  const quantity = row.video_pricing_unit === 'per_request' ? row.video_count : row.video_count * (row.video_actual_duration_seconds ?? 0)
   return quantity > 0 ? row.total_cost / quantity : null
 }
 

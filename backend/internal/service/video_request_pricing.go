@@ -190,6 +190,10 @@ func matchVideoRequestPriceTier(tiers []VideoRequestPriceTier, resolution string
 // ResolveVideoPricing applies the existing model matcher and video-specific
 // precedence, where an unmatched duration tier requires an explicit fallback.
 func (r *ModelPricingResolver) ResolveVideoPricing(ctx context.Context, input VideoPricingInput, groupID *int64, group *Group) (VideoPriceSelection, error) {
+	return r.resolveVideoPricingForEndpoint(ctx, input, groupID, group, "")
+}
+
+func (r *ModelPricingResolver) resolveVideoPricingForEndpoint(ctx context.Context, input VideoPricingInput, groupID *int64, group *Group, endpoint GrokMediaEndpoint) (VideoPriceSelection, error) {
 	var channel *ChannelModelPricing
 	if groupID != nil {
 		var err error
@@ -198,7 +202,32 @@ func (r *ModelPricingResolver) ResolveVideoPricing(ctx context.Context, input Vi
 			return VideoPriceSelection{}, err
 		}
 	}
-	return r.billingService.selectVideoPricing(ctx, input, group, channel)
+	return r.billingService.selectVideoPricingForEndpoint(ctx, input, group, channel, endpoint)
+}
+
+// selectVideoPricingForEndpoint applies the compatible endpoint's fixed group
+// pricing and its requirements for omitted resolution, shared by quote and plaza.
+func (s *BillingService) selectVideoPricingForEndpoint(ctx context.Context, input VideoPricingInput, group *Group, channel *ChannelModelPricing, endpoint GrokMediaEndpoint) (VideoPriceSelection, error) {
+	selection, err := s.selectVideoPricing(ctx, input, group, channel)
+	if endpoint != CompatibleVideoCreate {
+		return selection, err
+	}
+	groupCard := matchVideoGroupModelPricing(ctx, group, input.Model)
+	if groupCard != nil && groupCard.BillingMode == BillingModePerRequest {
+		selection = SelectVideoCardPricing(groupCard, input, PricingSourceGroup)
+		err = nil
+	}
+	if input.Resolution == "" && selection.Matched && selection.Unit == VideoPricingUnitPerRequest {
+		card := channel
+		if selection.Source == PricingSourceGroup {
+			card = groupCard
+		}
+		if card == nil || card.PerRequestPrice == nil || len(card.VideoRequestPriceTiers) > 0 {
+			return VideoPriceSelection{}, ErrVideoPriceNotFound
+		}
+		selection.UnitPrice = *card.PerRequestPrice
+	}
+	return selection, err
 }
 
 // matchVideoGroupModelPricing orders the applicable platform cards before

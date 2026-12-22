@@ -50,6 +50,17 @@ func (d *plazaGroupDirectory) allows(platform, model string) bool {
 		(!d.allowlist.Enabled || plazaDisplayPatternAllows(d.allowlist.Models, model))
 }
 
+func (d *plazaGroupDirectory) supportsCompatibleVideo(platform, model string) bool {
+	for i := range d.accounts {
+		account := &d.accounts[i]
+		if account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) &&
+			plazaDisplayPatternAllows(plazaAccountModelPatterns(account, platform), model) {
+			return true
+		}
+	}
+	return false
+}
+
 // declares 报告组内成员是否为 platform 下的 model 提供来源声明。无成员时任何候选都不满足。
 func (d *plazaGroupDirectory) declares(platform, model string) bool {
 	patterns, ok := d.patterns[platform]

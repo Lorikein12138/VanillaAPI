@@ -91,6 +91,33 @@ describe('PlazaModelCards', () => {
     expect(paid.get(price('second-default')).text()).toContain('$0.075')
   })
 
+  it('shows the endpoint scope and reasoning multiplier beside each effective video price', async () => {
+    const model = tokenModel({ name: 'video-mixed', platform: 'openai', video_pricing_endpoint: '/v1/video/generations' })
+    model.pricing = { ...model.pricing!, billing_mode: 'video', video_request_price_tiers: [
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.25 },
+      { resolution: '720p', min_duration_seconds: 5, max_duration_seconds: 10, per_request_price: 0.25 }
+    ] }
+    model.video_price_reasoning = { 'video-720p-0-5': { high: 2 }, 'video-720p-5-10': { high: 3 } }
+    const wrapper = mountCards([model], 1)
+    expect(wrapper.text()).toContain('/v1/video/generations')
+    const dialog = await openDetails(wrapper)
+    expect(dialog.get(price('video-720p-0-5')).text()).toContain('high 2×')
+    expect(dialog.get(price('video-720p-5-10')).text()).toContain('high 3×')
+    expect(dialog.find(section('reasoning')).exists()).toBe(false)
+  })
+
+  it('keeps ordinary request pricing and adds separately scoped compatible video pricing', async () => {
+    const model = tokenModel({ name: 'request-model', platform: 'openai' })
+    model.pricing = { ...model.pricing!, billing_mode: 'per_request', per_request_price: 0.25 }
+    model.compatible_video_pricing = { ...model.pricing, billing_mode: 'video', per_request_price: null,
+      video_request_price_tiers: [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 0.25 }] }
+    const dialog = await openDetails(mountCards([model], 2, undefined, { videoRateIndependent: true, videoRateMultiplier: 3 }))
+    expect(dialog.get(section('paid')).text()).toContain('$0.50')
+    const video = dialog.get(section('compatible-video'))
+    expect(video.text()).toContain('/v1/video/generations')
+    expect(video.get(price('video-720p-0-')).text()).toContain('$0.75')
+  })
+
   it('ignores reference prices from legacy API responses', async () => {
     const model = { ...tokenModel(), official_pricing: { input_price: 987e-6 } }
     const dialog = await openDetails(mountCards([model], 1))
