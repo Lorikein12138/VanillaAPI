@@ -31,6 +31,9 @@ func TestVideoQuoteStrictRequestSpec(t *testing.T) {
 		{`{"duration":"5"}`, 0, "", true},
 		{`{"duration":16}`, 0, "", true},
 		{`{"resolution":"crazy"}`, 0, "", true},
+		{`{"duration":5,"resolution":"4k"}`, 0, "", true},
+		{`{"duration":5,"resolution":"2k"}`, 0, "", true},
+		{`{"duration":5,"resolution":"1088p"}`, 0, "", true},
 		{`{"duration":5,"duration":10}`, 0, "", true},
 		{`{"n":2}`, 0, "", true},
 	} {

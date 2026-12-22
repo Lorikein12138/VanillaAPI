@@ -572,7 +572,7 @@ func (s *ModelPlazaService) catalogOriginalPricing(ctx context.Context, m *Plaza
 	}
 	if mode == BillingModeVideo {
 		out := &ChannelModelPricing{BillingMode: BillingModeVideo, OriginalCurrency: "USD"}
-		for _, resolution := range plazaVideoResolutions {
+		for _, resolution := range nativeVideoBillingResolutions {
 			if price, ok := getDefaultGrokImagineVideoPrice(model, resolution); ok {
 				out.Intervals = append(out.Intervals, PricingInterval{TierLabel: resolution, PerRequestPrice: &price})
 			}

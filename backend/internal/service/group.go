@@ -245,7 +245,9 @@ func (g *Group) GetVideoPrice(resolution string) *float64 {
 	case VideoBillingResolution1440P:
 		return g.VideoPrice1440P
 	default:
-		return g.VideoPrice480P
+		// Extended resolutions are only available through model-specific prices.
+		// Unknown legacy values are normalized to 480p before entering this switch.
+		return nil
 	}
 }
 

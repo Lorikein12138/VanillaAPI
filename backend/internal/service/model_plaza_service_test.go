@@ -2056,3 +2056,23 @@ func TestListPlazaGroups_CompatibleVideoAccountAvailabilityConditions(t *testing
 		})
 	}
 }
+
+func TestListPlazaGroups_CompatibleVideoGrokLongDurationTier(t *testing.T) {
+	const model = "muse-video"
+	card := ChannelModelPricing{Platform: PlatformGrok, Models: []string{model}, BillingMode: BillingModeVideo, VideoRequestPriceTiers: []VideoRequestPriceTier{{MinDurationSeconds: 59, MaxDurationSeconds: new(60), PerRequestPrice: new(.25)}}}
+	group := Group{ID: 10, Platform: PlatformGrok, ModelType: "video"}
+	svc := newPlazaServiceWithBilling([]Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{10}, ModelPricing: []ChannelModelPricing{card}}}, []Group{group}, map[int64]string{10: PlatformGrok}, nil)
+	account := plazaMemberAccount(PlatformGrok, model)
+	account.Type = AccountTypeAPIKey
+	account.Credentials["base_url"] = "https://video.example.test"
+	account.Extra = map[string]any{OpenAIVideoGenerationsEnabledKey: true}
+	svc.accountRepo = &modelPlazaMembersRepoStub{accountsByGroup: map[int64][]Account{10: {account}}}
+	result, err := svc.ListGroups(t.Context(), false)
+	require.NoError(t, err)
+	video := plazaModelsByName(result[0].Models)[model]
+	require.Equal(t, "/v1/video/generations", video.VideoPricingEndpoint)
+	require.Len(t, video.Pricing.VideoRequestPriceTiers, 1)
+	require.Empty(t, video.Pricing.VideoRequestPriceTiers[0].Resolution)
+	require.Equal(t, 60, *video.Pricing.VideoRequestPriceTiers[0].MaxDurationSeconds)
+	require.Equal(t, .25, *video.Pricing.VideoRequestPriceTiers[0].PerRequestPrice)
+}

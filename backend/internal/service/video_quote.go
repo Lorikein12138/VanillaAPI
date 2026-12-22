@@ -10,6 +10,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -121,7 +122,7 @@ func parseVideoQuoteSpec(endpoint GrokMediaEndpoint, contentType string, body []
 		resolution = "480p"
 	}
 	resolution, ok := LookupVideoBillingResolution(resolution)
-	if !ok {
+	if !ok || !slices.Contains(nativeVideoBillingResolutions, resolution) {
 		return result, fmt.Errorf("invalid video resolution")
 	}
 	result.DurationSeconds = seconds
@@ -157,7 +158,7 @@ type VideoOutputBounds struct {
 func videoOutputBounds(endpoint GrokMediaEndpoint) VideoOutputBounds {
 	switch endpoint {
 	case GrokMediaEndpointVideosGenerations, GrokMediaEndpointVideosEdits, GrokMediaEndpointVideosExtensions:
-		return VideoOutputBounds{MaxDurationSeconds: 15, Resolutions: append([]string(nil), videoQuoteResolutions...)}
+		return VideoOutputBounds{MaxDurationSeconds: 15, Resolutions: append([]string(nil), nativeVideoBillingResolutions...)}
 	default:
 		return VideoOutputBounds{}
 	}
@@ -421,8 +422,6 @@ func admitVideoQuote(ctx context.Context, quote *VideoQuote) error {
 	return nil
 }
 
-var videoQuoteResolutions = []string{"480p", "720p", "768p", "960p", "1080p", "1440p"}
-
 func videoSecondPrices(card *ChannelModelPricing) map[string]float64 {
 	if card == nil {
 		return nil
@@ -669,11 +668,19 @@ func (q *VideoQuote) resolveAccountPricing(ctx context.Context, resolver *ModelP
 				return false
 			}
 			selection := SelectVideoCardPricing(card, q.Input, source)
-			if q.Endpoint == CompatibleVideoCreate && q.Input.Resolution == "" && selection.Matched {
-				if card.PerRequestPrice == nil || len(card.VideoRequestPriceTiers) > 0 || selection.Unit != VideoPricingUnitPerRequest {
-					return false
+			if q.Endpoint == CompatibleVideoCreate && q.Input.Resolution == "" {
+				var err error
+				selection, err = selectVideoPriceWithoutResolution(q.Input, func(spec VideoPricingInput) (VideoPriceSelection, error) {
+					return SelectVideoCardPricing(card, spec, source), nil
+				})
+				if err != nil {
+					// A configured media cost card whose resolution is unknown
+					// cannot be replaced with a different provider's fallback.
+					return card.BillingMode == BillingModeVideo || card.BillingMode == BillingModePerRequest || card.BillingMode == BillingModeImage
 				}
-				selection.UnitPrice = *card.PerRequestPrice
+			}
+			if selection.ConflictingIntervals {
+				return true
 			}
 			if selection.Matched {
 				q.AccountSelection = &selection
@@ -709,12 +716,13 @@ func (q *VideoQuote) resolveAccountPricing(ctx context.Context, resolver *ModelP
 			return nil
 		}
 	}
-	if price, ok := getDefaultGrokImagineVideoPrice(q.UpstreamModel, q.Input.Resolution); ok && account.Platform == PlatformGrok {
+	if price, ok := getDefaultGrokImagineVideoPrice(q.UpstreamModel, q.Input.Resolution); ok && account.Platform == PlatformGrok && q.Endpoint != CompatibleVideoCreate {
 		q.AccountSelection = &VideoPriceSelection{Matched: true, Unit: VideoPricingUnitPerSecond, UnitPrice: price, Source: PricingSourceFallback}
 		q.AccountSecondPrices = map[string]float64{}
-		for _, resolution := range videoQuoteResolutions {
-			p, _ := getDefaultGrokImagineVideoPrice(q.UpstreamModel, resolution)
-			q.AccountSecondPrices[resolution] = p
+		for _, resolution := range videoOutputBounds(q.Endpoint).Resolutions {
+			if p, ok := getDefaultGrokImagineVideoPrice(q.UpstreamModel, resolution); ok {
+				q.AccountSecondPrices[resolution] = p
+			}
 		}
 	}
 	return nil

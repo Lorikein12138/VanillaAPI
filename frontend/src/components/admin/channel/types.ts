@@ -21,7 +21,7 @@ export interface IntervalFormEntry {
   sort_order: number
 }
 
-export const VIDEO_RESOLUTIONS = ['480p', '720p', '768p', '960p', '1080p', '1440p'] as const
+export const VIDEO_RESOLUTIONS = ['360p', '480p', '608p', '720p', '768p', '896p', '960p', '1080p', '1088p', '1280p', '1440p', '2k', '2160p'] as const
 
 export interface VideoRequestTierFormEntry {
   resolution: string

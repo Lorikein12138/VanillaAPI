@@ -595,7 +595,7 @@ func (s *OpenAIGatewayService) IsCodexVideoReadBridgeEnabledForAPIKey(ctx contex
 	})
 }
 
-func resolveOpenAIVideoReadSchedulingModel(
+func resolveOpenAIVideoSchedulingModel(
 	ctx context.Context,
 	channelService *ChannelService,
 	groupID *int64,
@@ -681,7 +681,7 @@ func isOpenAIVideoReadModelUnsupportedForAccount(
 	account *Account,
 	requestedModel string,
 ) bool {
-	effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, channelService, groupID, account, requestedModel)
+	effectiveModel := resolveOpenAIVideoSchedulingModel(ctx, channelService, groupID, account, requestedModel)
 	if account == nil || effectiveModel == "" {
 		return false
 	}
@@ -738,7 +738,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadSparkModelUnsupported(ctx context.
 			continue
 		}
 		hasVideoAccount = true
-		effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, s.channelService, apiKey.GroupID, acc, requestedModel)
+		effectiveModel := resolveOpenAIVideoSchedulingModel(ctx, s.channelService, apiKey.GroupID, acc, requestedModel)
 		if !openAISchedulingModelSupported(ctx, acc, effectiveModel, false) && !openAISchedulingModelSupported(ctx, acc, requestedModel, false) {
 			continue
 		}
@@ -754,7 +754,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadSparkModelUnsupported(ctx context.
 		return sparkModel, true
 	}
 	probeAcc := &Account{Platform: PlatformOpenAI}
-	effectiveReqModel := resolveOpenAIVideoReadSchedulingModel(ctx, s.channelService, apiKey.GroupID, probeAcc, requestedModel)
+	effectiveReqModel := resolveOpenAIVideoSchedulingModel(ctx, s.channelService, apiKey.GroupID, probeAcc, requestedModel)
 	if hasVideoAccount && isCodexSparkModel(effectiveReqModel) {
 		return effectiveReqModel, true
 	}
@@ -783,7 +783,7 @@ func (s *OpenAIGatewayService) OpenAIVideoReadPlanToolUnsupported(ctx context.Co
 		if s.IsOpenAIOAuthRoutedToPlugin(acc) || !s.IsCodexVideoReadBridgeEnabled(ctx, acc, apiKey) {
 			continue
 		}
-		effectiveModel := resolveOpenAIVideoReadSchedulingModel(ctx, s.channelService, apiKey.GroupID, acc, requestedModel)
+		effectiveModel := resolveOpenAIVideoSchedulingModel(ctx, s.channelService, apiKey.GroupID, acc, requestedModel)
 		if !openAISchedulingModelSupported(ctx, acc, effectiveModel, false) && !openAISchedulingModelSupported(ctx, acc, requestedModel, false) {
 			continue
 		}

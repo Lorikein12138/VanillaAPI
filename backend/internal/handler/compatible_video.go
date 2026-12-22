@@ -18,7 +18,7 @@ func (h *OpenAIGatewayHandler) CompatibleVideoEvents(c *gin.Context) {
 }
 func (h *OpenAIGatewayHandler) handleCompatibleVideo(c *gin.Context, endpoint service.GrokMediaEndpoint) {
 	key, ok := middleware2.GetAPIKeyFromContext(c)
-	if !ok || key.Group == nil || (key.Group.Platform != service.PlatformOpenAI && key.Group.Platform != service.PlatformComposite) {
+	if !ok || key.Group == nil || (!service.IsCompatibleVideoPlatform(key.Group.Platform) && key.Group.Platform != service.PlatformComposite) {
 		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video API is not supported for this platform")
 		return
 	}

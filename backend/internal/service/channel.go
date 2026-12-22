@@ -374,6 +374,21 @@ func ValidateIntervals(intervals []PricingInterval, mode BillingMode) error {
 		}
 	}
 
+	// Video resolution aliases share a pricing tier, so conflicting
+	// equivalent labels cannot define different prices.
+	if mode == BillingModeVideo {
+		prices := make(map[string]float64)
+		for _, interval := range intervals {
+			resolution, ok := LookupVideoBillingResolution(interval.TierLabel)
+			if !ok || interval.PerRequestPrice == nil {
+				continue
+			}
+			if price, exists := prices[resolution]; exists && price != *interval.PerRequestPrice {
+				return fmt.Errorf("conflicting video interval prices for resolution %q", resolution)
+			}
+			prices[resolution] = *interval.PerRequestPrice
+		}
+	}
 	// per_request / image 模式按 tier_label 匹配，不做 token 区间重叠校验
 	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
 		return nil

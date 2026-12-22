@@ -286,3 +286,62 @@ func TestCompatibleVideoMappedModelsAndReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestCompatibleVideoGrokDurationTier(t *testing.T) {
+	for _, scenario := range []string{"grok", "composite-pool", "composite-target", "composite-detector"} {
+		t.Run(scenario, func(t *testing.T) {
+			groupPlatform := service.PlatformGrok
+			if scenario != "grok" {
+				groupPlatform = service.PlatformComposite
+			}
+			h, slots, _, u := newGrokMediaSlotHandler(t, false, false, service.PlatformGrok)
+			ledger := &testAudioLedger{}
+			service.NewAudioTaskService(ledger, h.gatewayService, h.apiKeyService)
+			for i := range u.accounts {
+				u.accounts[i].Credentials["base_url"] = "https://mock.test/v1"
+				u.accounts[i].Credentials["model_mapping"] = map[string]any{"video-muse": "muse-video"}
+				u.accounts[i].Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: i == 1}
+			}
+			posts, gets := 0, 0
+			u.call = func(req *http.Request, id int64) (*http.Response, error) {
+				require.Equal(t, int64(2), id)
+				if req.Method == http.MethodPost {
+					posts++
+					require.Equal(t, "/v1/video/generations", req.URL.Path)
+					return audioTaskResponse(`{"task_no":"job","status":"pending"}`)
+				}
+				gets++
+				require.Equal(t, "/v1/tasks/job", req.URL.Path)
+				return audioTaskResponse(`{"task_no":"job","status":"succeeded","output":{"video_url":"https://result.test/a.mp4"}}`)
+			}
+			c, w := compatibleVideoRequest(http.MethodPost, "/v1/video/generations", `{"model":"video-muse","duration":60}`)
+			key, _ := middleware.GetAPIKeyFromContext(c)
+			key.Group.Platform = groupPlatform
+			if scenario == "composite-pool" {
+				c.Request = c.Request.WithContext(service.WithCompositeCandidatePlatforms(c.Request.Context(), []string{service.PlatformOpenAI, service.PlatformGrok}))
+			} else if scenario == "composite-target" {
+				c.Request = c.Request.WithContext(service.WithResolvedTargetPlatform(c.Request.Context(), service.PlatformGrok))
+			} else if scenario == "composite-detector" {
+				c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), service.CompositeRouteDecision{Matched: true, Source: service.CompositeRouteSourceDetector, PublicModel: "video-muse", TargetPlatform: service.PlatformGemini}))
+			}
+			key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"video-muse"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{MinDurationSeconds: 59, MaxDurationSeconds: new(60), PerRequestPrice: new(.2)}}}}
+			h.CompatibleVideoGeneration(c)
+			require.Equal(t, 200, w.Code, w.Body.String())
+			require.Equal(t, 1, posts)
+			require.Equal(t, service.PlatformGrok, ledger.task.Snapshot.Video.AccountPlatform)
+			require.Equal(t, service.PlatformGrok, ledger.task.Snapshot.QuotaPlatform)
+			require.Equal(t, 60, ledger.task.Snapshot.Video.Quote.Input.DurationSeconds)
+			require.InDelta(t, .24, ledger.task.Snapshot.Video.Quote.ReservedAmount, 1e-8)
+			status, sw := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+			statusKey, _ := middleware.GetAPIKeyFromContext(status)
+			statusKey.Group.Platform = groupPlatform
+			h.CompatibleVideoStatus(status)
+			require.Equal(t, 200, sw.Code, sw.Body.String())
+			require.Equal(t, 1, gets)
+			require.Len(t, u.usage.created, 1)
+			log := <-u.usage.created
+			require.InDelta(t, .24, log.ActualCost, 1e-8)
+			slots.assertReleased(t)
+		})
+	}
+}

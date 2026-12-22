@@ -41,6 +41,10 @@
         </span>
       </div>
 
+      <p v-if="isCompatibleVideoAccount" class="text-sm text-gray-500 dark:text-gray-400">
+        {{ t('admin.accounts.openai.videoGenerationsTestHint') }}
+      </p>
+
       <!-- Grok: mode first, then optional model / mode params -->
       <div v-if="isGrokAccount" class="space-y-1.5">
         <label class="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -422,8 +426,9 @@ const uploadAudioDataURL = ref('')
 const uploadAudioName = ref('')
 const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
-const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
-const isGrokAccount = computed(() => props.account?.platform === 'grok')
+const isCompatibleVideoAccount = computed(() => props.account?.extra?.openai_video_generations_enabled === true)
+const isOpenAIAccount = computed(() => !isCompatibleVideoAccount.value && props.account?.platform === 'openai')
+const isGrokAccount = computed(() => !isCompatibleVideoAccount.value && props.account?.platform === 'grok')
 const openAITestModeOptions = computed(() => [
   { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
   { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
@@ -479,6 +484,7 @@ const supportsImageTest = computed(
 
 // Model select only when the mode needs a model.
 const showModelSelect = computed(() => {
+  if (isCompatibleVideoAccount.value) return false
   if (!isGrokAccount.value) return true
   return grokTestMode.value === 'text' || grokTestMode.value === 'image' || grokTestMode.value === 'video'
 })
@@ -498,6 +504,7 @@ const modelOptionsForMode = computed(() => {
 })
 
 const supportsPromptInput = computed(() => {
+  if (isCompatibleVideoAccount.value) return false
   if (!isGrokAccount.value) {
     return supportsImageTest.value
   }
@@ -652,6 +659,7 @@ const promptInputHint = computed(() => {
 })
 
 const testModeSummary = computed(() => {
+  if (isCompatibleVideoAccount.value) return t('admin.accounts.openai.videoGenerationsTestHint')
   if (isGrokAccount.value) {
     switch (grokTestMode.value) {
       case 'video':
@@ -676,6 +684,7 @@ const testModeSummary = computed(() => {
 
 const canStartTest = computed(() => {
   if (status.value === 'connecting') return false
+  if (isCompatibleVideoAccount.value) return true
   if (isGrokAccount.value) {
     if (
       grokTestMode.value === 'search' ||
@@ -742,7 +751,12 @@ watch(
       testMode.value = 'default'
       grokTestMode.value = 'text'
       resetState()
-      await loadAvailableModels()
+      if (isCompatibleVideoAccount.value) {
+        selectedModelId.value = ''
+        availableModels.value = []
+      } else {
+        await loadAvailableModels()
+      }
       if (isGrokAccount.value) {
         pickDefaultModelForMode()
         applyDefaultPromptForMode()
@@ -958,7 +972,9 @@ const handleEvent = (event: {
         addLine(t('admin.accounts.usingModel', { model: event.model }), 'text-cyan-400')
       }
       addLine(
-        isGrokAccount.value
+        isCompatibleVideoAccount.value
+          ? t('admin.accounts.openai.videoGenerationsTestHint')
+          : isGrokAccount.value
           ? grokTestMode.value === 'video'
             ? t('admin.accounts.sendingVideoRequest')
             : grokTestMode.value === 'image'

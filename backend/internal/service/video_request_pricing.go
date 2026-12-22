@@ -108,14 +108,15 @@ type VideoPricingInput struct {
 }
 
 type VideoPriceSelection struct {
-	Source              string
-	Unit                string
-	UnitPrice           float64
-	Tier                *VideoRequestPriceTier
-	Matched             bool
-	Explicit            bool
-	HasRequestTiers     bool
-	ReasoningMultiplier float64
+	Source               string
+	Unit                 string
+	UnitPrice            float64
+	Tier                 *VideoRequestPriceTier
+	Matched              bool
+	Explicit             bool
+	ConflictingIntervals bool `json:",omitempty"`
+	HasRequestTiers      bool
+	ReasoningMultiplier  float64
 }
 
 // SelectVideoCardPricing is shared by customer and account statistics pricing.
@@ -153,13 +154,23 @@ func SelectVideoCardPricing(card *ChannelModelPricing, input VideoPricingInput, 
 	}
 	// Legacy resolution tiers use TierLabel and a per-second price for video.
 	// Legacy per_request/image cards retain their fixed per-video price.
+	var intervalPrice *float64
 	for _, interval := range card.Intervals {
-		if interval.TierLabel == resolution && interval.PerRequestPrice != nil && validVideoUnitPrice(*interval.PerRequestPrice) {
-			selection.UnitPrice = *interval.PerRequestPrice
-			selection.Matched = true
-			selection.Explicit = true
+		label, valid := LookupVideoBillingResolution(interval.TierLabel)
+		if !valid || label != resolution || interval.PerRequestPrice == nil || !validVideoUnitPrice(*interval.PerRequestPrice) {
+			continue
+		}
+		if intervalPrice != nil && *intervalPrice != *interval.PerRequestPrice {
+			selection.ConflictingIntervals = true
 			return selection
 		}
+		intervalPrice = interval.PerRequestPrice
+	}
+	if intervalPrice != nil {
+		selection.UnitPrice = *intervalPrice
+		selection.Matched = true
+		selection.Explicit = true
+		return selection
 	}
 	if card.PerRequestPrice != nil && validVideoUnitPrice(*card.PerRequestPrice) {
 		selection.UnitPrice = *card.PerRequestPrice
@@ -208,6 +219,11 @@ func (r *ModelPricingResolver) resolveVideoPricingForEndpoint(ctx context.Contex
 // selectVideoPricingForEndpoint applies the compatible endpoint's fixed group
 // pricing and its requirements for omitted resolution, shared by quote and plaza.
 func (s *BillingService) selectVideoPricingForEndpoint(ctx context.Context, input VideoPricingInput, group *Group, channel *ChannelModelPricing, endpoint GrokMediaEndpoint) (VideoPriceSelection, error) {
+	if endpoint == CompatibleVideoCreate && input.Resolution == "" {
+		return selectVideoPriceWithoutResolution(input, func(spec VideoPricingInput) (VideoPriceSelection, error) {
+			return s.selectVideoPricingForEndpoint(ctx, spec, group, channel, endpoint)
+		})
+	}
 	selection, err := s.selectVideoPricing(ctx, input, group, channel)
 	if endpoint != CompatibleVideoCreate {
 		return selection, err
@@ -217,17 +233,37 @@ func (s *BillingService) selectVideoPricingForEndpoint(ctx context.Context, inpu
 		selection = SelectVideoCardPricing(groupCard, input, PricingSourceGroup)
 		err = nil
 	}
-	if input.Resolution == "" && selection.Matched && selection.Unit == VideoPricingUnitPerRequest {
-		card := channel
-		if selection.Source == PricingSourceGroup {
-			card = groupCard
+	return selection, err
+}
+
+// Without an explicit resolution, the provider chooses it. A quote is safe
+// only if all configured resolution choices have the same fixed price and any
+// matched duration tier applies independently of resolution.
+func selectVideoPriceWithoutResolution(input VideoPricingInput, resolve func(VideoPricingInput) (VideoPriceSelection, error)) (VideoPriceSelection, error) {
+	var first VideoPriceSelection
+	for i, resolution := range videoQuoteResolutions {
+		input.Resolution = resolution
+		price, err := resolve(input)
+		if err != nil {
+			return price, err
 		}
-		if card == nil || card.PerRequestPrice == nil || len(card.VideoRequestPriceTiers) > 0 {
+		if i == 0 {
+			first = price
+		}
+		// An unconfigured model can still try its other billing aliases.
+		// Never advance across aliases once a price card applies.
+		if price.Source == PricingSourceFallback && !price.Explicit && !price.HasRequestTiers &&
+			first.Source == PricingSourceFallback && !first.Explicit {
+			continue
+		}
+		if !price.Matched || !price.Explicit || price.Unit != VideoPricingUnitPerRequest ||
+			(price.Tier != nil && price.Tier.Resolution != "") ||
+			price.Source != first.Source || price.UnitPrice != first.UnitPrice ||
+			price.ReasoningMultiplier != first.ReasoningMultiplier || (price.Tier == nil) != (first.Tier == nil) {
 			return VideoPriceSelection{}, ErrVideoPriceNotFound
 		}
-		selection.UnitPrice = *card.PerRequestPrice
 	}
-	return selection, err
+	return first, nil
 }
 
 // matchVideoGroupModelPricing orders the applicable platform cards before
@@ -268,6 +304,9 @@ func (s *BillingService) selectVideoPricing(ctx context.Context, input VideoPric
 			return VideoPriceSelection{HasRequestTiers: true}, ErrVideoPriceNotFound
 		}
 	}
+	if groupSelection.ConflictingIntervals {
+		return groupSelection, ErrVideoPriceNotFound
+	}
 	if groupSelection.Matched {
 		groupSelection.HasRequestTiers = hasTiers
 		return groupSelection, nil
@@ -284,6 +323,9 @@ func (s *BillingService) selectVideoPricing(ctx context.Context, input VideoPric
 	// that behavior for legacy requests; the video-specific ladder can resolve
 	// independently when new tiers are configured.
 	if groupCard == nil || hasTiers {
+		if channelSelection.ConflictingIntervals {
+			return channelSelection, ErrVideoPriceNotFound
+		}
 		if channelSelection.Matched || (!hasTiers && channelSelection.Unit != "") {
 			channelSelection.Matched = true
 			channelSelection.HasRequestTiers = hasTiers

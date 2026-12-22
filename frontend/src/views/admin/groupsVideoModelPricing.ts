@@ -1,10 +1,17 @@
 export const grokVideoPriceResolutions = [
+  { key: '360p', label: '360p' },
   { key: '480p', label: '480p' },
+  { key: '608p', label: '608p' },
   { key: '720p', label: '720p' },
   { key: '768p', label: '768p' },
+  { key: '896p', label: '896p' },
   { key: '960p', label: '960p' },
   { key: '1080p', label: '1080p' },
-  { key: '1440p', label: '1440p' }
+  { key: '1088p', label: '1088p' },
+  { key: '1280p', label: '1280p' },
+  { key: '1440p', label: '1440p' },
+  { key: '2k', label: '2K' },
+  { key: '2160p', label: '2160p (4K)' }
 ] as const
 
 export const grokVideoPriceFamilies = [

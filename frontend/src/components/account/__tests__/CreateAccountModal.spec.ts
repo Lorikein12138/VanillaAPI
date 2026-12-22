@@ -402,9 +402,9 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.extra?.images_url_to_b64_json).toBe(true)
   })
 
-  it('enables compatible video independently of ordinary endpoint capabilities', async () => {
+  it.each(['OpenAI', 'Grok'])('enables compatible video on %s independently of ordinary endpoint capabilities', async (platform) => {
     const wrapper = mountModal()
-    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, platform)
     await selectButtonByText(wrapper, 'API Key')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('video account')
     await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')

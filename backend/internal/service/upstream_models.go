@@ -1236,6 +1236,9 @@ func buildOpenAIAPIKeyModelsRequest(ctx context.Context, account *Account, valid
 		)
 	}
 	apiKey := strings.TrimSpace(account.GetOpenAIProtocolAPIKey())
+	if account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) {
+		apiKey = strings.TrimSpace(account.GetCredential("api_key"))
+	}
 	if apiKey == "" {
 		return nil, newUpstreamModelSyncConfigError("No OpenAI API key is available", nil)
 	}
@@ -1243,6 +1246,9 @@ func buildOpenAIAPIKeyModelsRequest(ctx context.Context, account *Account, valid
 	// 协议感知：Anthropic 协议账号的凭证 base_url 指向 /anthropic 端点，模型
 	// 列表同步需使用 OpenAI 格式 base（供应商 × 模式默认）。
 	baseURL := account.GetOpenAIFormatBaseURL()
+	if account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) {
+		baseURL = account.GetCredential("base_url")
+	}
 	if strings.TrimSpace(baseURL) == "" {
 		if account.IsMultiProtocolAPIKey() {
 			return nil, newUpstreamModelSyncConfigError("No OpenAI base URL is configured for this account", nil)

@@ -29,8 +29,8 @@ func validateCompatibleVideoExtra(platform, accountType string, extra map[string
 	if !exists {
 		return nil
 	}
-	if v == true && (platform != PlatformOpenAI || accountType != AccountTypeAPIKey) {
-		return infraerrors.BadRequest("OPENAI_VIDEO_ACCOUNT_INVALID", "video generations requires an OpenAI API-key account")
+	if v == true && (!IsCompatibleVideoPlatform(platform) || accountType != AccountTypeAPIKey) {
+		return infraerrors.BadRequest("OPENAI_VIDEO_ACCOUNT_INVALID", "video generations requires an OpenAI or Grok API-key account")
 	}
 	if v != nil {
 		if _, ok := v.(bool); !ok {

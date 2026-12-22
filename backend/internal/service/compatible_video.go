@@ -29,8 +29,29 @@ func validCompatibleVideoBaseURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	return err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http") && u.RawQuery == "" && u.Fragment == ""
 }
+
+// IsCompatibleVideoPlatform identifies the account platforms that can opt into this protocol.
+func IsCompatibleVideoPlatform(platform string) bool {
+	return platform == PlatformOpenAI || platform == PlatformGrok
+}
+
+// The compatible endpoint uses its selected platform's channel mapping and
+// the account's own model mapping, independent of text-model family detection.
+func compatibleVideoSchedulingModelSupported(ctx context.Context, account *Account, requestedModel string) bool {
+	mapped := resolveOpenAIVideoSchedulingModel(ctx, nil, nil, account, requestedModel)
+	if !account.isModelMappingSupported(mapped) {
+		return false
+	}
+	if source, _ := CompositeRouteSourceFromContext(ctx); source == CompositeRouteSourceAccountPool {
+		if public, _ := RequestedPublicModelFromContext(ctx); public != "" {
+			return CompositeAccountMeetsClaimTier(ctx, account, public)
+		}
+	}
+	return true
+}
+
 func compatibleVideoPrincipal(a *Account) string {
-	if a == nil || a.Platform != PlatformOpenAI || a.Type != AccountTypeAPIKey {
+	if a == nil || !IsCompatibleVideoPlatform(a.Platform) || a.Type != AccountTypeAPIKey {
 		return ""
 	}
 	key := strings.TrimSpace(a.GetCredential("api_key"))

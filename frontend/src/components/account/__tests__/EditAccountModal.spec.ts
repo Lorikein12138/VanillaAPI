@@ -1198,8 +1198,9 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('images_url_to_b64_json')
   })
 
-  it('loads and disables compatible video independently of other extra settings', async () => {
+  it.each(['openai', 'grok'] as const)('loads and disables compatible video on %s independently of other extra settings', async (platform) => {
     const account = buildAccount()
+    account.platform = platform
     account.extra = { openai_video_generations_enabled: true, custom_marker_key: 'kept' }
     updateAccountMock.mockReset().mockResolvedValue(account)
     checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })

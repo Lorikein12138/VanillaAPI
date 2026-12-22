@@ -8,10 +8,7 @@ import (
 	"strconv"
 )
 
-var plazaVideoResolutions = []string{
-	VideoBillingResolution480P, VideoBillingResolution720P, VideoBillingResolution768P,
-	VideoBillingResolution960P, VideoBillingResolution1080P, VideoBillingResolution1440P,
-}
+var plazaVideoResolutions = videoQuoteResolutions
 
 // fillVideoDisplayPricing uses the same selection path as video settlement.
 // A video card's seconds fallback and its duration tiers can come from different
@@ -221,11 +218,21 @@ func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candid
 		}
 		return multipliers
 	}
+	edges := make([]int, 0, len(boundaries))
+	for edge := range boundaries {
+		edges = append(edges, edge)
+	}
+	sort.Ints(edges)
+	resolutions := plazaVideoResolutions
 	if endpoint == CompatibleVideoCreate {
-		// A fixed legacy request card may accept omitted specs, whereas a
-		// duration tier (even one with the same value) cannot. Compare these
-		// additional effective quote conditions before advertising a common price.
-		omitted := []VideoPricingInput{{}, {DurationSeconds: 1}}
+		// Compare every effective omitted-resolution duration interval between
+		// account routes, including long-duration-only rules.
+		omitted := []VideoPricingInput{{}}
+		for _, lower := range edges {
+			if lower < int(^uint(0)>>1) {
+				omitted = append(omitted, VideoPricingInput{DurationSeconds: lower + 1})
+			}
+		}
 		for _, resolution := range plazaVideoResolutions {
 			omitted = append(omitted, VideoPricingInput{Resolution: resolution})
 		}
@@ -235,15 +242,13 @@ func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candid
 				conditions.omittedSpecs = append(conditions.omittedSpecs, plazaVideoOmittedSpecPrice{input.Resolution, input.DurationSeconds, selection.UnitPrice, reasoningFor(input)})
 			}
 		}
+		resolutions = append(append([]string(nil), plazaVideoResolutions...), "")
+	} else {
+		resolutions = nativeVideoBillingResolutions
 	}
-	edges := make([]int, 0, len(boundaries))
-	for edge := range boundaries {
-		edges = append(edges, edge)
-	}
-	sort.Ints(edges)
 	reasoning := make(map[string]map[string]float64)
 	var tierReasoning []map[string]float64
-	for _, resolution := range plazaVideoResolutions {
+	for _, resolution := range resolutions {
 		var seconds *float64
 		var secondReasoning map[string]float64
 		for i, lower := range edges {
@@ -257,6 +262,16 @@ func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candid
 				continue
 			}
 			multipliers := reasoningFor(input)
+			// A duration-only compatible tier already describes every
+			// resolution where omission is safe. Publish one wildcard row.
+			if endpoint == CompatibleVideoCreate && selection.Tier != nil {
+				_, omitted, err := selectPrice(VideoPricingInput{DurationSeconds: input.DurationSeconds})
+				if resolution != "" && err == nil && omitted.Tier != nil && omitted.UnitPrice == selection.UnitPrice {
+					continue
+				}
+			} else if resolution == "" {
+				continue // legacy fixed cards retain their existing explicit display
+			}
 			price := selection.UnitPrice
 			if selection.Unit == VideoPricingUnitPerSecond {
 				seconds = &price
