@@ -39,7 +39,7 @@ type PlazaModel struct {
 	VideoPriceReasoning           map[string]map[string]float64
 	CompatibleVideoPricing        *ChannelModelPricing
 	CompatibleVideoPriceReasoning map[string]map[string]float64
-	compatibleVideo               bool
+	VideoPriceDependsOnAccount    bool
 }
 
 // PlazaGroup 模型广场中以分组为顶层的条目。
@@ -273,9 +273,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		g := groupEnt[gid]
 		for j := range pg.Models {
 			// The paid price can use catalog prices as its billing base.
-			model := &pg.Models[j]
-			model.compatibleVideo = directories[gid].supportsCompatibleVideo(model.Platform, model.Name)
-			s.fillDisplayPricing(ctx, &pg.Models[j], g)
+			s.fillDisplayPricing(ctx, &pg.Models[j], g, directories[gid])
 			m := &pg.Models[j]
 			m.OriginalPriceSource = EffectiveModelPlazaPriceSource(g.ModelPlazaOriginalPriceSource)
 			if m.OriginalPriceSource == ModelPlazaPriceSourceCatalog {
@@ -300,9 +298,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 // fillDisplayPricing 把模型的展示定价换成实收口径：
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
-func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
+func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group, directory *plazaGroupDirectory) {
 	referencePricing := m.Pricing
-	if s.fillVideoDisplayPricing(ctx, m, g) {
+	if s.fillVideoDisplayPricing(ctx, m, g, directory) {
 		return
 	}
 	if s.resolver != nil && s.resolver.channelService != nil {

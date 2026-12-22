@@ -27,7 +27,7 @@
         </p>
         <PlazaPriceFields :prices="prices" />
       </div>
-      <p v-else class="my-3 text-xs text-gray-500 dark:text-dark-400">{{ t('modelPlaza.detail.noPricing') }}</p>
+      <p v-else class="my-3 text-xs text-gray-500 dark:text-dark-400">{{ t(model.video_pricing_endpoint && model.video_price_depends_on_account ? 'modelPlaza.detail.videoPriceDependsOnAccount' : 'modelPlaza.detail.noPricing') }}</p>
       <p v-if="model.video_pricing_endpoint || model.compatible_video_pricing" class="mb-2 break-all text-xs text-gray-500 dark:text-dark-300">
         {{ model.video_pricing_endpoint || t('modelPlaza.detail.compatibleVideoDetails') }}
       </p>
@@ -64,12 +64,12 @@
             <span class="font-mono font-semibold">{{ requestRate(selectedModel) }}x</span>
           </span>
         </header>
-        <p v-if="(section.id === 'paid' && selectedModel.video_pricing_endpoint) || section.id === 'compatible-video'" class="mb-2 text-xs text-gray-500 dark:text-dark-300">
-          {{ t('modelPlaza.detail.videoUnlistedUnavailable') }}
+        <p v-if="section.accountDependent || (section.id === 'paid' && selectedModel.video_pricing_endpoint) || section.id === 'compatible-video'" class="mb-2 text-xs text-gray-500 dark:text-dark-300">
+          {{ t(section.accountDependent ? 'modelPlaza.detail.videoPriceDependsOnAccount' : 'modelPlaza.detail.videoUnlistedUnavailable') }}
         </p>
-        <p v-if="!section.groups.length" class="text-xs text-gray-500 dark:text-dark-300">{{ t('modelPlaza.detail.noPricing') }}</p>
+        <p v-if="!section.groups.length && !section.accountDependent" class="text-xs text-gray-500 dark:text-dark-300">{{ t('modelPlaza.detail.noPricing') }}</p>
         <div
-          v-else
+          v-else-if="section.groups.length"
           role="region"
           :aria-label="section.title"
           :aria-description="section.hint || undefined"
@@ -396,6 +396,7 @@ interface PriceSection {
   paidUnit?: string
   unit?: string
   hint?: string
+  accountDependent?: boolean
   groups: PriceGroup[]
 }
 
@@ -628,6 +629,7 @@ const detailSections = computed(() => {
   const sections: PriceSection[] = [{
     id: 'paid',
     title: t('modelPlaza.detail.priceComparison'),
+    accountDependent: Boolean(model.video_pricing_endpoint && model.video_price_depends_on_account),
     ...comparisonUnits,
     originalUnit: catalogImageWithPaidTier ? originalCurrency + ' · ' + t('modelPlaza.detail.unspecifiedImageResolution') : comparisonUnits.originalUnit,
     paidUnit: catalogImageWithPaidTier ? paidCurrency + ' · ' + tierLabel(tiers[0]) : comparisonUnits.paidUnit,
@@ -650,6 +652,7 @@ const detailSections = computed(() => {
     sections.push({
       id: 'compatible-video',
       title: t('modelPlaza.detail.compatibleVideoPrice'),
+      accountDependent: model.video_price_depends_on_account,
       unit: '/v1/video/generations',
       hint: t('modelPlaza.detail.reasoningHint'),
       paidUnit: paidCurrency,

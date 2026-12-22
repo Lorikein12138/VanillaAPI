@@ -743,6 +743,7 @@ export default {
       priceComparison: 'Base pricing',
       compatibleVideoDetails: 'See details for compatible video pricing',
       compatibleVideoPrice: 'Compatible video generation pricing',
+      videoPriceDependsOnAccount: 'Price and available specifications depend on the quote for the selected account.',
       videoUnlistedUnavailable: 'Specifications without a matching configured price are unavailable. Reasoning multipliers shown in a price row apply to that row.',
       contextTiers: 'Context tiers',
       priceTiers: 'Price tiers',

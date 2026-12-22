@@ -476,14 +476,9 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 	if public, ok := RequestedPublicModelFromContext(ctx); ok {
 		original = public
 	}
-	preferred := original
+	billingModelSource := ""
 	if channel != nil {
-		switch channel.BillingModelSource {
-		case BillingModelSourceChannelMapped:
-			preferred = mapped
-		case BillingModelSourceUpstream:
-			preferred = upstream
-		}
+		billingModelSource = channel.BillingModelSource
 	}
 	spec, specErr := parseVideoQuoteSpec(endpoint, contentType, body)
 	wireModel := spec.Model
@@ -509,28 +504,18 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 	if resolver == nil {
 		resolver = NewModelPricingResolver(s.channelService, s.billingService)
 	}
-	models := usageBillingModelCandidates(preferred, upstream, mapped, original)
+	models := videoQuoteBillingModels(billingModelSource, original, mapped, upstream)
 	hasAccountTiers, err := videoAccountHasRequestTiers(ctx, resolver, channel, key, account, models)
 	if err != nil {
 		return nil, err
 	}
-	var firstFallback *VideoPriceSelection
-	for i, model := range models {
+	if len(models) != 0 {
+		model, selection, err := selectVideoQuoteCustomerPrice(spec, models, func(input VideoPricingInput) (VideoPriceSelection, error) {
+			return resolver.resolveVideoPricingForEndpoint(ctx, input, gid, key.Group, endpoint)
+		})
 		spec.Model = model
-		selection, err := resolver.resolveVideoPricingForEndpoint(ctx, spec, gid, key.Group, endpoint)
 		if err != nil && !selection.HasRequestTiers {
 			return nil, err
-		}
-		if !selection.HasRequestTiers && selection.Source == PricingSourceFallback {
-			if firstFallback == nil {
-				firstFallback = &selection
-			}
-			if i < len(models)-1 {
-				continue
-			}
-			selection = *firstFallback
-			spec.Model = models[0]
-			model = spec.Model
 		}
 		if endpoint != CompatibleVideoCreate && !selection.HasRequestTiers && !hasAccountTiers {
 			return nil, nil
@@ -610,6 +595,41 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 		return q, nil
 	}
 	return nil, nil
+}
+
+func videoQuoteBillingModels(source, original, mapped, upstream string) []string {
+	preferred := original
+	switch source {
+	case BillingModelSourceChannelMapped:
+		preferred = mapped
+	case BillingModelSourceUpstream:
+		preferred = upstream
+	}
+	return usageBillingModelCandidates(preferred, upstream, mapped, original)
+}
+
+// A legacy catalog fallback may try another billing alias. A configured price
+// card (including an unmatched duration tier) ends the search for this quote.
+func selectVideoQuoteCustomerPrice(input VideoPricingInput, models []string, resolve func(VideoPricingInput) (VideoPriceSelection, error)) (string, VideoPriceSelection, error) {
+	var firstFallback *VideoPriceSelection
+	for i, model := range models {
+		input.Model = model
+		selection, err := resolve(input)
+		if err != nil && !selection.HasRequestTiers {
+			return model, selection, err
+		}
+		if !selection.HasRequestTiers && selection.Source == PricingSourceFallback {
+			if firstFallback == nil {
+				firstFallback = &selection
+			}
+			if i < len(models)-1 {
+				continue
+			}
+			return models[0], *firstFallback, err
+		}
+		return model, selection, err
+	}
+	return "", VideoPriceSelection{}, nil
 }
 
 func videoAccountHasRequestTiers(ctx context.Context, resolver *ModelPricingResolver, channel *Channel, key *APIKey, account *Account, models []string) (bool, error) {

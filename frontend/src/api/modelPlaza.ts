@@ -49,6 +49,7 @@ export interface PlazaModel {
   video_price_reasoning?: Record<string, Record<string, number>>
   compatible_video_pricing?: UserSupportedModelPricing
   compatible_video_price_reasoning?: Record<string, Record<string, number>>
+  video_price_depends_on_account?: boolean
 }
 
 export interface ModelPlazaGroup {

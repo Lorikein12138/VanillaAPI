@@ -118,6 +118,26 @@ describe('PlazaModelCards', () => {
     expect(video.get(price('video-720p-0-')).text()).toContain('$0.75')
   })
 
+  it.each([true, false])('discloses account-dependent compatible video pricing with primary video=%s', async (primary) => {
+    const model = tokenModel({ name: 'mapped-video', platform: 'openai' })
+    const emptyVideo = { ...model.pricing!, billing_mode: 'video' as const, per_request_price: null, intervals: [] }
+    Object.assign(model, { video_price_depends_on_account: true })
+    if (primary) {
+      model.pricing = emptyVideo
+      model.video_pricing_endpoint = '/v1/video/generations'
+    } else {
+      model.pricing = { ...model.pricing!, billing_mode: 'per_request', per_request_price: 0.25 }
+      model.compatible_video_pricing = emptyVideo
+    }
+    const wrapper = mountCards([model], 2)
+    if (primary) expect(wrapper.text()).toContain('modelPlaza.detail.videoPriceDependsOnAccount')
+    const dialog = await openDetails(wrapper)
+    const scoped = dialog.get(section(primary ? 'paid' : 'compatible-video'))
+    expect(scoped.text()).toContain('modelPlaza.detail.videoPriceDependsOnAccount')
+    expect(scoped.text()).not.toContain('modelPlaza.detail.noPricing')
+    if (!primary) expect(dialog.get(section('paid')).text()).toContain('$0.50')
+  })
+
   it('ignores reference prices from legacy API responses', async () => {
     const model = { ...tokenModel(), official_pricing: { input_price: 987e-6 } }
     const dialog = await openDetails(mountCards([model], 1))

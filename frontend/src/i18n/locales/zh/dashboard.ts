@@ -748,6 +748,7 @@ export default {
       priceComparison: '基础计价',
       compatibleVideoDetails: '兼容视频生成价格见详情',
       compatibleVideoPrice: '兼容视频生成价格',
+      videoPriceDependsOnAccount: '价格及可用规格取决于所调度账号的最终报价。',
       videoUnlistedUnavailable: '未匹配已配置价格的规格不可生成。各档标注的推理倍率仅适用于该档。',
       contextTiers: '上下文分档',
       priceTiers: '价格档位',

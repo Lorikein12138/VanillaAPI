@@ -68,6 +68,7 @@ type modelPlazaModel struct {
 	VideoPriceReasoning           map[string]map[string]float64 `json:"video_price_reasoning,omitempty"`
 	CompatibleVideoPricing        *userSupportedModelPricing    `json:"compatible_video_pricing,omitempty"`
 	CompatibleVideoPriceReasoning map[string]map[string]float64 `json:"compatible_video_price_reasoning,omitempty"`
+	VideoPriceDependsOnAccount    bool                          `json:"video_price_depends_on_account,omitempty"`
 }
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
@@ -230,6 +231,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 			VideoPriceReasoning:           m.VideoPriceReasoning,
 			CompatibleVideoPricing:        toUserPricing(m.CompatibleVideoPricing),
 			CompatibleVideoPriceReasoning: m.CompatibleVideoPriceReasoning,
+			VideoPriceDependsOnAccount:    m.VideoPriceDependsOnAccount,
 		})
 	}
 	dto := modelPlazaGroup{
