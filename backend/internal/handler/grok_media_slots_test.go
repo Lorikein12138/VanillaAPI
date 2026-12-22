@@ -119,15 +119,34 @@ func (s *grokMediaSlotsCache) assertReleased(t *testing.T) {
 }
 
 type grokMediaSlotBindings struct {
+	failPending bool
 	testutil.StubGatewayCache
-	owner   int64
-	writes  int
-	key     string
-	billed  map[string]bool
-	pending map[string][]byte
+	owner     int64
+	writes    int
+	key       string
+	billed    map[string]bool
+	pending   map[string][]byte
+	sourcesMu sync.Mutex
+	sources   map[string]string
+}
+
+func (s *grokMediaSlotBindings) ClaimVideoSource(_ context.Context, source, token string, _ time.Duration) (bool, error) {
+	s.sourcesMu.Lock()
+	defer s.sourcesMu.Unlock()
+	if s.sources == nil {
+		s.sources = make(map[string]string)
+	}
+	if current := s.sources[source]; current != "" && current != token {
+		return false, nil
+	}
+	s.sources[source] = token
+	return true, nil
 }
 
 func (s *grokMediaSlotBindings) SetGrokVideoPendingBilling(_ context.Context, key string, body []byte, _ time.Duration) error {
+	if s.failPending {
+		return errors.New("pending unavailable")
+	}
 	if s.pending == nil {
 		s.pending = make(map[string][]byte)
 	}
@@ -181,7 +200,10 @@ func (r grokMediaSlotRepo) GetByID(ctx context.Context, id int64) (*service.Acco
 	return r.openAIImagesFailoverAccountRepo.GetByID(ctx, id)
 }
 
+func (r grokMediaSlotRepo) UpdateExtra(context.Context, int64, map[string]any) error { return nil }
+
 type grokMediaSlotUpstream struct {
+	accounts []service.Account
 	service.HTTPUpstream
 	call  func(*http.Request, int64) (*http.Response, error)
 	calls int
@@ -200,6 +222,9 @@ func (p grokMediaSlotProber) ProbeMediaEligibility(ctx context.Context, id int64
 }
 
 func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...string) (*OpenAIGatewayHandler, *grokMediaSlotsCache, *grokMediaSlotBindings, *grokMediaSlotUpstream) {
+	return newGrokMediaSlotHandlerWithBilling(t, oauth, mismatch, nil, platforms...)
+}
+func newGrokMediaSlotHandlerWithBilling(t *testing.T, oauth, mismatch bool, cache *service.BillingCacheService, platforms ...string) (*OpenAIGatewayHandler, *grokMediaSlotsCache, *grokMediaSlotBindings, *grokMediaSlotUpstream) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	accounts := make([]service.Account, 3)
@@ -224,7 +249,7 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 	slots := &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
 	concurrency := service.NewConcurrencyService(slots)
 	bindings := &grokMediaSlotBindings{owner: 1}
-	upstream := &grokMediaSlotUpstream{call: func(*http.Request, int64) (*http.Response, error) {
+	upstream := &grokMediaSlotUpstream{accounts: accounts, call: func(*http.Request, int64) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}},
 			Body: io.NopCloser(strings.NewReader(`{"request_id":"task","status":"pending"}`))}, nil
 	}}
@@ -244,7 +269,7 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 	if len(platforms) > 1 {
 		channelService = service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{channels: []service.Channel{{ID: 1, Name: "audio", Status: service.StatusActive, GroupIDs: []int64{24}, BillingModelSource: service.BillingModelSourceRequested, RestrictModels: true, AccountStatsPricingRules: []service.AccountStatsPricingRule{{GroupIDs: []int64{24}, Pricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"channel-audio"}, BillingMode: service.BillingModeAudio, AudioSecondPrice: new(0.03), AudioReferenceVideoSecondPrice: new(0.09)}}}}, ModelMapping: map[string]map[string]string{service.PlatformOpenAI: {"audio-alias": "channel-audio"}}, ModelPricing: []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"audio-alias"}, BillingMode: service.BillingModeAudio, AudioSecondPrice: new(0.0375), AudioReferenceVideoSecondPrice: new(0.1125)}}}}, groupPlatforms: map[int64]string{24: service.PlatformOpenAI}}, nil, nil, nil, nil)
 	}
-	gateway := service.NewOpenAIGatewayService(repo, upstream.usage, nil, nil, nil, nil, bindings, cfg, nil, concurrency, billingService, nil, nil, upstream, &service.DeferredService{}, nil, provider, service.NewModelPricingResolver(channelService, billingService), channelService, nil, nil, nil)
+	gateway := service.NewOpenAIGatewayService(repo, upstream.usage, nil, nil, nil, nil, bindings, cfg, nil, concurrency, billingService, nil, cache, upstream, &service.DeferredService{}, nil, provider, service.NewModelPricingResolver(channelService, billingService), channelService, nil, nil, nil)
 	groupID := int64(24)
 	require.NoError(t, gateway.BindGrokMediaVideoRequestAccount(context.Background(), &groupID, "task", 10, 20, 1))
 	bindings.writes = 0
@@ -429,4 +454,172 @@ func TestGrokMediaVideoCompletionStillClaimsBillingOnce(t *testing.T) {
 		}
 	}
 	require.Len(t, bindings.billed, 1)
+}
+
+func TestGrokMediaVideoQuoteRejectsBeforePOST(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		profit   bool
+		duration string
+		status   int
+	}{
+		{"missing_duration_tier", false, "6", http.StatusBadRequest},
+		{"invalid_duration", false, "0", http.StatusBadRequest},
+		{"all_profit_vetoed", true, "5", http.StatusServiceUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
+			c, w := grokMediaSlotContext(t.Context(), true)
+			key, _ := middleware2.GetAPIKeyFromContext(c)
+			key.Group.ProfitControlEnabled = test.profit
+			key.Group.RateMultiplier = 2
+			key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{MaxDurationSeconds: new(5), PerRequestPrice: new(.1)}}}}
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/generations", strings.NewReader(`{"model":"grok-imagine-video","duration":`+test.duration+`}`))
+			c.Request.Header.Set("Content-Type", "application/json")
+			h.GrokVideoGeneration(c)
+			require.Equal(t, test.status, w.Code, w.Body.String())
+			require.Zero(t, upstream.calls)
+			slots.assertReleased(t)
+		})
+	}
+}
+
+func TestGrokMediaVideoTaskDurableBeforePOST(t *testing.T) {
+	h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
+	ledger := &testAudioLedger{transientBind: true, transientInsert: true}
+	service.NewAudioTaskService(ledger, h.gatewayService, nil)
+	c, w := grokMediaSlotContext(t.Context(), true)
+	key, _ := middleware2.GetAPIKeyFromContext(c)
+	key.Group.RateMultiplier = 1
+	key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: new(.1)}}}}
+	call := upstream.call
+	upstream.call = func(r *http.Request, id int64) (*http.Response, error) {
+		require.NotNil(t, ledger.task, "no durable intent before POST")
+		require.Empty(t, ledger.task.UpstreamID)
+		require.Equal(t, id, ledger.task.AccountID)
+		require.Empty(t, w.Body.String())
+		return call(r, id)
+	}
+	h.GrokVideoGeneration(c)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Equal(t, "task", ledger.task.UpstreamID)
+	require.Equal(t, "pending", ledger.task.State)
+	require.Equal(t, 1, upstream.calls)
+	slots.assertReleased(t)
+}
+
+func TestGrokMediaVideoQuoteAmbiguousCreateNeverReplays(t *testing.T) {
+	for _, scenario := range []string{"eof", "accepted_error", "server_error"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
+			ledger := &testAudioLedger{}
+			service.NewAudioTaskService(ledger, h.gatewayService, nil)
+			c, w := grokMediaSlotContext(t.Context(), true)
+			key, _ := middleware2.GetAPIKeyFromContext(c)
+			key.Group.RateMultiplier = 1
+			key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: new(.1)}}}}
+			upstream.call = func(*http.Request, int64) (*http.Response, error) {
+				if scenario == "eof" {
+					return nil, io.EOF
+				}
+				status, body := http.StatusBadGateway, `{"error":{"message":"upstream timeout"}}`
+				if scenario == "accepted_error" {
+					status, body = http.StatusTooManyRequests, `{"request_id":"task-accepted","error":{"message":"rate limited"}}`
+				}
+				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}
+			h.GrokVideoGeneration(c)
+			require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
+			require.Equal(t, 1, upstream.calls)
+			require.NotNil(t, ledger.task)
+			require.False(t, ledger.released)
+			if scenario == "accepted_error" {
+				require.Equal(t, "task-accepted", ledger.task.UpstreamID)
+			} else {
+				require.Empty(t, ledger.task.UpstreamID)
+			}
+			slots.assertReleased(t)
+		})
+	}
+}
+
+func TestGrokMediaVideoQuoteRejectedAttemptReleasesHoldBeforeRetry(t *testing.T) {
+	for _, same := range []bool{true, false} {
+		name := "switch"
+		if same {
+			name = "same_account"
+		}
+		t.Run(name, func(t *testing.T) {
+			cache := newHandlerInflightCache(10)
+			cfg := &config.Config{RunMode: config.RunModeStandard}
+			cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60}
+			billing := service.NewBillingCacheService(cache, &cachedBillingUserRepo{balance: 10}, nil, nil, nil, nil, cfg, nil)
+			t.Cleanup(billing.Stop)
+			h, slots, _, upstream := newGrokMediaSlotHandlerWithBilling(t, false, false, billing)
+			ledger := &testAudioLedger{}
+			service.NewAudioTaskService(ledger, h.gatewayService, nil)
+			h.billingCacheService = billing
+			c, w := grokMediaSlotContext(t.Context(), true)
+			key, _ := middleware2.GetAPIKeyFromContext(c)
+			key.Group.RateMultiplier = 1
+			price := new(.1)
+			key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{PerRequestPrice: price}}}}
+			var firstID int64
+			var firstHold string
+			upstream.call = func(req *http.Request, accountID int64) (*http.Response, error) {
+				cache.mu.Lock()
+				defer cache.mu.Unlock()
+				require.Len(t, cache.res, 1)
+				var id string
+				var amount float64
+				for id, amount = range cache.res {
+				}
+				if upstream.calls == 1 {
+					firstHold, firstID = id, accountID
+					require.Equal(t, .1, amount)
+					*price = .2
+					status, body := http.StatusUnprocessableEntity, `{"error":{"message":"failed to decode ModelInput"}}`
+					if same {
+						status, body = http.StatusTooManyRequests, `{"error":{"message":"The model is currently at capacity due to high demand"}}`
+					}
+					return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				}
+				require.NotEqual(t, firstHold, id)
+				require.Equal(t, .2, amount)
+				if same {
+					require.Equal(t, firstID, accountID)
+				} else {
+					require.NotEqual(t, firstID, accountID)
+				}
+				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"request_id":"accepted"}`))}, nil
+			}
+			h.GrokVideoGeneration(c)
+			events, _ := c.Get(service.OpsUpstreamErrorsKey)
+			require.Equal(t, 2, upstream.calls, "%s events=%v", w.Body.String(), events)
+			require.Equal(t, 200, w.Code, w.Body.String())
+			require.Equal(t, 1, cache.count())
+			require.True(t, ledger.released)
+			require.Len(t, ledger.tasks, 2)
+			slots.assertReleased(t)
+		})
+	}
+}
+
+func TestGrokMediaVideoQuoteInsufficientBoundedBalance(t *testing.T) {
+	h, slots, _, upstream := newGrokMediaSlotHandler(t, false, false)
+	cache := newHandlerInflightCache(1)
+	cfg := &config.Config{RunMode: config.RunModeStandard}
+	cfg.Billing.InflightReservation = config.InflightReservationConfig{Enabled: true, TTLSeconds: 60}
+	billing := service.NewBillingCacheService(cache, &cachedBillingUserRepo{balance: 1}, nil, nil, nil, nil, cfg, nil)
+	t.Cleanup(billing.Stop)
+	h.billingCacheService = billing
+	c, w := grokMediaSlotContext(t.Context(), true)
+	key, _ := middleware2.GetAPIKeyFromContext(c)
+	key.Group.RateMultiplier = 1
+	key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformGrok, Models: []string{"grok-imagine-video"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(.1), VideoRequestPriceTiers: []service.VideoRequestPriceTier{{MaxDurationSeconds: new(5), PerRequestPrice: new(.2)}}}}
+	h.GrokVideoGeneration(c)
+	require.Zero(t, upstream.calls, w.Body.String())
+	require.NotEqual(t, http.StatusOK, w.Code)
+	require.Zero(t, cache.count())
+	slots.assertReleased(t)
 }

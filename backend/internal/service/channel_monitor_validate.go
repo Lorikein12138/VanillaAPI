@@ -96,6 +96,8 @@ func validateAPIMode(provider, apiMode string) error {
 	switch apiMode {
 	case MonitorAPIModeChatCompletions:
 		return nil
+	case string(OpenAIEndpointCapabilityVideoGenerations):
+		return ErrChannelMonitorVideoProbeUnsupported
 	case MonitorAPIModeResponses:
 		if provider == "" || provider == MonitorProviderOpenAI {
 			return nil

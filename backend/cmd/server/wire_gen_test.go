@@ -254,6 +254,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 
 	require.NotPanics(t, func() {
 		fixture.cleanup()
+		fixture.cleanup() // idempotent across drain and final cleanup
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

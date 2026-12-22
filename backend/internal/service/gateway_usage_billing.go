@@ -53,10 +53,82 @@ type RecordUsageInput struct {
 	SessionID          string             // 客户端显式会话标识（session_id / X-Session-Id 等请求头），仅用于用量行会话关联
 	RequestPayloadHash string             // 请求体语义哈希，用于降低 request_id 误复用时的静默误去重风险
 	ForceCacheBilling  bool               // 强制缓存计费：将 input_tokens 转为 cache_read 计费（用于粘性会话切换）
+	CyberBlocked       bool               // 上游安全策略/Safeguard 命中：写入 request_type=cyber
 	APIKeyService      APIKeyQuotaUpdater // 可选：用于更新API Key配额
 	QuotaPlatform      string             // user×platform 配额计量平台：handler 在请求 ctx 内经 QuotaPlatform() 算定后传入（后扣运行在 worker 池 background ctx 上，取不到 ForcePlatform）
 
 	ChannelUsageFields // 渠道映射信息（由 handler 在 Forward 前解析）
+}
+
+// GatewayCyberPolicyUsageInput carries fields for recording a cyber/safeguard
+// usage row when GatewayService.Forward* exited with an error and nil result.
+type GatewayCyberPolicyUsageInput struct {
+	APIKey             *APIKey
+	Account            *Account
+	Subscription       *UserSubscription
+	QuotaPlatform      string
+	RequestID          string
+	Model              string
+	UpstreamModel      string
+	PricingAt          time.Time
+	Stream             bool
+	InputTokens        int
+	OutputTokens       int
+	InboundEndpoint    string
+	UpstreamEndpoint   string
+	UserAgent          string
+	IPAddress          string
+	SessionID          string
+	RequestPayloadHash string
+	APIKeyService      APIKeyQuotaUpdater
+	ChannelUsageFields
+}
+
+// RecordCyberPolicyUsageLog writes a request_type=cyber usage row on the
+// Anthropic/generic billing pipeline when an upstream safeguard rejection
+// terminated Forward before normal RecordUsage ran.
+func (s *GatewayService) RecordCyberPolicyUsageLog(ctx context.Context, in GatewayCyberPolicyUsageInput) {
+	if s == nil || in.APIKey == nil || in.APIKey.User == nil || in.Account == nil || strings.TrimSpace(in.Model) == "" {
+		return
+	}
+	upstreamModel := strings.TrimSpace(in.UpstreamModel)
+	if upstreamModel == "" {
+		if mapped := strings.TrimSpace(in.ChannelMappedModel); mapped != "" {
+			upstreamModel = in.Account.GetMappedModel(mapped)
+		} else {
+			upstreamModel = in.Account.GetMappedModel(in.Model)
+		}
+	}
+	result := &ForwardResult{
+		RequestID:     in.RequestID,
+		Model:         in.Model,
+		UpstreamModel: upstreamModel,
+		Stream:        in.Stream,
+		Usage: ClaudeUsage{
+			InputTokens:  in.InputTokens,
+			OutputTokens: in.OutputTokens,
+		},
+	}
+	if err := s.RecordUsage(ctx, &RecordUsageInput{
+		Result:             result,
+		APIKey:             in.APIKey,
+		User:               in.APIKey.User,
+		Account:            in.Account,
+		Subscription:       in.Subscription,
+		PricingAt:          in.PricingAt,
+		InboundEndpoint:    in.InboundEndpoint,
+		UpstreamEndpoint:   in.UpstreamEndpoint,
+		UserAgent:          in.UserAgent,
+		IPAddress:          in.IPAddress,
+		SessionID:          in.SessionID,
+		RequestPayloadHash: in.RequestPayloadHash,
+		CyberBlocked:       true,
+		APIKeyService:      in.APIKeyService,
+		QuotaPlatform:      in.QuotaPlatform,
+		ChannelUsageFields: in.ChannelUsageFields,
+	}); err != nil {
+		logger.LegacyPrintf("service.gateway", "cyber/safeguard usage record failed: request_id=%s err=%v", in.RequestID, err)
+	}
 }
 
 // APIKeyQuotaUpdater defines the interface for updating API Key quota and rate limit usage
@@ -89,9 +161,9 @@ type postUsageBillingParams struct {
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
 	SimpleModeKeyRateLimitOnly bool
-	// DurableAudioTask settles balance, subscription and key windows via
+	// DurableMediaTask settles balance, subscription and key windows via
 	// idempotent invalidation before the ledger releases its reservations.
-	DurableAudioTask bool
+	DurableMediaTask bool
 	cacheTarget      BillingCache
 	// DeductionKey identifies the committed billing request for balance-low
 	// notification dedup. It is set from the billing command so replays of the
@@ -355,8 +427,15 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	if p.shouldUpdateRateLimits() {
 		cmd.APIKeyRateLimitCost = p.Cost.ActualCost
 	}
-	if p.shouldUpdateAccountQuota() {
+	if usageLog != nil && usageLog.VideoPricingUnit != nil {
+		// Free customer tiers can still have a real upstream cost.
+		if usageLog.AccountStatsCost != nil && p.Account.SupportsAccountQuota() && p.Account.HasAnyQuotaLimit() {
+			cmd.AccountQuotaCost = *usageLog.AccountStatsCost * p.AccountRateMultiplier
+		}
+	} else if p.shouldUpdateAccountQuota() {
 		cmd.AccountQuotaCost = p.Cost.TotalCost * p.AccountRateMultiplier
+	}
+	if cmd.AccountQuotaCost > 0 {
 		cmd.AccountQuotaHasDailyLimit = p.Account.GetQuotaDailyLimit() > 0
 		cmd.AccountQuotaHasWeeklyLimit = p.Account.GetQuotaWeeklyLimit() > 0
 	}
@@ -384,7 +463,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		return true, nil
 	}
 
-	if !p.DurableAudioTask && !p.SimpleModeKeyRateLimitOnly && p.Cost.ActualCost > 0 {
+	if !p.DurableMediaTask && !p.SimpleModeKeyRateLimitOnly && p.Cost.ActualCost > 0 {
 		var groupID, keyID int64
 		if p.IsSubscriptionBill && p.APIKey.GroupID != nil {
 			groupID = *p.APIKey.GroupID
@@ -407,7 +486,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 
 	// A duplicate cannot tell whether the first writer exhausted the key
 	// and crashed before clearing its cached permissions.
-	if (result != nil && result.APIKeyQuotaExhausted) || (p.DurableAudioTask && cmd.APIKeyQuotaCost > 0) {
+	if (result != nil && result.APIKeyQuotaExhausted) || (p.DurableMediaTask && cmd.APIKeyQuotaCost > 0) {
 		if invalidator, ok := p.APIKeyService.(apiKeyAuthCacheInvalidator); ok && p.APIKey != nil && p.APIKey.Key != "" {
 			invalidator.InvalidateAuthCacheByKey(billingCtx, p.APIKey.Key)
 		}
@@ -443,7 +522,7 @@ func finalizePostUsageBilling(ctx context.Context, p *postUsageBillingParams, de
 
 	// An audio observer can invalidate and reload the committed SQL value
 	// before a queued (or even synchronous) delta runs. Never apply both.
-	if !p.DurableAudioTask {
+	if !p.DurableMediaTask {
 		if p.IsSubscriptionBill {
 			if p.Cost.ActualCost > 0 && p.User != nil && p.APIKey != nil && p.APIKey.GroupID != nil {
 				deps.billingCacheService.queueBillingDelta(cacheWriteTask{
@@ -735,6 +814,7 @@ func (s *GatewayService) RecordUsage(ctx context.Context, input *RecordUsageInpu
 		SessionID:          input.SessionID,
 		RequestPayloadHash: input.RequestPayloadHash,
 		ForceCacheBilling:  input.ForceCacheBilling,
+		CyberBlocked:       input.CyberBlocked,
 		APIKeyService:      input.APIKeyService,
 		QuotaPlatform:      input.QuotaPlatform,
 		ChannelUsageFields: input.ChannelUsageFields,
@@ -756,6 +836,7 @@ type recordUsageCoreInput struct {
 	SessionID          string
 	RequestPayloadHash string
 	ForceCacheBilling  bool
+	CyberBlocked       bool
 	APIKeyService      APIKeyQuotaUpdater
 	QuotaPlatform      string
 	ChannelUsageFields
@@ -1174,7 +1255,9 @@ func (s *GatewayService) calculateRecordUsageCost(
 		if !imageCountBillingApplies(apiKey, result.ImageEndpoint) {
 			if resolved := s.resolveChannelPricing(ctx, billingModel, apiKey); resolved != nil && resolved.Mode == BillingModeToken {
 				// resolved 来自分组价或渠道价，是管理员配置的最终价，不叠加上游端点价格倍数。
-				return s.calculateTokenCost(ctx, result, apiKey, billingModel, multiplier, pricingAt)
+				cost := s.calculateTokenCost(ctx, result, apiKey, billingModel, multiplier, pricingAt)
+				applyIndependentImageTokenRate(apiKey, cost, multiplier, imageMultiplier)
+				return cost
 			}
 		}
 		return s.calculateImageCost(ctx, result, apiKey, billingModel, imageMultiplier)
@@ -1558,6 +1641,16 @@ func (s *GatewayService) buildRecordUsageLog(
 ) *UsageLog {
 	durationMs := int(result.Duration.Milliseconds())
 	sentModel := upstreamSentModel(result.Model, result.UpstreamModel)
+	if result.geminiImageOutputObserved && result.ImageCount > 0 && result.Usage.ImageOutputTokens <= 0 &&
+		cost != nil && cost.BillingMode == string(BillingModeToken) {
+		slog.Warn("gemini_image_output_tokens_missing",
+			"account_id", account.ID,
+			"request_id", requestID,
+			"sent_model", sentModel,
+			"image_count", result.ImageCount,
+			"output_tokens", result.Usage.OutputTokens,
+		)
+	}
 	if result.UpstreamResponseModelConflict {
 		slog.Warn("upstream_response_model_conflict",
 			"platform", account.Platform,
@@ -1613,8 +1706,11 @@ func (s *GatewayService) buildRecordUsageLog(
 		SubscriptionID:           optionalSubscriptionID(subscription),
 		CreatedAt:                time.Now(),
 	}
-	if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
-		usageLog.RateMultiplier = imageMultiplier
+	if result.ImageCount > 0 {
+		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
+	}
+	if input.CyberBlocked {
+		usageLog.RequestType = RequestTypeCyberBlocked
 	}
 	if cost != nil {
 		usageLog.InputCost = cost.InputCost

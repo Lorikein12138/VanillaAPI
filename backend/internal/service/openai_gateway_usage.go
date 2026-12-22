@@ -170,9 +170,8 @@ func groupBillsOpenAIFastAtStandard(apiKey *APIKey, account *Account, serviceTie
 // 或绕过门禁写入」的无价 ollama_cloud 账号；三条都期望 0 行，均为可直接执行的
 // 完整语句，在【业务主库】accounts 表跑；命中处置与存量盘点（第 0 条）见完整
 // 迁移手册（运营文档）。已定价模型集合（22 名）取自 billing_service.go
-// fallbackPrices 的 ollama 条目：18 条字面名 + 家族兜底可计费的
-// kimi-k2.7-code / deepseek-v4.1-flash；查询里 regexp_replace 剥 :tag 的二级
-// 比对与两级查价同源。
+// 中 Ollama 模型可用的字面价卡（含 kimi-k2.7-code）及家族兜底；查询里
+// regexp_replace 剥 :tag 的二级比对与两级查价同源。
 //
 //	-- 1) model_mapping 目标值必须全部有价；期望 0 行（命中先甄别家族兜底
 //	--    误报，再补价或改 mapping）
@@ -312,7 +311,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if apiKey.GroupID != nil && apiKey.Group != nil {
 		multiplier = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, apiKey.Group.RateMultiplier)
 	}
-	// token 倍率叠加高峰因子（token 计费含图片 token，图片按次倍率不受影响）。
+	// token 倍率叠加高峰因子；独立生图倍率和图片按次倍率不受影响。
 	// 高峰因子按请求级 PricingAt 现算（与利润门 D 同源同刻，跨峰谷请求不中途
 	// 变价）；未装配 PricingAt 的路径回退记录时刻，保持既有行为。不并入上面的
 	// Resolve，以免污染 user:group 倍率缓存。
@@ -378,7 +377,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		pricingAt,
 	)
 	if err != nil {
-		if !isUsagePricingUnavailableError(err) {
+		if result.VideoQuote != nil || !isUsagePricingUnavailableError(err) {
 			return err
 		}
 		// 定价缺失回到既有的全平台 fail-open 设计：零成本落账 + Warn 告警。
@@ -470,6 +469,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
+	if result.VideoQuote != nil {
+		accountRateMultiplier = result.VideoQuote.AccountMultiplier
+	}
 	if result.AudioDurationMS > 0 && result.AudioQuotedAccountMultiplier != nil {
 		accountRateMultiplier = *result.AudioQuotedAccountMultiplier
 	}
@@ -482,7 +484,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	// Async Grok video: always use the stable task id for dedup (status + content polls
 	// share one bill). Context-local client/local IDs would otherwise create a new row
 	// per poll if Redis claim is lost.
-	if result.VideoCount > 0 {
+	if result.VideoQuote != nil {
+		requestID = result.RequestID
+	} else if result.VideoCount > 0 {
 		if stable := StableGrokVideoBillingRequestID(firstNonEmpty(
 			strings.TrimPrefix(strings.TrimSpace(result.RequestID), "grok-video:"),
 			strings.TrimSpace(result.ResponseID),
@@ -558,6 +562,34 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.VideoResolution = optionalTrimmedStringPtr(NormalizeVideoBillingResolutionOrDefault(result.VideoResolution))
 		videoDurationSeconds := NormalizeVideoBillingDurationSecondsOrDefault(result.VideoDurationSeconds)
 		usageLog.VideoDurationSeconds = &videoDurationSeconds
+		if q := result.VideoQuote; q != nil {
+			usageLog.VideoRequestResolution = optionalTrimmedStringPtr(q.Input.Resolution)
+			if q.Input.DurationSeconds > 0 {
+				usageLog.VideoRequestDurationSeconds = new(q.Input.DurationSeconds)
+			}
+			usageLog.VideoPricingUnit = new(q.Customer.Unit)
+			usageLog.VideoActualResolution = optionalTrimmedStringPtr(result.VideoResolution)
+			if result.VideoDurationSeconds > 0 {
+				usageLog.VideoActualDurationSeconds = new(result.VideoDurationSeconds)
+			}
+			usageLog.VideoResolution = usageLog.VideoRequestResolution
+			usageLog.VideoDurationSeconds = usageLog.VideoRequestDurationSeconds
+			if q.Customer.Unit == VideoPricingUnitPerSecond {
+				if usageLog.VideoActualResolution != nil {
+					usageLog.VideoResolution = usageLog.VideoActualResolution
+				}
+				if usageLog.VideoActualDurationSeconds != nil {
+					usageLog.VideoDurationSeconds = usageLog.VideoActualDurationSeconds
+				}
+			}
+			if tier := q.Customer.Tier; tier != nil {
+				maxSeconds := "*"
+				if tier.MaxDurationSeconds != nil {
+					maxSeconds = strconv.Itoa(*tier.MaxDurationSeconds)
+				}
+				usageLog.BillingTier = new(fmt.Sprintf("%s:(%d,%s]", firstNonEmpty(tier.Resolution, "*"), tier.MinDurationSeconds, maxSeconds))
+			}
+		}
 	}
 	if cost != nil {
 		usageLog.InputCost = cost.InputCost
@@ -572,13 +604,16 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	if isVideoUsage && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = videoMultiplier
+		if result.VideoQuote != nil {
+			usageLog.RateMultiplier = result.VideoQuote.Input.RateMultiplier
+		}
 	} else if result.AudioDurationMS > 0 {
 		usageLog.RateMultiplier = baseMultiplier
 		if result.AudioQuotedMultiplier != nil {
 			usageLog.RateMultiplier = *result.AudioQuotedMultiplier
 		}
-	} else if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
-		usageLog.RateMultiplier = imageMultiplier
+	} else if result.ImageCount > 0 {
+		usageLog.RateMultiplier = imageUsageRateMultiplier(apiKey, cost, multiplier, imageMultiplier)
 	} else {
 		usageLog.RateMultiplier = multiplier
 	}
@@ -633,7 +668,21 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）
-	if apiKey.GroupID != nil {
+	if result.VideoQuote != nil {
+		usageLog.AccountStatsCost = result.VideoQuote.AccountCost(result.VideoCount, result.VideoResolution, result.VideoDurationSeconds)
+		if q := result.VideoQuote; q.AccountSelection != nil && q.AccountSelection.Unit == VideoPricingUnitPerSecond && len(q.CompletedOutputs) == 0 && (result.VideoInvalidSpec || result.VideoDurationSeconds <= 0 || result.VideoResolution == "") {
+			usageLog.AccountStatsCost = nil
+		}
+		usageLog.AccountStatsCostUnknown = new(usageLog.AccountStatsCost == nil)
+		if usageLog.AccountStatsCost != nil {
+			usageLog.VideoProfitDeviation = new(result.VideoQuote.ProfitDeviation(cost.ActualCost, usageLog.AccountStatsCost))
+		}
+		if usageLog.AccountStatsCost == nil {
+			logger.LegacyPrintf("service.openai_gateway", "video account cost unknown, account_id=%d request_id=%s", account.ID, result.RequestID)
+		} else if result.VideoQuote.ProfitDeviation(cost.ActualCost, usageLog.AccountStatsCost) {
+			logger.LegacyPrintf("service.openai_gateway", "video account cost outside admitted profit threshold, account_id=%d request_id=%s", account.ID, result.RequestID)
+		}
+	} else if apiKey.GroupID != nil {
 		applyAccountStatsCostWithTurns(ctx, usageLog, s.channelService, s.billingService,
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			tokens, result.TurnUsages, cost.TotalCost, pricingAt,
@@ -650,7 +699,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
-		if result.AudioGeneration {
+		if result.AudioGeneration || result.VideoQuote != nil {
 			if _, err := s.usageLogRepo.Create(ctx, usageLog); err != nil {
 				return err
 			}
@@ -674,11 +723,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		APIKeyService:              input.APIKeyService,
 		Platform:                   quotaPlatform,
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
-		DurableAudioTask:           result.AudioGeneration,
+		DurableMediaTask:           result.AudioGeneration || result.VideoQuote != nil,
 	}, s.billingDeps(), s.usageBillingRepo)
 
 	if billingErr != nil {
-		if result.AudioDurationMS > 0 {
+		if result.AudioDurationMS > 0 || result.VideoQuote != nil {
 			return billingErr
 		}
 		if referenceFee > 0 {
@@ -691,9 +740,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
 		return billingErr
 	}
-	// Durable audio tasks retry this idempotent insert even when the financial
+	// Durable media tasks retry this idempotent insert even when the financial
 	// deduction already committed. A dropped best-effort log cannot close them.
-	if result.AudioGeneration {
+	if result.AudioGeneration || result.VideoQuote != nil {
 		_, err := s.usageLogRepo.Create(ctx, usageLog)
 		return err
 	}
@@ -785,6 +834,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		//（用户专属 > 分组 rate_multiplier > 系统默认），与分组表单的价格预览承诺一致。
 		return s.billingService.CalculateWebSearchCost(result.WebSearchCalls, webSearchPricePerCallFromAPIKey(apiKey), webSearchMultiplier), nil
 	}
+	if result != nil && result.VideoQuote != nil {
+		return s.billingService.CalculateCostUnified(CostInput{VideoQuote: result.VideoQuote, RequestCount: result.VideoCount, SizeTier: result.VideoResolution, VideoDurationSeconds: result.VideoDurationSeconds})
+	}
 	if isGrokVideoUsageResult(result, billingModels) {
 		if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved == nil || resolved.Mode != BillingModeToken {
 			return s.calculateOpenAIVideoCost(ctx, billingModel, apiKey, result, videoMultiplier), nil
@@ -845,6 +897,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 			}
 			lastErr = err
 		}
+	}
+	if result != nil && result.ImageCount > 0 {
+		applyIndependentImageTokenRate(apiKey, tokenCost, multiplier, imageMultiplier)
 	}
 	// Search surcharge is additive. Never let a zero/default search cost mask a
 	// real token-pricing failure for requests that attempted token billing.

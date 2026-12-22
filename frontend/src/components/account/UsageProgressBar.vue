@@ -13,7 +13,7 @@
           {{ formatTokens }}
         </span>
         <span class="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800" :title="t('usage.accountBilled')">
-          A {{ getSiteCurrencySymbol() }}{{ formatAccountCost }}
+          A {{ getSiteCurrencySymbol() }}{{ formatAccountCost }} <span v-if="windowStats?.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: windowStats.account_cost_unknown_count }) }})</span>
         </span>
         <span
           v-if="windowStats?.user_cost != null"

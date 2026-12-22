@@ -26,7 +26,7 @@
             {{ getSiteCurrencySymbol() }}{{ formatCost(user.actual_cost) }}
           </td>
           <td v-if="showAccountCost" class="py-1 text-right text-orange-500 dark:text-orange-400">
-            {{ getSiteCurrencySymbol() }}{{ formatCost(user.account_cost) }}
+            {{ getSiteCurrencySymbol() }}{{ formatCost(user.account_cost) }} <span v-if="user.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: user.account_cost_unknown_count }) }})</span>
           </td>
           <td class="py-1 pr-1 text-right text-gray-400 dark:text-gray-500">
             {{ getSiteCurrencySymbol() }}{{ formatCost(user.cost) }}

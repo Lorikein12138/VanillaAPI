@@ -146,7 +146,7 @@
                   {{ getSiteCurrencySymbol() }}{{ formatCost(model.actual_cost) }}
                 </td>
                 <td v-if="showAccountCost" class="py-1.5 text-right text-orange-500 dark:text-orange-400">
-                  {{ getSiteCurrencySymbol() }}{{ formatCost(model.account_cost) }}
+                  {{ getSiteCurrencySymbol() }}{{ formatCost(model.account_cost) }} <span v-if="model.account_cost_unknown_count">({{ t('usage.accountCostsUnknown', { count: model.account_cost_unknown_count }) }})</span>
                 </td>
                 <td class="py-1.5 text-right text-gray-400 dark:text-gray-500">
                   {{ getSiteCurrencySymbol() }}{{ formatCost(model.cost) }}

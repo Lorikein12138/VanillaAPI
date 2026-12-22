@@ -69,22 +69,23 @@ type userAvailableGroup struct {
 
 // userSupportedModelPricing 用户可见的定价字段白名单。
 type userSupportedModelPricing struct {
-	BillingMode                    string                   `json:"billing_mode"`
-	InputPrice                     *float64                 `json:"input_price"`
-	OutputPrice                    *float64                 `json:"output_price"`
-	CacheWritePrice                *float64                 `json:"cache_write_price"`
-	CacheWrite1hPrice              *float64                 `json:"cache_write_1h_price"`
-	CacheWrite12hPrice             *float64                 `json:"cache_write_12h_price"`
-	CacheReadPrice                 *float64                 `json:"cache_read_price"`
-	ReasoningEffortMultipliers     map[string]float64       `json:"reasoning_effort_multipliers,omitempty"`
-	ImageInputPrice                *float64                 `json:"image_input_price"`
-	ImageOutputPrice               *float64                 `json:"image_output_price"`
-	FreeReferenceImages            *int                     `json:"free_reference_images,omitempty"`
-	ExcessImagePrice               *float64                 `json:"excess_image_price,omitempty"`
-	AudioSecondPrice               *float64                 `json:"audio_second_price,omitempty"`
-	AudioReferenceVideoSecondPrice *float64                 `json:"audio_reference_video_second_price,omitempty"`
-	PerRequestPrice                *float64                 `json:"per_request_price"`
-	Intervals                      []userPricingIntervalDTO `json:"intervals"`
+	VideoRequestPriceTiers         []service.VideoRequestPriceTier `json:"video_request_price_tiers,omitempty"`
+	BillingMode                    string                          `json:"billing_mode"`
+	InputPrice                     *float64                        `json:"input_price"`
+	OutputPrice                    *float64                        `json:"output_price"`
+	CacheWritePrice                *float64                        `json:"cache_write_price"`
+	CacheWrite1hPrice              *float64                        `json:"cache_write_1h_price"`
+	CacheWrite12hPrice             *float64                        `json:"cache_write_12h_price"`
+	CacheReadPrice                 *float64                        `json:"cache_read_price"`
+	ReasoningEffortMultipliers     map[string]float64              `json:"reasoning_effort_multipliers,omitempty"`
+	ImageInputPrice                *float64                        `json:"image_input_price"`
+	ImageOutputPrice               *float64                        `json:"image_output_price"`
+	FreeReferenceImages            *int                            `json:"free_reference_images,omitempty"`
+	ExcessImagePrice               *float64                        `json:"excess_image_price,omitempty"`
+	AudioSecondPrice               *float64                        `json:"audio_second_price,omitempty"`
+	AudioReferenceVideoSecondPrice *float64                        `json:"audio_reference_video_second_price,omitempty"`
+	PerRequestPrice                *float64                        `json:"per_request_price"`
+	Intervals                      []userPricingIntervalDTO        `json:"intervals"`
 }
 
 // userPricingIntervalDTO 定价区间白名单（去掉内部 ID、SortOrder 等前端不渲染的字段）。
@@ -352,6 +353,7 @@ func toUserPricing(p *service.ChannelModelPricing) *userSupportedModelPricing {
 		billingMode = string(service.BillingModeToken)
 	}
 	return &userSupportedModelPricing{
+		VideoRequestPriceTiers:         p.VideoRequestPriceTiers,
 		BillingMode:                    billingMode,
 		InputPrice:                     p.InputPrice,
 		OutputPrice:                    p.OutputPrice,

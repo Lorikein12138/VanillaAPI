@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PricingEntryCard from '../PricingEntryCard.vue'
-import type { PricingFormEntry } from '../types'
+import { formVideoTiersToAPI, validateVideoTiers, type PricingFormEntry } from '../types'
 import channelsAPI from '@/api/admin/channels'
 
 vi.mock('@/api/admin/channels', () => ({
@@ -191,5 +191,39 @@ describe('PricingEntryCard request multipliers', () => {
     await flushPromises()
     expect(channelsAPI.getModelDefaultPricing).not.toHaveBeenCalled()
     expect(wrapper.emitted('update')!.at(-1)![0]).toMatchObject({ input_price: null, output_price: null })
+  })
+})
+
+
+describe('video request tiers', () => {
+  it('preserves zero and accepts adjacent intervals with resolution-specific precedence', () => {
+    const entry = { ...createEntry('video'), video_request_price_tiers: [
+      { resolution: '', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '0' },
+      { resolution: '', min_duration_seconds: 5, max_duration_seconds: '', per_request_price: '0.25' },
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '0.40' },
+    ] }
+    expect(validateVideoTiers(entry, key => key)).toBeNull()
+    expect(formVideoTiersToAPI(entry)).toEqual([
+      { resolution: '', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0 },
+      { resolution: '', min_duration_seconds: 5, max_duration_seconds: null, per_request_price: 0.25 },
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.40 },
+    ])
+    entry.video_request_price_tiers[1].min_duration_seconds = 4
+    expect(validateVideoTiers(entry, key => key)).toBe('admin.channels.form.videoTierOverlap')
+    entry.video_request_price_tiers[1].min_duration_seconds = 5
+    entry.video_request_price_tiers[1].per_request_price = ''
+    expect(validateVideoTiers(entry, key => key)).toBe('admin.channels.form.videoTierInvalid')
+    expect(formVideoTiersToAPI({ ...entry, billing_mode: 'audio' })).toEqual([])
+  })
+
+  it('adds a distinct per-video tier', async () => {
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry: createEntry('video') } })
+    await wrapper.get('[data-testid="add-video-request-tier"]').trigger('click')
+    const entry = wrapper.emitted('update')!.at(-1)![0] as PricingFormEntry
+    expect(entry.video_request_price_tiers).toEqual([{ resolution: '', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: null }])
+    await wrapper.setProps({ entry })
+    const tierRow = wrapper.get('[aria-label="common.remove"]')
+    await tierRow.trigger('click')
+    expect((wrapper.emitted('update')!.at(-1)![0] as PricingFormEntry).video_request_price_tiers).toEqual([])
   })
 })

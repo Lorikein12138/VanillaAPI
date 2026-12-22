@@ -31,6 +31,7 @@ type testAudioLedger struct {
 	releasedTasks                        map[string]bool
 	released, failInsert, failTransition bool
 	failRelease                          bool
+	transientInsert, transientBind       bool
 	leaseUntil                           time.Time
 	lease                                time.Duration
 }
@@ -38,6 +39,10 @@ type testAudioLedger struct {
 func (l *testAudioLedger) Insert(_ context.Context, t *service.AudioTask) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.transientInsert {
+		l.transientInsert = false
+		return false, errors.New("transient insert failure")
+	}
 	if l.failInsert {
 		return false, errors.New("insert rejected")
 	}
@@ -68,6 +73,87 @@ func (l *testAudioLedger) Insert(_ context.Context, t *service.AudioTask) (bool,
 func sameAudioTaskUpstreamIdentity(a, b *service.AudioTask) bool {
 	return a.UpstreamID != "" && a.UpstreamID == b.UpstreamID && a.AccountID == b.AccountID &&
 		a.UserID == b.UserID && a.APIKeyID == b.APIKeyID && a.GroupID == b.GroupID
+}
+
+func (l *testAudioLedger) FindVideoReference(_ context.Context, ref string) (*service.AudioTask, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.tasks {
+		if v.Snapshot.ReconciliationID == ref {
+			t := *v
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+func (l *testAudioLedger) FindVideo(_ context.Context, protocol, id string, userID, keyID, groupID int64) (*service.AudioTask, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.tasks {
+		if v.VideoProtocol() == protocol && v.PublicID == id && v.UserID == userID && v.APIKeyID == keyID && v.GroupID == groupID {
+			t := *v
+			return &t, nil
+		}
+	}
+	return nil, nil
+}
+func (l *testAudioLedger) VideoIdentityOccupied(_ context.Context, protocol, id string, accountID int64) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, v := range l.tasks {
+		if v.VideoProtocol() == protocol && (accountID == 0 && v.PublicID == id || accountID == v.AccountID && v.UpstreamID == id) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (l *testAudioLedger) SaveVideo(ctx context.Context, id string, c service.VideoTaskChange) (*service.AudioTask, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if c.UpstreamID != "" && l.transientBind {
+		l.transientBind = false
+		return nil, errors.New("transient bind failure")
+	}
+	if l.failTransition && !c.Arm && !c.Unknown {
+		return nil, errors.New("video transition unavailable")
+	}
+	v := l.tasks[id]
+	if v.State == "pending" {
+		if c.Arm {
+			v.Snapshot.Video.Preparing = false
+		}
+		if c.Unknown {
+			v.Snapshot.Video.Unknown = true
+			v.Snapshot.Video.CandidateID = c.CandidateID
+			v.Snapshot.Video.CandidateSourceConflict = v.Snapshot.Video.CandidateSourceConflict || c.SourceConflict
+		}
+		if c.Decision != nil {
+			v.Snapshot.Video.Decision = c.Decision
+		}
+		if c.UpstreamID != "" && v.UpstreamID == "" {
+			v.PublicID = c.UpstreamID
+			if c.ForceAlias {
+				v.PublicID = "va-video-" + v.Snapshot.ReconciliationID
+			}
+			v.UpstreamID = c.UpstreamID
+		}
+		if c.Observation != nil {
+			v.Snapshot.Video.Observation = c.Observation
+			v.State = "ready"
+			if c.Observation.Failed {
+				v.State = "failed"
+			}
+		}
+	}
+	if c.ReserveAdditional != nil && v.State == "ready" && v.Snapshot.Video.Additional == nil {
+		additional, _, err := c.ReserveAdditional(ctx, v, nil)
+		if err != nil {
+			return nil, err
+		}
+		v.Snapshot.Video.Additional = additional
+	}
+	t := *v
+	return &t, nil
 }
 
 func (l *testAudioLedger) GetByUpstreamIdentity(_ context.Context, want *service.AudioTask) (*service.AudioTask, error) {
@@ -120,7 +206,7 @@ func (l *testAudioLedger) Transition(_ context.Context, id, from, to string, ms 
 	return &t, nil
 }
 
-func (l *testAudioLedger) SyncReservation(_ context.Context, id string, update func(bool) error) error {
+func (l *testAudioLedger) SyncReservation(_ context.Context, id string, update func(bool, *service.TaskInflightReservation) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	task := l.tasks[id]
@@ -134,7 +220,11 @@ func (l *testAudioLedger) SyncReservation(_ context.Context, id string, update f
 	if terminal && l.failRelease {
 		return errors.New("temporary release failure")
 	}
-	if err := update(terminal); err != nil {
+	var extra *service.TaskInflightReservation
+	if task.Snapshot.Video != nil && task.Snapshot.Video.Additional != nil {
+		extra = task.Snapshot.Video.Additional.Hold
+	}
+	if err := update(terminal, extra); err != nil {
 		return err
 	}
 	l.releasedTasks[id] = terminal

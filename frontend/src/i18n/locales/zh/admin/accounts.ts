@@ -208,6 +208,7 @@ export default {
         groupSynced: '账号名称与备注已同步',
         trustWarning: '此倍率由上游站点针对当前 API Key 自行声明。Sub2API 无法验证该值是否与实际扣费一致；上游站点或中间代理可能返回伪造、过期或被篡改的数据。请结合账单、余额变化和实际用量自行核验。',
         autoProbe: '自动探测上游声明倍率',
+        unsupportedDiscovery: "此上游不支持声明倍率探测和同步，已关闭相关功能。",
         autoProbeHint: '启用后按全局周期刷新上游声明倍率；此开关本身不会修改账号倍率。',
         syncRate: '同步上游声明倍率',
         syncRateHint: '成功探测后自动更新账号倍率，同步的是不含高峰的基准倍率；探测失败或声明超出允许范围时保持不变。开启本项会同时打开“自动探测上游声明倍率”。',
@@ -859,6 +860,11 @@ export default {
         imageSizeTiersDesc:
           '限制本账号承接的生图尺寸档位：最长边 ≤1024 为 1K，≤2048 为 2K，更大归入 4K 调度档。指定尺寸的请求只会调度到允许该档位的账号。未传尺寸或使用 auto 时，优先调度到不限档位的账号，再依次选择允许 4K、2K、1K 的账号。全选即不限，对 Images 接口和 Responses 生图工具生效。',
         imageSizeTiersAtLeastOne: '至少保留一个档位',
+        videoGenerations: "兼容视频生成（FluxToken）",
+        videoGenerationsDesc: "启用兼容上游的 /v1/video/generations 和任务状态、事件接口。连接测试仅查询 /v1/models，渠道主动探测不可用。",
+        videoGenerationsEnable: "启用",
+        videoGenerationsDisable: "禁用",
+        videoGenerationsUnchanged: "保持现有设置",
         endpointCapabilities: '端点能力',
         endpointCapabilitiesDesc:
           '用于调度筛选。文本端点会跟随上方 Responses API 支持显示为 Responses、Chat Completions 或自动模式；Embeddings 独立控制 /v1/embeddings。',
@@ -905,13 +911,17 @@ export default {
         codexImageToolBadgeBlock: '客户端图片工具已移除',
         codexVideoReadBridge: 'Codex 视频读取桥接（video_read）',
         codexVideoReadBridgeDesc:
-          '控制直连 OpenAI OAuth 账号的内存 MP4 暂存（/v1/files）与非流式 /v1/responses 服务端 video_read 桥接。账号级设置优先于渠道和全局配置；仅对直连 OAuth 账号生效。',
+          '控制直连 OpenAI OAuth 账号的内存 MP4 暂存（/v1/files）与非流式 /v1/responses 服务端 video_read 桥接。账号级设置优先于渠道和全局配置。',
+        codexVideoReadBridgeApiKeyDesc:
+          '控制 OpenAI API Key 账号的 /v1/files 上游转存与非流式 /v1/responses video_read 中继（仅适用于上游本身为 OAuth 或支持 video_read 的网关）。默认关闭且不会随渠道/全局隐式开启。',
         codexVideoReadBridgeInherit: '跟随渠道 / 全局',
         codexVideoReadBridgeInheritDesc: '不写入账号覆盖；由所属渠道配置或全局配置决定。',
         codexVideoReadBridgeEnabled: '启用视频读取桥接',
         codexVideoReadBridgeEnabledDesc: '显式开启 /v1/files 内存暂存与服务端 video_read 抽帧桥接（全局关闭时也会放行所属分组）。',
+        codexVideoReadBridgeApiKeyEnabledDesc: '显式开启本 API Key 账号的 /v1/files 转存与 /v1/responses video_read 转发（请确认上游支持 video_read；全局关闭时也会放行所属分组）。',
         codexVideoReadBridgeDisabled: '禁用视频读取桥接',
         codexVideoReadBridgeDisabledDesc: '显式禁止本账号参与 video_read 桥接调度，即使渠道或全局已开启。',
+        codexVideoReadBridgeApiKeyDisabledDesc: '默认关闭；本 API Key 账号不参与 video_read 桥接调度。',
         codexVideoReadBridgeBadgeInherit: '渠道 / 全局策略',
         codexVideoReadBridgeBadgeEnabled: '视频桥接已开启',
         codexVideoReadBridgeBadgeDisabled: '视频桥接已关闭',

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -322,6 +323,15 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 		SkipDefaultGroupBind:  true,
 		SkipMixedChannelCheck: true,
 	}
+	if err := validateCompatibleVideoExtra(input.Platform, input.Type, input.Extra); err != nil {
+		return nil, err
+	}
+	if input.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+		base, _ := input.Credentials["base_url"].(string)
+		if !validCompatibleVideoBaseURL(base) {
+			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+		}
+	}
 	if err := validateAstraAudioMode(input.Platform, input.Type, input.Extra); err != nil {
 		return nil, err
 	}
@@ -498,6 +508,15 @@ func normalizeOpenAIIgnoreDefaultServiceTierDowngradeExtra(platform, accountType
 
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
+func upstreamBillingDiscoveryUnsupported(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return host == "cctq.ai" || strings.HasSuffix(host, ".cctq.ai") || host == "fluxtoken.ai" || strings.HasSuffix(host, ".fluxtoken.ai")
+}
+
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
@@ -534,11 +553,17 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
+	// These upstreams do not implement declared billing multiplier discovery.
+	// Start all new accounts with discovery/synchronization disabled.
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
+	probe := input.ProbeEnabled != nil && *input.ProbeEnabled
+	if upstreamBillingDiscoveryUnsupported(account.GetCredential("base_url")) {
+		groupSync, probe = false, false
+	}
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
 	}
-	if groupSync || (input.ProbeEnabled != nil && *input.ProbeEnabled) {
+	if groupSync || probe {
 		if !isUpstreamBillingProbeAccount(account) {
 			return nil, ErrUpstreamBillingProbeAccountInvalid
 		}
@@ -583,6 +608,15 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 }
 
 func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccountInput) (*Account, error) {
+	if err := validateCompatibleVideoExtra(input.Platform, input.Type, input.Extra); err != nil {
+		return nil, err
+	}
+	if input.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+		base, _ := input.Credentials["base_url"].(string)
+		if !validCompatibleVideoBaseURL(base) {
+			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+		}
+	}
 	if err := validateAstraAudioMode(input.Platform, input.Type, input.Extra); err != nil {
 		return nil, err
 	}
@@ -750,6 +784,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		if input.Type != "" {
 			effectiveType = input.Type
 		}
+
 		if err := validateAstraAudioMode(account.Platform, effectiveType, normalizedExtra); err != nil {
 			return nil, err
 		}
@@ -763,6 +798,27 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		if err := ValidateUpstreamRequestIDHeaderExtra(normalizedExtra); err != nil {
 			return nil, err
+		}
+	}
+	effectiveVideoExtra := account.Extra
+	if input.Extra != nil {
+		effectiveVideoExtra = normalizedExtra
+	}
+	effectiveVideoType := account.Type
+	if input.Type != "" {
+		effectiveVideoType = input.Type
+	}
+	if err := validateCompatibleVideoExtra(account.Platform, effectiveVideoType, effectiveVideoExtra); err != nil {
+		return nil, err
+	}
+	if effectiveVideoExtra[OpenAIVideoGenerationsEnabledKey] == true {
+		base := account.GetCredential("base_url")
+		if len(input.Credentials) > 0 {
+			// Single PUT replaces non-sensitive fields; omitted base_url is removed.
+			base, _ = input.Credentials["base_url"].(string)
+		}
+		if !validCompatibleVideoBaseURL(base) {
+			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
 		}
 	}
 	previousTierEndpoint := account.GetCredential("base_url")
@@ -1172,6 +1228,18 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		loadedAccount = account
 		return loadedAccount, nil
 	}
+	if _, exists := updates[OpenAIVideoGenerationsEnabledKey]; exists {
+		account, err := loadAccount()
+		if err != nil {
+			return err
+		}
+		if err = validateCompatibleVideoExtra(account.Platform, account.Type, updates); err != nil {
+			return err
+		}
+		if updates[OpenAIVideoGenerationsEnabledKey] == true && !validCompatibleVideoBaseURL(account.GetCredential("base_url")) {
+			return errors.New("video generations requires an explicit HTTP(S) base URL")
+		}
+	}
 	if _, exists := updates[astraAudioModeKey]; exists {
 		account, err := loadAccount()
 		if err != nil {
@@ -1306,7 +1374,8 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 			targetsByID[account.ID] = account
 		}
 	}
-	if openAISettings.any() {
+	_, videoBaseChanged := input.Credentials["base_url"]
+	if openAISettings.any() || videoBaseChanged {
 		inheritedCount, err := validateBulkOpenAISettingsTargets(input, openAISettings, targetsByID)
 		if err != nil {
 			return nil, err

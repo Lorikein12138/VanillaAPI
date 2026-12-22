@@ -268,6 +268,30 @@ describe('ChannelsView Ultra Fast pricing', () => {
     wrapper.unmount()
   })
 
+  it('round trips duration tiers for customer and account pricing cards', async () => {
+    const wrapper = await createPricingForm()
+    const card = wrapper.getComponent(PricingEntryCard)
+    const customerTiers = [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0 }]
+    card.vm.$emit('update', { ...card.props('entry'), billing_mode: 'video', video_request_price_tiers: customerTiers, per_request_price: 0.05 })
+    await flushPromises()
+    await clickButton(wrapper, '+ admin.channels.form.addRule')
+    await wrapper.findAll('label').filter(label => label.text().includes('OpenAI group')).at(-1)!
+      .get('input[type="checkbox"]').setValue(true)
+    await wrapper.findAll('button').filter(button => button.text() === '+ common.add').at(-1)!.trigger('click')
+    const rule = wrapper.findAllComponents(PricingEntryCard).at(-1)!
+    const accountTiers = [{ resolution: '', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 0.2 }]
+    rule.vm.$emit('update', { ...rule.props('entry'), billing_mode: 'video', models: ['gpt-5.4'], video_request_price_tiers: accountTiers })
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create.mock.lastCall?.[0].model_pricing[0].video_request_price_tiers).toEqual(customerTiers)
+    expect(create.mock.lastCall?.[0].account_stats_pricing_rules[0].pricing[0].video_request_price_tiers).toEqual(accountTiers)
+    await clickButton(wrapper, 'common.edit')
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(wrapper.getComponent(PricingEntryCard).props('entry').video_request_price_tiers).toEqual(customerTiers)
+    expect(wrapper.findAllComponents(PricingEntryCard).at(-1)!.props('entry').video_request_price_tiers).toEqual(accountTiers)
+    wrapper.unmount()
+  })
+
   it('keeps reference image pricing out of account statistics rules', async () => {
     const wrapper = await createPricingForm()
     await clickButton(wrapper, '+ admin.channels.form.addRule')

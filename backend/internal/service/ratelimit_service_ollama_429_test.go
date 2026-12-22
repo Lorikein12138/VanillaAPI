@@ -431,7 +431,10 @@ func TestOllamaProbeCallback_StaleLongDoesNotOverrideNewShort(t *testing.T) {
 	require.False(t, generationBeforeMutation.IsZero(), "initial cooldown must establish a repository generation")
 
 	// An admin / newer policy re-arms the account to a fresh SHORT cooldown.
-	newShort := base.Add(30 * time.Second)
+	// Two consecutive clock reads can be equal, so derive a distinct CAS value.
+	previous := repo.currentReset(acct.ID)
+	require.NotNil(t, previous)
+	newShort := previous.Add(time.Second)
 	repo.mutate(acct.ID, func(a *Account) { a.RateLimitResetAt = ollama429TimePtr(newShort) })
 	generationAfterMutation := repo.currentGeneration(acct.ID)
 	require.True(t, generationAfterMutation.After(generationBeforeMutation), "re-arm must advance the repository generation")

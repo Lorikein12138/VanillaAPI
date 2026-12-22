@@ -102,16 +102,23 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
-	AudioDurationMS     *int64
-	AudioReferenceVideo *bool
-	ReferenceImageCount *int
-	ReferenceImageCost  float64
-	ID                  int64
-	UserID              int64
-	APIKeyID            int64
-	AccountID           int64
-	RequestID           string
-	Model               string
+	AudioDurationMS             *int64
+	AudioReferenceVideo         *bool
+	VideoRequestResolution      *string
+	VideoRequestDurationSeconds *int
+	VideoPricingUnit            *string
+	VideoActualResolution       *string
+	VideoActualDurationSeconds  *int
+	AccountStatsCostUnknown     *bool
+	VideoProfitDeviation        *bool
+	ReferenceImageCount         *int
+	ReferenceImageCost          float64
+	ID                          int64
+	UserID                      int64
+	APIKeyID                    int64
+	AccountID                   int64
+	RequestID                   string
+	Model                       string
 	// RequestedModel is the client-requested model name recorded for stable user/admin display.
 	// Empty should be treated as Model for backward compatibility with historical rows.
 	RequestedModel string

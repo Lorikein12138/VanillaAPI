@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client'
+import type { VideoRequestPriceTier } from './admin/channels'
 import type { BillingMode } from '@/constants/channel'
 
 export interface UserAvailableGroup {
@@ -40,6 +41,7 @@ export interface UserPricingInterval {
 }
 
 export interface UserSupportedModelPricing {
+  video_request_price_tiers?: VideoRequestPriceTier[]
   billing_mode: BillingMode
   audio_second_price?: number | null
   audio_reference_video_second_price?: number | null

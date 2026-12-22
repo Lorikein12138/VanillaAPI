@@ -158,11 +158,12 @@ func NewUsageCache() *UsageCache {
 // standard_cost: 标准费用（total_cost，不含倍率）
 // user_cost: 用户/API Key 口径费用（actual_cost，受分组倍率影响）
 type WindowStats struct {
-	Requests     int64   `json:"requests"`
-	Tokens       int64   `json:"tokens"`
-	Cost         float64 `json:"cost"`
-	StandardCost float64 `json:"standard_cost"`
-	UserCost     float64 `json:"user_cost"`
+	AccountCostUnknownCount int64   `json:"account_cost_unknown_count,omitempty"`
+	Requests                int64   `json:"requests"`
+	Tokens                  int64   `json:"tokens"`
+	Cost                    float64 `json:"cost"`
+	StandardCost            float64 `json:"standard_cost"`
+	UserCost                float64 `json:"user_cost"`
 	// UpstreamErrors 仅今日统计填充；运维监控关闭时为 nil。
 	UpstreamErrors *int64 `json:"upstream_errors,omitempty"`
 }
@@ -713,11 +714,12 @@ func applySyntheticWindowStats(info *UsageInfo, extra map[string]any) {
 		return
 	}
 	info.FiveHour.WindowStats = &WindowStats{
-		Requests:     int64(parseExtraInt(raw["requests"])),
-		Tokens:       int64(parseExtraInt(raw["tokens"])),
-		Cost:         parseExtraFloat64(raw["cost"]),
-		StandardCost: parseExtraFloat64(raw["standard_cost"]),
-		UserCost:     parseExtraFloat64(raw["user_cost"]),
+		Requests:                int64(parseExtraInt(raw["requests"])),
+		Tokens:                  int64(parseExtraInt(raw["tokens"])),
+		Cost:                    parseExtraFloat64(raw["cost"]),
+		StandardCost:            parseExtraFloat64(raw["standard_cost"]),
+		UserCost:                parseExtraFloat64(raw["user_cost"]),
+		AccountCostUnknownCount: int64(parseExtraInt(raw["account_cost_unknown_count"])),
 	}
 }
 
@@ -1129,10 +1131,10 @@ func (s *AccountUsageService) getGeminiUsage(ctx context.Context, account *Accou
 		totalReq := dayTotals.ProRequests + dayTotals.FlashRequests
 		totalTokens := dayTotals.ProTokens + dayTotals.FlashTokens
 		totalCost := dayTotals.ProCost + dayTotals.FlashCost
-		usage.GeminiSharedDaily = buildGeminiUsageProgress(totalReq, quota.SharedRPD, dailyResetAt, totalTokens, totalCost, now)
+		usage.GeminiSharedDaily = buildGeminiUsageProgress(totalReq, quota.SharedRPD, dailyResetAt, totalTokens, totalCost, dayTotals.FlashUnknownCount+dayTotals.ProUnknownCount, now)
 	} else {
-		usage.GeminiProDaily = buildGeminiUsageProgress(dayTotals.ProRequests, quota.ProRPD, dailyResetAt, dayTotals.ProTokens, dayTotals.ProCost, now)
-		usage.GeminiFlashDaily = buildGeminiUsageProgress(dayTotals.FlashRequests, quota.FlashRPD, dailyResetAt, dayTotals.FlashTokens, dayTotals.FlashCost, now)
+		usage.GeminiProDaily = buildGeminiUsageProgress(dayTotals.ProRequests, quota.ProRPD, dailyResetAt, dayTotals.ProTokens, dayTotals.ProCost, dayTotals.ProUnknownCount, now)
+		usage.GeminiFlashDaily = buildGeminiUsageProgress(dayTotals.FlashRequests, quota.FlashRPD, dailyResetAt, dayTotals.FlashTokens, dayTotals.FlashCost, dayTotals.FlashUnknownCount, now)
 	}
 
 	// Minute window (RPM) - fixed-window approximation: current minute [truncate(now), truncate(now)+1m)
@@ -1148,10 +1150,10 @@ func (s *AccountUsageService) getGeminiUsage(ctx context.Context, account *Accou
 		totalReq := minuteTotals.ProRequests + minuteTotals.FlashRequests
 		totalTokens := minuteTotals.ProTokens + minuteTotals.FlashTokens
 		totalCost := minuteTotals.ProCost + minuteTotals.FlashCost
-		usage.GeminiSharedMinute = buildGeminiUsageProgress(totalReq, quota.SharedRPM, minuteResetAt, totalTokens, totalCost, now)
+		usage.GeminiSharedMinute = buildGeminiUsageProgress(totalReq, quota.SharedRPM, minuteResetAt, totalTokens, totalCost, minuteTotals.FlashUnknownCount+minuteTotals.ProUnknownCount, now)
 	} else {
-		usage.GeminiProMinute = buildGeminiUsageProgress(minuteTotals.ProRequests, quota.ProRPM, minuteResetAt, minuteTotals.ProTokens, minuteTotals.ProCost, now)
-		usage.GeminiFlashMinute = buildGeminiUsageProgress(minuteTotals.FlashRequests, quota.FlashRPM, minuteResetAt, minuteTotals.FlashTokens, minuteTotals.FlashCost, now)
+		usage.GeminiProMinute = buildGeminiUsageProgress(minuteTotals.ProRequests, quota.ProRPM, minuteResetAt, minuteTotals.ProTokens, minuteTotals.ProCost, minuteTotals.ProUnknownCount, now)
+		usage.GeminiFlashMinute = buildGeminiUsageProgress(minuteTotals.FlashRequests, quota.FlashRPM, minuteResetAt, minuteTotals.FlashTokens, minuteTotals.FlashCost, minuteTotals.FlashUnknownCount, now)
 	}
 
 	return usage, nil
@@ -1569,11 +1571,12 @@ func (s *AccountUsageService) GetTodayStats(ctx context.Context, accountID int64
 	}
 
 	result := &WindowStats{
-		Requests:     stats.Requests,
-		Tokens:       stats.Tokens,
-		Cost:         stats.Cost,
-		StandardCost: stats.StandardCost,
-		UserCost:     stats.UserCost,
+		Requests:                stats.Requests,
+		Tokens:                  stats.Tokens,
+		Cost:                    stats.Cost,
+		StandardCost:            stats.StandardCost,
+		UserCost:                stats.UserCost,
+		AccountCostUnknownCount: stats.AccountCostUnknownCount,
 	}
 	s.attachTodayUpstreamErrors(ctx, map[int64]*WindowStats{accountID: result}, []int64{accountID})
 	return result, nil
@@ -1689,11 +1692,12 @@ func windowStatsFromAccountStats(stats *usagestats.AccountStats) *WindowStats {
 		return &WindowStats{}
 	}
 	return &WindowStats{
-		Requests:     stats.Requests,
-		Tokens:       stats.Tokens,
-		Cost:         stats.Cost,
-		StandardCost: stats.StandardCost,
-		UserCost:     stats.UserCost,
+		Requests:                stats.Requests,
+		Tokens:                  stats.Tokens,
+		Cost:                    stats.Cost,
+		StandardCost:            stats.StandardCost,
+		UserCost:                stats.UserCost,
+		AccountCostUnknownCount: stats.AccountCostUnknownCount,
 	}
 }
 
@@ -1847,6 +1851,11 @@ func (s *AccountUsageService) fetchOAuthUsageRaw(ctx context.Context, account *A
 	// 尝试获取缓存的 Fingerprint（包含 User-Agent 等信息）
 	if s.identityCache != nil {
 		if fp, err := s.identityCache.GetFingerprint(ctx, account.ID); err == nil && fp != nil {
+			if hasClaudeCLIThirdPartyMarker(fp.UserAgent) {
+				sanitized := *fp
+				sanitized.UserAgent = sanitizeClaudeOAuthUserAgent(fp.UserAgent)
+				fp = &sanitized
+			}
 			opts.Fingerprint = fp
 		}
 	}
@@ -2051,7 +2060,7 @@ func (s *AccountUsageService) estimateSetupTokenUsage(account *Account) *UsageIn
 	return info
 }
 
-func buildGeminiUsageProgress(used, limit int64, resetAt time.Time, tokens int64, cost float64, now time.Time) *UsageProgress {
+func buildGeminiUsageProgress(used, limit int64, resetAt time.Time, tokens int64, cost float64, unknownCount int64, now time.Time) *UsageProgress {
 	// limit <= 0 means "no local quota window" (unknown or unlimited).
 	if limit <= 0 {
 		return nil
@@ -2069,9 +2078,10 @@ func buildGeminiUsageProgress(used, limit int64, resetAt time.Time, tokens int64
 		UsedRequests:     used,
 		LimitRequests:    limit,
 		WindowStats: &WindowStats{
-			Requests: used,
-			Tokens:   tokens,
-			Cost:     cost,
+			Requests:                used,
+			Tokens:                  tokens,
+			Cost:                    cost,
+			AccountCostUnknownCount: unknownCount,
 		},
 	}
 }

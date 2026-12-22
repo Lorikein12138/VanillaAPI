@@ -1135,6 +1135,8 @@ export default {
         title: '视频生成计费',
         description:
           '配置 Grok 视频生成的每秒单价（{symbol}/秒），留空则使用默认每秒价（grok-imagine-video：480p $0.05/s、720p $0.07/s；video-1.5：480p $0.08/s、720p $0.14/s、1080p $0.25/s）',
+        compatibleDescription: "可按分辨率设置显式每秒回退价（{symbol}/秒）。",
+        compatibleModeHint: "按时长的按次档位使用模型定价卡。按秒计费使用时长乘每秒价。视频独立倍率优先于分组有效倍率。",
         modelOverridesTitle: '按模型覆盖视频价格',
         modelOverridesDescription: '已填写的单元格会覆盖该模型族的平面分辨率价格。video-1.5 的 preview 与 legacy 别名共用同一模型族；留空则回退到平面分辨率价格。',
         independentMultiplier: '视频倍率独立',
@@ -1181,7 +1183,7 @@ export default {
       },
       profitControl: {
         enable: '启用利润控制',
-        enabledHint: '调度时仅允许"账号倍率 ≤ 请求实际下游倍率 ×（1 − 最低毛利率 − 安全缓冲）"的账号进入候选池；账号倍率可手工维护或由探测同步，既有排序、粘性与熔断在合格账号间照常工作。图片/视频调度暂不参与。',
+        enabledHint: '调度时仅允许"账号倍率 ≤ 请求实际下游倍率 ×（1 − 最低毛利率 − 安全缓冲）"的账号进入候选池；账号倍率可手工维护或由探测同步，既有排序、粘性与熔断在合格账号间照常工作。启用冻结报价的视频请求按实际金额校验账号成本上限（实收 ×（1 − 最低毛利率 − 安全缓冲）），成本未知或可能超限时排除该账号。图片和旧视频计费路径沿用原有调度规则。',
         disabledHint: '关闭后调度不做利润过滤，账号倍率高于下游倍率的账号也会被选中，可能产生亏损请求。',
         minMargin: '最低毛利率（%）',
         minMarginHint: '百分比输入，如 30 表示 30%；后端按小数存储',

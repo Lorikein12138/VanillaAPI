@@ -106,3 +106,12 @@ func TestScopedAdminUsageListEmptyRemainsArray(t *testing.T) {
 	require.Equal(t, 200, w.Code)
 	require.Contains(t, w.Body.String(), `"items":[]`)
 }
+
+func TestScopedAdminVideoBillingFields(t *testing.T) {
+	out := scopedAdminUsageLogResponse(&service.UsageLog{VideoCount: 1, VideoRequestDurationSeconds: new(5), VideoActualDurationSeconds: new(20), AccountStatsCostUnknown: new(true)})
+	require.Equal(t, new(true), out["account_stats_cost_unknown"])
+	require.Equal(t, new(20), out["video_actual_duration_seconds"])
+	require.Equal(t, new(5), out["video_request_duration_seconds"])
+	require.Equal(t, 1, out["video_count"])
+	require.NotContains(t, out, "account")
+}

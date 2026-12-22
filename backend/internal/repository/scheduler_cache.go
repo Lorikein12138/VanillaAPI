@@ -1760,6 +1760,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_ws_force_http",
 		"openai_responses_mode",
 		"openai_astra_audio_mode",
+		"openai_video_generations_enabled",
 		"openai_responses_supported",
 		// compact 能力：compact_unsupported 过滤与 openAICompactSupportTier 排序都读本投影。
 		// 缺了这两个键，强制关闭 compact 的账号会进候选，已探测支持的账号也失去优先档。
@@ -1774,8 +1775,8 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"openai_oauth_passthrough",
 		// 透传账号显式开启按模型筛选后，候选过滤同样依赖本投影里的开关判定白名单。
 		"openai_passthrough_model_filter",
-		// OpenAI OAuth video_read 账号级桥接开关必须进投影：候选过滤按
-		// CodexVideoReadBridgeOverride 判断该账号是否显式启用/禁用 video_read。
+		// OpenAI video_read 账号级桥接开关必须进投影：候选过滤按
+		// CodexVideoReadBridgeOverride 判断 OAuth 与 API Key 账号是否显式启用/禁用 video_read。
 		service.CodexVideoReadBridgeExtraKey,
 		service.CodexVideoReadBridgeLegacyExtraKey,
 		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。

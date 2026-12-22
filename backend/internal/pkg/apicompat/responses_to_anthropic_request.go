@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
@@ -14,12 +15,19 @@ import (
 // enables Anthropic platform groups to accept OpenAI Responses API requests
 // by converting them to the native /v1/messages format before forwarding upstream.
 func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, error) {
-	isOpus55 := claude.IsOpus55(req.Model)
+	return responsesToAnthropicRequest(req, false)
+}
+
+// ResponsesToAnthropicRequestForGemini keeps system instructions in Gemini systemInstruction even after model messages.
+func ResponsesToAnthropicRequestForGemini(req *ResponsesRequest) (*AnthropicRequest, error) {
+	return responsesToAnthropicRequest(req, true)
+}
+func responsesToAnthropicRequest(req *ResponsesRequest, keepSystemRoles bool) (*AnthropicRequest, error) {
 	isSonnet55 := claude.IsSonnet55(req.Model)
 	isHaiku55 := claude.IsHaiku55(req.Model)
 	isFableOrMythos52 := claude.IsFable52(req.Model) || claude.IsMythos52(req.Model)
-	isAdaptiveModel := isOpus55 || isSonnet55 || isHaiku55 || isFableOrMythos52
-	system, messages, err := convertResponsesInputToAnthropic(req.Instructions, req.Input, isAdaptiveModel)
+	isAdaptiveModel := claude.PreservesThinkingSignatures(req.Model)
+	system, messages, err := convertResponsesInput(req.Instructions, req.Input, isAdaptiveModel, keepSystemRoles)
 	if err != nil {
 		return nil, err
 	}
@@ -59,14 +67,17 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 		out.ToolChoice = tc
 	}
 
-	// The 5.5 models and Fable/Mythos 5.2 reject manual thinking.
-	// Fable/Mythos 5.2 and Opus/Sonnet 5.5 additionally reject
+	// Claude 5.5/5.6 and Fable/Mythos 5.2 reject manual thinking.
+	// Fable/Mythos 5.2 and Opus/Sonnet 5.5/5.6 additionally reject
 	// forced tool use; Haiku 5.5 accepts it (starts with the tool call, no thinking
 	// block). Sonnet 5.5 supports between_tools to disable up-front thinking;
 	// Haiku 5.5 uses disabled (at high effort or below) instead.
 	// Resolve the upstream model before conversion: client aliases need not
 	// identify a Claude model.
 	if isAdaptiveModel {
+		if claude.Claude56ModelID(req.Model) != "" && (req.Temperature != nil || req.TopP != nil) {
+			return nil, fmt.Errorf("%s does not support temperature or top_p; omit both", req.Model)
+		}
 		var choice struct {
 			Type string `json:"type"`
 		}
@@ -205,6 +216,9 @@ func mapResponsesEffortToAnthropic(effort string) string {
 // a Responses API instructions + input array. Returns the system as raw JSON
 // (for Anthropic's polymorphic system field) and a list of Anthropic messages.
 func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMessage, preserveThinking bool) (json.RawMessage, []AnthropicMessage, error) {
+	return convertResponsesInput(instructions, inputRaw, preserveThinking, false)
+}
+func convertResponsesInput(instructions string, inputRaw json.RawMessage, preserveThinking, keepSystemRoles bool) (json.RawMessage, []AnthropicMessage, error) {
 	var systemParts []string
 	if strings.TrimSpace(instructions) != "" {
 		systemParts = append(systemParts, strings.TrimSpace(instructions))
@@ -227,14 +241,31 @@ func convertResponsesInputToAnthropic(instructions string, inputRaw json.RawMess
 	}
 
 	var messages []AnthropicMessage
+	// System/developer items after the first model output item are kept in
+	// place as user <system-reminder> messages instead of being joined into the
+	// top-level system, so system stays stable across turns and the previous
+	// turn's messages remain a prefix of the next one (prompt caching).
+	seenModelOutput := false
 
 	for _, item := range items {
+		if item.Role == "assistant" || item.Type == "function_call" || item.Type == "reasoning" {
+			seenModelOutput = true
+		}
 		switch {
 		case item.Role == "system" || item.Role == "developer":
 			text := extractTextFromContent(item.Content)
-			if text != "" {
-				systemParts = append(systemParts, text)
+			if text == "" {
+				continue
 			}
+			if !seenModelOutput || keepSystemRoles {
+				systemParts = append(systemParts, text)
+				continue
+			}
+			content, _ := json.Marshal("<system-reminder>\n" + text + "\n</system-reminder>")
+			messages = append(messages, AnthropicMessage{
+				Role:    "user",
+				Content: content,
+			})
 
 		case item.Type == "function_call":
 			// function_call → assistant message with tool_use block
@@ -380,7 +411,7 @@ func responsesFunctionOutputToAnthropicContent(item ResponsesInputItem) json.Raw
 					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: part.Text})
 				}
 			case "input_image":
-				if source := dataURIToAnthropicImageSource(part.ImageURL); source != nil {
+				if source := responsesImageSource(part.ImageURL); source != nil {
 					blocks = append(blocks, AnthropicContentBlock{Type: "image", Source: source})
 				}
 			}
@@ -596,7 +627,7 @@ func convertResponsesUserToAnthropicContent(raw json.RawMessage) (json.RawMessag
 				})
 			}
 		case "input_image":
-			src := dataURIToAnthropicImageSource(p.ImageURL)
+			src := responsesImageSource(p.ImageURL)
 			if src != nil {
 				blocks = append(blocks, AnthropicContentBlock{
 					Type:   "image",
@@ -672,6 +703,20 @@ func fromResponsesCallIDToAnthropic(id string) string {
 		return "toolu_" + id
 	}
 	return id
+}
+
+// responsesImageSource preserves remote images as references. The gateway
+// never downloads them. Document parts still use the data-only converter.
+func responsesImageSource(raw string) *AnthropicImageSource {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "data:") {
+		return dataURIToAnthropicImageSource(raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
+		return nil
+	}
+	return &AnthropicImageSource{Type: "url", URL: raw}
 }
 
 // dataURIToAnthropicImageSource parses a data URI into an AnthropicImageSource.

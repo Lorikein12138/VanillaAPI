@@ -17,6 +17,7 @@ const (
 	accountTempUnschedulableProtectionMigration = "253_account_temp_unschedulable_protection.sql"
 	accountTempUnschedulableRevisionMigration   = "254_account_temp_unschedulable_revision.sql"
 	groupLifecycleMigration                     = "255_group_lifecycle_cleanup.sql"
+	baselineV0232ImagePrice8KMigration          = "253_group_image_price_8k.sql"
 	baselineV0228OllamaCloudMonitorMigration    = "243_ollama_cloud_channel_monitor_provider.sql"
 	extendedMediaResolutionPricingMigration     = "256_group_extended_media_resolution_pricing.sql"
 	groupModelTypeMigration                     = "257_group_model_type.sql"
@@ -28,8 +29,16 @@ const (
 	channelOriginalCurrencyMigration            = "263_channel_pricing_original_currency.sql"
 	modelPlazaOriginalPriceSourceMigration      = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                      = "265_support_tickets.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 14
+	videoRequestPriceTiersMigration             = "266_video_request_price_tiers.sql"
+	videoGenerationTasksMigration               = "267_video_generation_tasks.sql"
+	videoBillingMetadataMigration               = "268_video_billing_metadata.sql"
+	videoTaskOwnershipMigration                 = "269_video_task_ownership.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 19
 )
+
+func isVideoTaskMigration(name string) bool {
+	return name == videoRequestPriceTiersMigration || name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration
+}
 
 func isAccountTempUnschedulableMigration(name string) bool {
 	return name == accountTempUnschedulableProtectionMigration || name == accountTempUnschedulableRevisionMigration
@@ -42,6 +51,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 	require.Equal(t, []string{
 		baselineV0223UltrafastMultiplierMigration,
 		accountTempUnschedulableProtectionMigration,
+		baselineV0232ImagePrice8KMigration,
 		accountTempUnschedulableRevisionMigration,
 		groupLifecycleMigration,
 		extendedMediaResolutionPricingMigration,
@@ -54,7 +64,11 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		channelOriginalCurrencyMigration,
 		modelPlazaOriginalPriceSourceMigration,
 		supportTicketMigration,
-	}, names[len(names)-14:])
+		videoRequestPriceTiersMigration,
+		videoGenerationTasksMigration,
+		videoBillingMetadataMigration,
+		videoTaskOwnershipMigration,
+	}, names[len(names)-19:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -63,6 +77,20 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 	require.NoError(t, err)
 	sum = sha256.Sum256(data)
 	require.Equal(t, "33b93cd085c5667f93d79fc2535779396765e9e5abf054f092e2473075f587e5", hex.EncodeToString(sum[:]))
+}
+
+func TestVideoTaskMigrationIdentity(t *testing.T) {
+	for name, want := range map[string]string{
+		videoRequestPriceTiersMigration: "d430c6448a52c75ba05357fdf0db57103ef07d972787917dcc04f45f949cf1de",
+		videoGenerationTasksMigration:   "978971055837f0be32b7335758d8afced0360524dc2a320e105ad9f5075d0a23",
+		videoBillingMetadataMigration:   "703e1f7ccd31edef6260a8d607897035644190e9cb188a3fabe2d6b0ab1c2891",
+		videoTaskOwnershipMigration:     "e5a6630f5d6c8a97b604349b7c258adfb1d931910f98feccf9b65f340b6ca57b",
+	} {
+		data, err := FS.ReadFile(name)
+		require.NoError(t, err)
+		sum := sha256.Sum256(data)
+		require.Equal(t, want, hex.EncodeToString(sum[:]), name)
+	}
 }
 func TestBaselineV0228MigrationIdentity(t *testing.T) {
 	content, err := FS.ReadFile(baselineV0228OllamaCloudMonitorMigration)
@@ -77,4 +105,14 @@ func TestBaselineV0228MigrationIdentity(t *testing.T) {
 		"243_gemini_cached_contents.sql",
 		baselineV0228OllamaCloudMonitorMigration,
 	}, names)
+}
+
+func TestBaselineV0232MigrationIdentity(t *testing.T) {
+	content, err := FS.ReadFile(baselineV0232ImagePrice8KMigration)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	require.Equal(t, "50556891b462e123d40c02d5f1cacc41de52ad07e17b1732cd8834e2b2ea5cec", hex.EncodeToString(sum[:]))
+	names, err := fs.Glob(FS, "253_*.sql")
+	require.NoError(t, err)
+	require.Equal(t, []string{accountTempUnschedulableProtectionMigration, baselineV0232ImagePrice8KMigration}, names)
 }

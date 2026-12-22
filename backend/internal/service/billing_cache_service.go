@@ -792,6 +792,10 @@ func (s *BillingCacheService) CheckBillingEligibility(ctx context.Context, user 
 // 返回的句柄可能为 nil（未登记任何预留）；调用方须在 handler 结束时调用 HandlerDone，预留在计费任务落库后释放。
 // 须在 CheckBillingEligibility 通过后调用；简易模式不校验。
 func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User, apiKey *APIKey, group *Group, subscription *UserSubscription, amount float64) (*InflightReservation, error) {
+	return s.reserveFixedCharge(ctx, user, apiKey, group, subscription, amount, nil)
+}
+
+func (s *BillingCacheService) reserveFixedCharge(ctx context.Context, user *User, apiKey *APIKey, group *Group, subscription *UserSubscription, amount float64, reader MediaChargeAdmissionReader) (*InflightReservation, error) {
 	if user == nil || amount <= 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return nil, nil
 	}
@@ -799,8 +803,12 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		return nil, nil
 	}
 	subscriptionBill := group != nil && group.IsSubscriptionType() && subscription != nil
+	readBalance := s.GetUserBalance
+	if reader != nil {
+		readBalance = reader.UserBalance
+	}
 	if !subscriptionBill {
-		balance, err := s.GetUserBalance(ctx, user.ID)
+		balance, err := readBalance(ctx, user.ID)
 		if err != nil {
 			return nil, ErrBillingServiceUnavailable.WithCause(err)
 		}
@@ -808,7 +816,7 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 			return nil, ErrInsufficientBalance
 		}
 	}
-	res, err := s.reserveInflight(ctx, user, group, subscription, amount, false, false)
+	res, err := s.reserveInflightWithBalance(ctx, user, group, subscription, amount, false, false, readBalance)
 	if err != nil {
 		return nil, err
 	}
@@ -820,10 +828,10 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 		res, apiKeyPending = s.reserveInflightScope(ctx, res, user.ID, inflightAPIKeyScope(apiKey.ID), amount)
 	}
 	if subscriptionBill {
-		err = s.checkFixedChargeSubscription(ctx, user.ID, group, amount+subscriptionPending)
+		err = s.checkFixedChargeSubscription(ctx, user.ID, group, amount+subscriptionPending, reader)
 	}
 	if err == nil && apiKey != nil {
-		err = s.checkFixedChargeAPIKey(ctx, apiKey, amount+apiKeyPending)
+		err = s.checkFixedChargeAPIKey(ctx, apiKey, amount+apiKeyPending, reader)
 	}
 	if err != nil {
 		res.Release()
@@ -833,10 +841,19 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 }
 
 // checkFixedChargeSubscription 按库中订阅用量校验日 / 周 / 月剩余额度覆盖 pending。
-func (s *BillingCacheService) checkFixedChargeSubscription(ctx context.Context, userID int64, group *Group, pending float64) error {
+func (s *BillingCacheService) checkFixedChargeSubscription(ctx context.Context, userID int64, group *Group, pending float64, reader MediaChargeAdmissionReader) error {
 	read := s.GetSubscriptionStatus
 	if s.subRepo != nil {
 		read = s.getSubscriptionFromDB
+	}
+	if reader != nil {
+		read = func(ctx context.Context, userID, groupID int64) (*subscriptionCacheData, error) {
+			sub, err := reader.ActiveSubscription(ctx, userID, groupID)
+			if err != nil {
+				return nil, err
+			}
+			return &subscriptionCacheData{DailyUsage: sub.DailyUsageUSD, WeeklyUsage: sub.WeeklyUsageUSD, MonthlyUsage: sub.MonthlyUsageUSD}, nil
+		}
 	}
 	subData, err := read(ctx, userID, group.ID)
 	if err != nil {
@@ -855,11 +872,15 @@ func (s *BillingCacheService) checkFixedChargeSubscription(ctx context.Context, 
 }
 
 // checkFixedChargeAPIKey 按库中 Key 用量校验总额度与限速窗口覆盖 pending；未接入仓储时使用请求上下文与限速缓存中的用量。
-func (s *BillingCacheService) checkFixedChargeAPIKey(ctx context.Context, apiKey *APIKey, pending float64) error {
+func (s *BillingCacheService) checkFixedChargeAPIKey(ctx context.Context, apiKey *APIKey, pending float64, reader MediaChargeAdmissionReader) error {
 	if apiKey.Quota <= 0 && !apiKey.HasRateLimits() {
 		return nil
 	}
-	if s.apiKeyRateLimitLoader == nil {
+	loader := s.apiKeyRateLimitLoader
+	if reader != nil {
+		loader = reader
+	}
+	if loader == nil {
 		if apiKey.Quota > 0 && apiKey.QuotaUsed+pending > apiKey.Quota {
 			return ErrAPIKeyQuotaExhausted
 		}
@@ -868,7 +889,7 @@ func (s *BillingCacheService) checkFixedChargeAPIKey(ctx context.Context, apiKey
 		}
 		return nil
 	}
-	data, err := s.apiKeyRateLimitLoader.GetRateLimitData(ctx, apiKey.ID)
+	data, err := loader.GetRateLimitData(ctx, apiKey.ID)
 	if err != nil {
 		return ErrBillingServiceUnavailable.WithCause(err)
 	}

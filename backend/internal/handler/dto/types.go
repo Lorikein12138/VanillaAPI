@@ -667,21 +667,30 @@ type UsageLog struct {
 	FirstTokenMs       *int `json:"first_token_ms"`
 
 	// 图片生成字段
-	ImageCount          int            `json:"image_count"`
-	AudioDurationMS     *int64         `json:"audio_duration_ms,omitempty"`
-	AudioReferenceVideo *bool          `json:"audio_reference_video,omitempty"`
-	ReferenceImageCount *int           `json:"reference_image_count,omitempty"`
-	ReferenceImageCost  *float64       `json:"reference_image_cost,omitempty"`
-	ImageSize           *string        `json:"image_size"`
-	ImageInputSize      *string        `json:"image_input_size"`
-	ImageOutputSize     *string        `json:"image_output_size"`
-	ImageInputTokens    int            `json:"image_input_tokens"`
-	ImageInputCost      float64        `json:"image_input_cost"`
-	ImageOutputTokens   int            `json:"image_output_tokens"`
-	ImageOutputCost     float64        `json:"image_output_cost"`
-	ImageSizeSource     *string        `json:"image_size_source"`
-	ImageSizeBreakdown  map[string]int `json:"image_size_breakdown"`
-	MediaType           *string        `json:"media_type"`
+	ImageCount                  int            `json:"image_count"`
+	AudioDurationMS             *int64         `json:"audio_duration_ms,omitempty"`
+	AudioReferenceVideo         *bool          `json:"audio_reference_video,omitempty"`
+	VideoCount                  int            `json:"video_count,omitempty"`
+	VideoResolution             *string        `json:"video_resolution,omitempty"`
+	VideoDurationSeconds        *int           `json:"video_duration_seconds,omitempty"`
+	VideoRequestResolution      *string        `json:"video_request_resolution,omitempty"`
+	VideoRequestDurationSeconds *int           `json:"video_request_duration_seconds,omitempty"`
+	VideoBillingTier            *string        `json:"video_billing_tier,omitempty"`
+	VideoPricingUnit            *string        `json:"video_pricing_unit,omitempty"`
+	VideoActualResolution       *string        `json:"video_actual_resolution,omitempty"`
+	VideoActualDurationSeconds  *int           `json:"video_actual_duration_seconds,omitempty"`
+	ReferenceImageCount         *int           `json:"reference_image_count,omitempty"`
+	ReferenceImageCost          *float64       `json:"reference_image_cost,omitempty"`
+	ImageSize                   *string        `json:"image_size"`
+	ImageInputSize              *string        `json:"image_input_size"`
+	ImageOutputSize             *string        `json:"image_output_size"`
+	ImageInputTokens            int            `json:"image_input_tokens"`
+	ImageInputCost              float64        `json:"image_input_cost"`
+	ImageOutputTokens           int            `json:"image_output_tokens"`
+	ImageOutputCost             float64        `json:"image_output_cost"`
+	ImageSizeSource             *string        `json:"image_size_source"`
+	ImageSizeBreakdown          map[string]int `json:"image_size_breakdown"`
+	MediaType                   *string        `json:"media_type"`
 
 	// User-Agent
 	UserAgent *string `json:"user_agent"`
@@ -732,7 +741,9 @@ type AdminUsageLog struct {
 	// AccountRateMultiplier 账号计费倍率快照（nil 表示按 1.0 处理）
 	AccountRateMultiplier *float64 `json:"account_rate_multiplier"`
 	// AccountStatsCost 自定义定价规则计算的账号统计费用（nil 表示使用默认公式）
-	AccountStatsCost *float64 `json:"account_stats_cost,omitempty"`
+	AccountStatsCost        *float64 `json:"account_stats_cost,omitempty"`
+	AccountStatsCostUnknown *bool    `json:"account_stats_cost_unknown,omitempty"`
+	VideoProfitDeviation    *bool    `json:"video_profit_deviation,omitempty"`
 
 	// IPAddress 用户请求 IP
 	IPAddress *string `json:"ip_address,omitempty"`

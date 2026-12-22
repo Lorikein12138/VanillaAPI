@@ -28,7 +28,13 @@ AUDIT_TESTS = {
 }
 # All tests deferred for SCOPED_ADMIN_TEST_DSN must also be selected here.
 POSTGRES = r"^Test(Postgres|Scoped|LegacyAdminKey|AdminFullAccess|AccountProxySelection|ProxySample)"
-DUAL = {"TestPostgresBaselineV0228Migrations", "TestPostgresReferenceImagePricingAndSettlement"}
+DUAL = {
+    "TestPostgresBaselineV0228Migrations",
+    "TestPostgresBaselineV0232MigrationPreservesExisting8KPrice",
+    "TestPostgresReferenceImagePricingAndSettlement",
+    "TestPostgresVideoTaskSettlement",
+    "TestPostgresCompatibleVideoTaskSettlement",
+}
 GATEWAY = {
     MIDDLEWARE: {"TestRateLimiterSetsTTLAndDoesNotRefresh", "TestRateLimiterFixesMissingTTL"},
     ROUTES: {"TestAuthRegisterRateLimitThresholdHitReturns429", "TestMCPOAuthOfficialGoSDKInteroperability"},
@@ -173,7 +179,7 @@ def run(suite, discover=False):
         tags, packages = "unit,postgres", [REPO, SERVICE, ADMIN]
     elif suite == "repository":
         tags, packages = "integration", [REPO]
-        # Both dual-tag migrations run in postgres, where CHANNEL_DETECTION_TEST_DSN is present.
+        # Dual-tag migration and settlement tests run in postgres, where the DSN is present.
         flags = ["-skip=^(" + "|".join(sorted(DUAL)) + ")$"]
     elif suite == "gateway":
         tags, packages = "integration,mcp_go_client_oauth", list(GATEWAY)

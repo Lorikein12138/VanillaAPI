@@ -33,6 +33,7 @@ var baselineV0216NewMigrationNames = []string{
 
 var baselineV0216CurrentMigrationNames = []string{
 	baselineV0228OllamaCloudMonitorMigration,
+	baselineV0232ImagePrice8KMigration,
 	"246_enable_gemini_image_generation_groups.sql",
 	"247_scoped_admin_api_keys.sql",
 	"248_group_image_count_billing.sql",
@@ -53,6 +54,10 @@ var baselineV0216CurrentMigrationNames = []string{
 	channelOriginalCurrencyMigration,
 	modelPlazaOriginalPriceSourceMigration,
 	supportTicketMigration,
+	videoRequestPriceTiersMigration,
+	videoGenerationTasksMigration,
+	videoBillingMetadataMigration,
+	videoTaskOwnershipMigration,
 }
 
 type baselineV0216MigrationRecord struct {
@@ -286,6 +291,7 @@ func TestBaselineV0216UpgradePreservesHistory(t *testing.T) {
 		require.NoError(t, ApplyMigrations(ctx, fixture.db))
 		afterRecords := baselineV0216RequireCurrentMigrationHistory(t, ctx, fixture.db, historicalRecords)
 		requireChannelMonitorV2V0215InheritedCurrency(t, ctx, fixture.db, 1)
+		requireHistoricalChannelVideoTierDefaults(t, ctx, fixture.db, 1)
 		baselineV0216RequireNewSchema(t, ctx, fixture.db)
 		requireImageGeneration(t, true, "current-311")
 		requirePreserved(t, "current-311")

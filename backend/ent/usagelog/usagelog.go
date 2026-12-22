@@ -108,6 +108,20 @@ const (
 	FieldVideoResolution = "video_resolution"
 	// FieldVideoDurationSeconds holds the string denoting the video_duration_seconds field in the database.
 	FieldVideoDurationSeconds = "video_duration_seconds"
+	// FieldVideoRequestResolution holds the string denoting the video_request_resolution field in the database.
+	FieldVideoRequestResolution = "video_request_resolution"
+	// FieldVideoRequestDurationSeconds holds the string denoting the video_request_duration_seconds field in the database.
+	FieldVideoRequestDurationSeconds = "video_request_duration_seconds"
+	// FieldVideoPricingUnit holds the string denoting the video_pricing_unit field in the database.
+	FieldVideoPricingUnit = "video_pricing_unit"
+	// FieldVideoActualResolution holds the string denoting the video_actual_resolution field in the database.
+	FieldVideoActualResolution = "video_actual_resolution"
+	// FieldVideoActualDurationSeconds holds the string denoting the video_actual_duration_seconds field in the database.
+	FieldVideoActualDurationSeconds = "video_actual_duration_seconds"
+	// FieldAccountStatsCostUnknown holds the string denoting the account_stats_cost_unknown field in the database.
+	FieldAccountStatsCostUnknown = "account_stats_cost_unknown"
+	// FieldVideoProfitDeviation holds the string denoting the video_profit_deviation field in the database.
+	FieldVideoProfitDeviation = "video_profit_deviation"
 	// FieldCacheTTLOverridden holds the string denoting the cache_ttl_overridden field in the database.
 	FieldCacheTTLOverridden = "cache_ttl_overridden"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
@@ -211,6 +225,13 @@ var Columns = []string{
 	FieldVideoCount,
 	FieldVideoResolution,
 	FieldVideoDurationSeconds,
+	FieldVideoRequestResolution,
+	FieldVideoRequestDurationSeconds,
+	FieldVideoPricingUnit,
+	FieldVideoActualResolution,
+	FieldVideoActualDurationSeconds,
+	FieldAccountStatsCostUnknown,
+	FieldVideoProfitDeviation,
 	FieldCacheTTLOverridden,
 	FieldCreatedAt,
 }
@@ -296,6 +317,12 @@ var (
 	DefaultVideoCount int
 	// VideoResolutionValidator is a validator for the "video_resolution" field. It is called by the builders before save.
 	VideoResolutionValidator func(string) error
+	// VideoRequestResolutionValidator is a validator for the "video_request_resolution" field. It is called by the builders before save.
+	VideoRequestResolutionValidator func(string) error
+	// VideoPricingUnitValidator is a validator for the "video_pricing_unit" field. It is called by the builders before save.
+	VideoPricingUnitValidator func(string) error
+	// VideoActualResolutionValidator is a validator for the "video_actual_resolution" field. It is called by the builders before save.
+	VideoActualResolutionValidator func(string) error
 	// DefaultCacheTTLOverridden holds the default value on creation for the "cache_ttl_overridden" field.
 	DefaultCacheTTLOverridden bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
@@ -538,6 +565,41 @@ func ByVideoResolution(opts ...sql.OrderTermOption) OrderOption {
 // ByVideoDurationSeconds orders the results by the video_duration_seconds field.
 func ByVideoDurationSeconds(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldVideoDurationSeconds, opts...).ToFunc()
+}
+
+// ByVideoRequestResolution orders the results by the video_request_resolution field.
+func ByVideoRequestResolution(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoRequestResolution, opts...).ToFunc()
+}
+
+// ByVideoRequestDurationSeconds orders the results by the video_request_duration_seconds field.
+func ByVideoRequestDurationSeconds(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoRequestDurationSeconds, opts...).ToFunc()
+}
+
+// ByVideoPricingUnit orders the results by the video_pricing_unit field.
+func ByVideoPricingUnit(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoPricingUnit, opts...).ToFunc()
+}
+
+// ByVideoActualResolution orders the results by the video_actual_resolution field.
+func ByVideoActualResolution(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoActualResolution, opts...).ToFunc()
+}
+
+// ByVideoActualDurationSeconds orders the results by the video_actual_duration_seconds field.
+func ByVideoActualDurationSeconds(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoActualDurationSeconds, opts...).ToFunc()
+}
+
+// ByAccountStatsCostUnknown orders the results by the account_stats_cost_unknown field.
+func ByAccountStatsCostUnknown(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAccountStatsCostUnknown, opts...).ToFunc()
+}
+
+// ByVideoProfitDeviation orders the results by the video_profit_deviation field.
+func ByVideoProfitDeviation(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldVideoProfitDeviation, opts...).ToFunc()
 }
 
 // ByCacheTTLOverridden orders the results by the cache_ttl_overridden field.

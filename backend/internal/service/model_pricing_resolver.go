@@ -246,6 +246,32 @@ func (r *ModelPricingResolver) lookupChannelPricingNormalized(ctx context.Contex
 	})
 }
 
+// lookupChannelPricingStrictNormalized uses a single valid cache snapshot for
+// every model candidate. Cache load and backoff errors must reach the caller
+// when the absence of pricing would allow a request to use default rates.
+func (r *ModelPricingResolver) lookupChannelPricingStrictNormalized(ctx context.Context, groupID int64, model string) (*ChannelModelPricing, error) {
+	if r.channelService == nil {
+		return nil, nil
+	}
+	cache, err := r.channelService.loadCacheStrict(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ch := cache.channelByGroupID[groupID]
+	if ch == nil || !ch.IsActive() {
+		return nil, nil
+	}
+	platform := channelLookupPlatform(ctx, cache.groupPlatform[groupID])
+	pricing := lookupNormalizedPricing(model, func(candidate string) *ChannelModelPricing {
+		return lookupPricingAcrossPlatforms(cache, groupID, platform, candidate)
+	})
+	if pricing == nil {
+		return nil, nil
+	}
+	copy := pricing.Clone()
+	return &copy, nil
+}
+
 func lookupNormalizedPricing(model string, lookup func(string) *ChannelModelPricing) *ChannelModelPricing {
 	if pricing := lookup(model); pricing != nil {
 		return pricing

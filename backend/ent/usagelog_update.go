@@ -975,6 +975,160 @@ func (_u *UsageLogUpdate) ClearVideoDurationSeconds() *UsageLogUpdate {
 	return _u
 }
 
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (_u *UsageLogUpdate) SetVideoRequestResolution(v string) *UsageLogUpdate {
+	_u.mutation.SetVideoRequestResolution(v)
+	return _u
+}
+
+// SetNillableVideoRequestResolution sets the "video_request_resolution" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableVideoRequestResolution(v *string) *UsageLogUpdate {
+	if v != nil {
+		_u.SetVideoRequestResolution(*v)
+	}
+	return _u
+}
+
+// ClearVideoRequestResolution clears the value of the "video_request_resolution" field.
+func (_u *UsageLogUpdate) ClearVideoRequestResolution() *UsageLogUpdate {
+	_u.mutation.ClearVideoRequestResolution()
+	return _u
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (_u *UsageLogUpdate) SetVideoRequestDurationSeconds(v int) *UsageLogUpdate {
+	_u.mutation.ResetVideoRequestDurationSeconds()
+	_u.mutation.SetVideoRequestDurationSeconds(v)
+	return _u
+}
+
+// SetNillableVideoRequestDurationSeconds sets the "video_request_duration_seconds" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableVideoRequestDurationSeconds(v *int) *UsageLogUpdate {
+	if v != nil {
+		_u.SetVideoRequestDurationSeconds(*v)
+	}
+	return _u
+}
+
+// AddVideoRequestDurationSeconds adds value to the "video_request_duration_seconds" field.
+func (_u *UsageLogUpdate) AddVideoRequestDurationSeconds(v int) *UsageLogUpdate {
+	_u.mutation.AddVideoRequestDurationSeconds(v)
+	return _u
+}
+
+// ClearVideoRequestDurationSeconds clears the value of the "video_request_duration_seconds" field.
+func (_u *UsageLogUpdate) ClearVideoRequestDurationSeconds() *UsageLogUpdate {
+	_u.mutation.ClearVideoRequestDurationSeconds()
+	return _u
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (_u *UsageLogUpdate) SetVideoPricingUnit(v string) *UsageLogUpdate {
+	_u.mutation.SetVideoPricingUnit(v)
+	return _u
+}
+
+// SetNillableVideoPricingUnit sets the "video_pricing_unit" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableVideoPricingUnit(v *string) *UsageLogUpdate {
+	if v != nil {
+		_u.SetVideoPricingUnit(*v)
+	}
+	return _u
+}
+
+// ClearVideoPricingUnit clears the value of the "video_pricing_unit" field.
+func (_u *UsageLogUpdate) ClearVideoPricingUnit() *UsageLogUpdate {
+	_u.mutation.ClearVideoPricingUnit()
+	return _u
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (_u *UsageLogUpdate) SetVideoActualResolution(v string) *UsageLogUpdate {
+	_u.mutation.SetVideoActualResolution(v)
+	return _u
+}
+
+// SetNillableVideoActualResolution sets the "video_actual_resolution" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableVideoActualResolution(v *string) *UsageLogUpdate {
+	if v != nil {
+		_u.SetVideoActualResolution(*v)
+	}
+	return _u
+}
+
+// ClearVideoActualResolution clears the value of the "video_actual_resolution" field.
+func (_u *UsageLogUpdate) ClearVideoActualResolution() *UsageLogUpdate {
+	_u.mutation.ClearVideoActualResolution()
+	return _u
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (_u *UsageLogUpdate) SetVideoActualDurationSeconds(v int) *UsageLogUpdate {
+	_u.mutation.ResetVideoActualDurationSeconds()
+	_u.mutation.SetVideoActualDurationSeconds(v)
+	return _u
+}
+
+// SetNillableVideoActualDurationSeconds sets the "video_actual_duration_seconds" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableVideoActualDurationSeconds(v *int) *UsageLogUpdate {
+	if v != nil {
+		_u.SetVideoActualDurationSeconds(*v)
+	}
+	return _u
+}
+
+// AddVideoActualDurationSeconds adds value to the "video_actual_duration_seconds" field.
+func (_u *UsageLogUpdate) AddVideoActualDurationSeconds(v int) *UsageLogUpdate {
+	_u.mutation.AddVideoActualDurationSeconds(v)
+	return _u
+}
+
+// ClearVideoActualDurationSeconds clears the value of the "video_actual_duration_seconds" field.
+func (_u *UsageLogUpdate) ClearVideoActualDurationSeconds() *UsageLogUpdate {
+	_u.mutation.ClearVideoActualDurationSeconds()
+	return _u
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (_u *UsageLogUpdate) SetAccountStatsCostUnknown(v bool) *UsageLogUpdate {
+	_u.mutation.SetAccountStatsCostUnknown(v)
+	return _u
+}
+
+// SetNillableAccountStatsCostUnknown sets the "account_stats_cost_unknown" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableAccountStatsCostUnknown(v *bool) *UsageLogUpdate {
+	if v != nil {
+		_u.SetAccountStatsCostUnknown(*v)
+	}
+	return _u
+}
+
+// ClearAccountStatsCostUnknown clears the value of the "account_stats_cost_unknown" field.
+func (_u *UsageLogUpdate) ClearAccountStatsCostUnknown() *UsageLogUpdate {
+	_u.mutation.ClearAccountStatsCostUnknown()
+	return _u
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (_u *UsageLogUpdate) SetVideoProfitDeviation(v bool) *UsageLogUpdate {
+	_u.mutation.SetVideoProfitDeviation(v)
+	return _u
+}
+
+// SetNillableVideoProfitDeviation sets the "video_profit_deviation" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableVideoProfitDeviation(v *bool) *UsageLogUpdate {
+	if v != nil {
+		_u.SetVideoProfitDeviation(*v)
+	}
+	return _u
+}
+
+// ClearVideoProfitDeviation clears the value of the "video_profit_deviation" field.
+func (_u *UsageLogUpdate) ClearVideoProfitDeviation() *UsageLogUpdate {
+	_u.mutation.ClearVideoProfitDeviation()
+	return _u
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_u *UsageLogUpdate) SetCacheTTLOverridden(v bool) *UsageLogUpdate {
 	_u.mutation.SetCacheTTLOverridden(v)
@@ -1151,6 +1305,21 @@ func (_u *UsageLogUpdate) check() error {
 	if v, ok := _u.mutation.VideoResolution(); ok {
 		if err := usagelog.VideoResolutionValidator(v); err != nil {
 			return &ValidationError{Name: "video_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_resolution": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VideoRequestResolution(); ok {
+		if err := usagelog.VideoRequestResolutionValidator(v); err != nil {
+			return &ValidationError{Name: "video_request_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_request_resolution": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VideoPricingUnit(); ok {
+		if err := usagelog.VideoPricingUnitValidator(v); err != nil {
+			return &ValidationError{Name: "video_pricing_unit", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_pricing_unit": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VideoActualResolution(); ok {
+		if err := usagelog.VideoActualResolutionValidator(v); err != nil {
+			return &ValidationError{Name: "video_actual_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_actual_resolution": %w`, err)}
 		}
 	}
 	if _u.mutation.UserCleared() && len(_u.mutation.UserIDs()) > 0 {
@@ -1431,6 +1600,54 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VideoDurationSecondsCleared() {
 		_spec.ClearField(usagelog.FieldVideoDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.VideoRequestResolution(); ok {
+		_spec.SetField(usagelog.FieldVideoRequestResolution, field.TypeString, value)
+	}
+	if _u.mutation.VideoRequestResolutionCleared() {
+		_spec.ClearField(usagelog.FieldVideoRequestResolution, field.TypeString)
+	}
+	if value, ok := _u.mutation.VideoRequestDurationSeconds(); ok {
+		_spec.SetField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedVideoRequestDurationSeconds(); ok {
+		_spec.AddField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt, value)
+	}
+	if _u.mutation.VideoRequestDurationSecondsCleared() {
+		_spec.ClearField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.VideoPricingUnit(); ok {
+		_spec.SetField(usagelog.FieldVideoPricingUnit, field.TypeString, value)
+	}
+	if _u.mutation.VideoPricingUnitCleared() {
+		_spec.ClearField(usagelog.FieldVideoPricingUnit, field.TypeString)
+	}
+	if value, ok := _u.mutation.VideoActualResolution(); ok {
+		_spec.SetField(usagelog.FieldVideoActualResolution, field.TypeString, value)
+	}
+	if _u.mutation.VideoActualResolutionCleared() {
+		_spec.ClearField(usagelog.FieldVideoActualResolution, field.TypeString)
+	}
+	if value, ok := _u.mutation.VideoActualDurationSeconds(); ok {
+		_spec.SetField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedVideoActualDurationSeconds(); ok {
+		_spec.AddField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt, value)
+	}
+	if _u.mutation.VideoActualDurationSecondsCleared() {
+		_spec.ClearField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.AccountStatsCostUnknown(); ok {
+		_spec.SetField(usagelog.FieldAccountStatsCostUnknown, field.TypeBool, value)
+	}
+	if _u.mutation.AccountStatsCostUnknownCleared() {
+		_spec.ClearField(usagelog.FieldAccountStatsCostUnknown, field.TypeBool)
+	}
+	if value, ok := _u.mutation.VideoProfitDeviation(); ok {
+		_spec.SetField(usagelog.FieldVideoProfitDeviation, field.TypeBool, value)
+	}
+	if _u.mutation.VideoProfitDeviationCleared() {
+		_spec.ClearField(usagelog.FieldVideoProfitDeviation, field.TypeBool)
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
@@ -2543,6 +2760,160 @@ func (_u *UsageLogUpdateOne) ClearVideoDurationSeconds() *UsageLogUpdateOne {
 	return _u
 }
 
+// SetVideoRequestResolution sets the "video_request_resolution" field.
+func (_u *UsageLogUpdateOne) SetVideoRequestResolution(v string) *UsageLogUpdateOne {
+	_u.mutation.SetVideoRequestResolution(v)
+	return _u
+}
+
+// SetNillableVideoRequestResolution sets the "video_request_resolution" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableVideoRequestResolution(v *string) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetVideoRequestResolution(*v)
+	}
+	return _u
+}
+
+// ClearVideoRequestResolution clears the value of the "video_request_resolution" field.
+func (_u *UsageLogUpdateOne) ClearVideoRequestResolution() *UsageLogUpdateOne {
+	_u.mutation.ClearVideoRequestResolution()
+	return _u
+}
+
+// SetVideoRequestDurationSeconds sets the "video_request_duration_seconds" field.
+func (_u *UsageLogUpdateOne) SetVideoRequestDurationSeconds(v int) *UsageLogUpdateOne {
+	_u.mutation.ResetVideoRequestDurationSeconds()
+	_u.mutation.SetVideoRequestDurationSeconds(v)
+	return _u
+}
+
+// SetNillableVideoRequestDurationSeconds sets the "video_request_duration_seconds" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableVideoRequestDurationSeconds(v *int) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetVideoRequestDurationSeconds(*v)
+	}
+	return _u
+}
+
+// AddVideoRequestDurationSeconds adds value to the "video_request_duration_seconds" field.
+func (_u *UsageLogUpdateOne) AddVideoRequestDurationSeconds(v int) *UsageLogUpdateOne {
+	_u.mutation.AddVideoRequestDurationSeconds(v)
+	return _u
+}
+
+// ClearVideoRequestDurationSeconds clears the value of the "video_request_duration_seconds" field.
+func (_u *UsageLogUpdateOne) ClearVideoRequestDurationSeconds() *UsageLogUpdateOne {
+	_u.mutation.ClearVideoRequestDurationSeconds()
+	return _u
+}
+
+// SetVideoPricingUnit sets the "video_pricing_unit" field.
+func (_u *UsageLogUpdateOne) SetVideoPricingUnit(v string) *UsageLogUpdateOne {
+	_u.mutation.SetVideoPricingUnit(v)
+	return _u
+}
+
+// SetNillableVideoPricingUnit sets the "video_pricing_unit" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableVideoPricingUnit(v *string) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetVideoPricingUnit(*v)
+	}
+	return _u
+}
+
+// ClearVideoPricingUnit clears the value of the "video_pricing_unit" field.
+func (_u *UsageLogUpdateOne) ClearVideoPricingUnit() *UsageLogUpdateOne {
+	_u.mutation.ClearVideoPricingUnit()
+	return _u
+}
+
+// SetVideoActualResolution sets the "video_actual_resolution" field.
+func (_u *UsageLogUpdateOne) SetVideoActualResolution(v string) *UsageLogUpdateOne {
+	_u.mutation.SetVideoActualResolution(v)
+	return _u
+}
+
+// SetNillableVideoActualResolution sets the "video_actual_resolution" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableVideoActualResolution(v *string) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetVideoActualResolution(*v)
+	}
+	return _u
+}
+
+// ClearVideoActualResolution clears the value of the "video_actual_resolution" field.
+func (_u *UsageLogUpdateOne) ClearVideoActualResolution() *UsageLogUpdateOne {
+	_u.mutation.ClearVideoActualResolution()
+	return _u
+}
+
+// SetVideoActualDurationSeconds sets the "video_actual_duration_seconds" field.
+func (_u *UsageLogUpdateOne) SetVideoActualDurationSeconds(v int) *UsageLogUpdateOne {
+	_u.mutation.ResetVideoActualDurationSeconds()
+	_u.mutation.SetVideoActualDurationSeconds(v)
+	return _u
+}
+
+// SetNillableVideoActualDurationSeconds sets the "video_actual_duration_seconds" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableVideoActualDurationSeconds(v *int) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetVideoActualDurationSeconds(*v)
+	}
+	return _u
+}
+
+// AddVideoActualDurationSeconds adds value to the "video_actual_duration_seconds" field.
+func (_u *UsageLogUpdateOne) AddVideoActualDurationSeconds(v int) *UsageLogUpdateOne {
+	_u.mutation.AddVideoActualDurationSeconds(v)
+	return _u
+}
+
+// ClearVideoActualDurationSeconds clears the value of the "video_actual_duration_seconds" field.
+func (_u *UsageLogUpdateOne) ClearVideoActualDurationSeconds() *UsageLogUpdateOne {
+	_u.mutation.ClearVideoActualDurationSeconds()
+	return _u
+}
+
+// SetAccountStatsCostUnknown sets the "account_stats_cost_unknown" field.
+func (_u *UsageLogUpdateOne) SetAccountStatsCostUnknown(v bool) *UsageLogUpdateOne {
+	_u.mutation.SetAccountStatsCostUnknown(v)
+	return _u
+}
+
+// SetNillableAccountStatsCostUnknown sets the "account_stats_cost_unknown" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableAccountStatsCostUnknown(v *bool) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetAccountStatsCostUnknown(*v)
+	}
+	return _u
+}
+
+// ClearAccountStatsCostUnknown clears the value of the "account_stats_cost_unknown" field.
+func (_u *UsageLogUpdateOne) ClearAccountStatsCostUnknown() *UsageLogUpdateOne {
+	_u.mutation.ClearAccountStatsCostUnknown()
+	return _u
+}
+
+// SetVideoProfitDeviation sets the "video_profit_deviation" field.
+func (_u *UsageLogUpdateOne) SetVideoProfitDeviation(v bool) *UsageLogUpdateOne {
+	_u.mutation.SetVideoProfitDeviation(v)
+	return _u
+}
+
+// SetNillableVideoProfitDeviation sets the "video_profit_deviation" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableVideoProfitDeviation(v *bool) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetVideoProfitDeviation(*v)
+	}
+	return _u
+}
+
+// ClearVideoProfitDeviation clears the value of the "video_profit_deviation" field.
+func (_u *UsageLogUpdateOne) ClearVideoProfitDeviation() *UsageLogUpdateOne {
+	_u.mutation.ClearVideoProfitDeviation()
+	return _u
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_u *UsageLogUpdateOne) SetCacheTTLOverridden(v bool) *UsageLogUpdateOne {
 	_u.mutation.SetCacheTTLOverridden(v)
@@ -2732,6 +3103,21 @@ func (_u *UsageLogUpdateOne) check() error {
 	if v, ok := _u.mutation.VideoResolution(); ok {
 		if err := usagelog.VideoResolutionValidator(v); err != nil {
 			return &ValidationError{Name: "video_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_resolution": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VideoRequestResolution(); ok {
+		if err := usagelog.VideoRequestResolutionValidator(v); err != nil {
+			return &ValidationError{Name: "video_request_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_request_resolution": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VideoPricingUnit(); ok {
+		if err := usagelog.VideoPricingUnitValidator(v); err != nil {
+			return &ValidationError{Name: "video_pricing_unit", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_pricing_unit": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.VideoActualResolution(); ok {
+		if err := usagelog.VideoActualResolutionValidator(v); err != nil {
+			return &ValidationError{Name: "video_actual_resolution", err: fmt.Errorf(`ent: validator failed for field "UsageLog.video_actual_resolution": %w`, err)}
 		}
 	}
 	if _u.mutation.UserCleared() && len(_u.mutation.UserIDs()) > 0 {
@@ -3029,6 +3415,54 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if _u.mutation.VideoDurationSecondsCleared() {
 		_spec.ClearField(usagelog.FieldVideoDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.VideoRequestResolution(); ok {
+		_spec.SetField(usagelog.FieldVideoRequestResolution, field.TypeString, value)
+	}
+	if _u.mutation.VideoRequestResolutionCleared() {
+		_spec.ClearField(usagelog.FieldVideoRequestResolution, field.TypeString)
+	}
+	if value, ok := _u.mutation.VideoRequestDurationSeconds(); ok {
+		_spec.SetField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedVideoRequestDurationSeconds(); ok {
+		_spec.AddField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt, value)
+	}
+	if _u.mutation.VideoRequestDurationSecondsCleared() {
+		_spec.ClearField(usagelog.FieldVideoRequestDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.VideoPricingUnit(); ok {
+		_spec.SetField(usagelog.FieldVideoPricingUnit, field.TypeString, value)
+	}
+	if _u.mutation.VideoPricingUnitCleared() {
+		_spec.ClearField(usagelog.FieldVideoPricingUnit, field.TypeString)
+	}
+	if value, ok := _u.mutation.VideoActualResolution(); ok {
+		_spec.SetField(usagelog.FieldVideoActualResolution, field.TypeString, value)
+	}
+	if _u.mutation.VideoActualResolutionCleared() {
+		_spec.ClearField(usagelog.FieldVideoActualResolution, field.TypeString)
+	}
+	if value, ok := _u.mutation.VideoActualDurationSeconds(); ok {
+		_spec.SetField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedVideoActualDurationSeconds(); ok {
+		_spec.AddField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt, value)
+	}
+	if _u.mutation.VideoActualDurationSecondsCleared() {
+		_spec.ClearField(usagelog.FieldVideoActualDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.AccountStatsCostUnknown(); ok {
+		_spec.SetField(usagelog.FieldAccountStatsCostUnknown, field.TypeBool, value)
+	}
+	if _u.mutation.AccountStatsCostUnknownCleared() {
+		_spec.ClearField(usagelog.FieldAccountStatsCostUnknown, field.TypeBool)
+	}
+	if value, ok := _u.mutation.VideoProfitDeviation(); ok {
+		_spec.SetField(usagelog.FieldVideoProfitDeviation, field.TypeBool, value)
+	}
+	if _u.mutation.VideoProfitDeviationCleared() {
+		_spec.ClearField(usagelog.FieldVideoProfitDeviation, field.TypeBool)
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)

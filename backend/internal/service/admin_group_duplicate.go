@@ -101,6 +101,13 @@ func groupModelAllowlistForDuplicate(value GroupModelAllowlist) GroupModelAllowl
 }
 
 func cloneGroupForDuplicate(source *Group, operationID string) *Group {
+	var modelPricing []ChannelModelPricing
+	if source.ModelPricing != nil {
+		modelPricing = make([]ChannelModelPricing, len(source.ModelPricing))
+		for i := range source.ModelPricing {
+			modelPricing[i] = source.ModelPricing[i].Clone()
+		}
+	}
 	return &Group{
 		Name:                            duplicateGroupName(source.Name, 1),
 		Description:                     source.Description,
@@ -142,6 +149,8 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		VideoPrice960P:                  cloneGroupValuePointer(source.VideoPrice960P),
 		VideoPrice1440P:                 cloneGroupValuePointer(source.VideoPrice1440P),
 		VideoModelPrices:                cloneGroupVideoModelPrices(source.VideoModelPrices),
+		ModelPricing:                    modelPricing,
+		LongContextPricingEnabled:       source.LongContextPricingEnabled,
 		WebSearchPricePerCall:           cloneGroupValuePointer(source.WebSearchPricePerCall),
 		SearchPricePer1k:                cloneGroupValuePointer(source.SearchPricePer1k),
 		AudioRealtimePricePerMin:        cloneGroupValuePointer(source.AudioRealtimePricePerMin),

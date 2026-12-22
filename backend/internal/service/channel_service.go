@@ -563,6 +563,18 @@ func (s *ChannelService) GetChannelForGroup(ctx context.Context, groupID int64) 
 // GetChannelForGroupStrict 与 GetChannelForGroup 类似，但在数据库加载失败后的短时
 // error-backoff 空缓存窗口期内仍返回错误，供安全/特性开关实现 fail-closed 策略。
 func (s *ChannelService) GetChannelForGroupStrict(ctx context.Context, groupID int64) (*Channel, error) {
+	cache, err := s.loadCacheStrict(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ch, ok := cache.channelByGroupID[groupID]
+	if !ok || !ch.IsActive() {
+		return nil, nil
+	}
+	return ch.Clone(), nil
+}
+
+func (s *ChannelService) loadCacheStrict(ctx context.Context) (*channelCache, error) {
 	cache, err := s.loadCache(ctx)
 	if err != nil {
 		return nil, err
@@ -570,11 +582,7 @@ func (s *ChannelService) GetChannelForGroupStrict(ctx context.Context, groupID i
 	if cache.isErrorFallback {
 		return nil, fmt.Errorf("channel cache is in error backoff state")
 	}
-	ch, ok := cache.channelByGroupID[groupID]
-	if !ok || !ch.IsActive() {
-		return nil, nil
-	}
-	return ch.Clone(), nil
+	return cache, nil
 }
 
 // ResponseModelExposedChannels 返回给定渠道 ID 中开启了"向用户显示实际响应模型"的集合。
@@ -699,6 +707,10 @@ func (s *ChannelService) ResolveChannelMappingAndRestrict(ctx context.Context, g
 // resolveMapping 基于已查找的渠道信息解析模型映射。
 // antigravity 分组依次尝试所有匹配平台，确保跨平台同名映射各自独立。
 func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappingResult {
+	return resolveMappingForPlatform(lk, groupID, lk.platform, model)
+}
+
+func resolveMappingForPlatform(lk *channelLookup, groupID int64, platform, model string) ChannelMappingResult {
 	// lk.channel 来自已装填的缓存，BillingModelSource 已在 populateChannelCache 阶段归一化，
 	// 这里无需重复兜底。
 	result := ChannelMappingResult{
@@ -708,7 +720,7 @@ func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappi
 	}
 
 	modelLower := strings.ToLower(model)
-	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower); mapped != "" {
+	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, platform, modelLower); mapped != "" {
 		result.MappedModel = mapped
 		result.Mapped = true
 	}
@@ -720,20 +732,24 @@ func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappi
 // 只在本平台的定价列表中查找；匹配顺序与 lookupChannelPricingNormalized 对齐
 // （字面 → Codex 归一 → 剥 ":tag"），避免基础名渠道价能计费却被模型限制误拦截。
 func checkRestricted(lk *channelLookup, groupID int64, model string) bool {
+	return checkRestrictedForPlatform(lk, groupID, lk.platform, model)
+}
+
+func checkRestrictedForPlatform(lk *channelLookup, groupID int64, platform, model string) bool {
 	if !lk.channel.RestrictModels {
 		return false
 	}
 	modelLower := strings.ToLower(strings.TrimSpace(model))
-	if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower) != nil {
+	if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, modelLower) != nil {
 		return false
 	}
 	if normalized := normalizeKnownOpenAICodexModel(model); normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, strings.ToLower(normalized)) != nil {
+		if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, strings.ToLower(normalized)) != nil {
 			return false
 		}
 	}
 	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
-		if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, strings.ToLower(stripped)) != nil {
+		if lookupPricingAcrossPlatforms(lk.cache, groupID, platform, strings.ToLower(stripped)) != nil {
 			return false
 		}
 	}
@@ -792,6 +808,13 @@ func validatePricingEntries(pricing []ChannelModelPricing) error {
 	}
 	if err := validatePricingIntervals(pricing); err != nil {
 		return err
+	}
+	for i := range pricing {
+		tiers, err := normalizeVideoRequestPriceTiers(pricing[i].BillingMode, pricing[i].VideoRequestPriceTiers)
+		if err != nil {
+			return infraerrors.BadRequest("INVALID_VIDEO_REQUEST_PRICE_TIERS", err.Error())
+		}
+		pricing[i].VideoRequestPriceTiers = tiers
 	}
 	if err := validatePricingBillingMode(pricing); err != nil {
 		return err
@@ -886,7 +909,7 @@ func checkBillingModeRequirements(p ChannelModelPricing) error {
 		return infraerrors.BadRequest("INVALID_AUDIO_PRICING", "audio second prices require audio billing mode")
 	}
 	if p.BillingMode == BillingModePerRequest || p.BillingMode == BillingModeImage || p.BillingMode == BillingModeVideo {
-		if p.PerRequestPrice == nil && len(p.Intervals) == 0 {
+		if p.PerRequestPrice == nil && len(p.Intervals) == 0 && len(p.VideoRequestPriceTiers) == 0 {
 			return infraerrors.BadRequest(
 				"BILLING_MODE_MISSING_PRICE",
 				"per-request price or intervals required for per_request/image billing mode",

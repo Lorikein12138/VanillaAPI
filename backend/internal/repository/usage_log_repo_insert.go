@@ -92,6 +92,13 @@ var usageLogInsertArgTypes = [...]string{
 	"numeric",     // reference_image_cost
 	"bigint",      // audio_duration_ms
 	"boolean",     // audio_reference_video
+	"varchar(24)", // video_request_resolution
+	"integer",     // video_request_duration_seconds
+	"varchar(24)", // video_pricing_unit
+	"varchar(24)", // video_actual_resolution
+	"integer",     // video_actual_duration_seconds
+	"boolean",     // account_stats_cost_unknown
+	"boolean",     // video_profit_deviation
 }
 
 const (
@@ -296,14 +303,16 @@ func (r *usageLogRepository) createSingle(ctx context.Context, sqlq sqlExecutor,
 			cache_creation_12h_tokens,
 			created_at,
 			reference_image_count,
-			reference_image_cost, audio_duration_ms, audio_reference_video
+			reference_image_cost, audio_duration_ms, audio_reference_video,
+			video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+			video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9,
 			$10, $11,
 			$12, $13, $14, $15,
 			$16, $17, $18, $19,
 			$20, $21, $22, $23, $24, $25,
-			$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68
+			$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75
 		)
 		ON CONFLICT (request_id, api_key_id) DO NOTHING
 		RETURNING id, created_at
@@ -760,12 +769,14 @@ func buildUsageLogBatchInsertQuery(keys []string, preparedByKey map[string]usage
 			cache_creation_12h_tokens,
 			created_at,
 			reference_image_count,
-			reference_image_cost, audio_duration_ms, audio_reference_video
+			reference_image_cost, audio_duration_ms, audio_reference_video,
+			video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+			video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 		) AS (VALUES `)
 
 	// Each batch row prepends the synthetic input_index before the 60
 	// usage-log column values.
-	args := make([]any, 0, len(keys)*61)
+	args := make([]any, 0, len(keys)*(len(usageLogInsertArgTypes)+1))
 	argPos := 1
 	for idx, key := range keys {
 		if idx > 0 {
@@ -859,7 +870,9 @@ func buildUsageLogBatchInsertQuery(keys []string, preparedByKey map[string]usage
 				cache_creation_12h_tokens,
 				created_at,
 				reference_image_count,
-				reference_image_cost, audio_duration_ms, audio_reference_video
+				reference_image_cost, audio_duration_ms, audio_reference_video,
+				video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+				video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 			)
 			SELECT
 				user_id,
@@ -927,7 +940,9 @@ func buildUsageLogBatchInsertQuery(keys []string, preparedByKey map[string]usage
 				cache_creation_12h_tokens,
 				created_at,
 				reference_image_count,
-				reference_image_cost, audio_duration_ms, audio_reference_video
+				reference_image_cost, audio_duration_ms, audio_reference_video,
+				video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+				video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 			FROM input
 			ON CONFLICT (request_id, api_key_id) DO NOTHING
 			RETURNING request_id, api_key_id, id, created_at
@@ -1035,10 +1050,12 @@ func buildUsageLogBestEffortInsertQuery(preparedList []usageLogInsertPrepared) (
 			cache_creation_12h_tokens,
 			created_at,
 			reference_image_count,
-			reference_image_cost, audio_duration_ms, audio_reference_video
+			reference_image_cost, audio_duration_ms, audio_reference_video,
+			video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+			video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 		) AS (VALUES `)
 
-	args := make([]any, 0, len(preparedList)*60)
+	args := make([]any, 0, len(preparedList)*len(usageLogInsertArgTypes))
 	argPos := 1
 	for idx, prepared := range preparedList {
 		if idx > 0 {
@@ -1129,7 +1146,9 @@ func buildUsageLogBestEffortInsertQuery(preparedList []usageLogInsertPrepared) (
 			cache_creation_12h_tokens,
 			created_at,
 			reference_image_count,
-			reference_image_cost, audio_duration_ms, audio_reference_video
+			reference_image_cost, audio_duration_ms, audio_reference_video,
+			video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+			video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 		)
 		SELECT
 			user_id,
@@ -1197,7 +1216,9 @@ func buildUsageLogBestEffortInsertQuery(preparedList []usageLogInsertPrepared) (
 			cache_creation_12h_tokens,
 			created_at,
 			reference_image_count,
-			reference_image_cost, audio_duration_ms, audio_reference_video
+			reference_image_cost, audio_duration_ms, audio_reference_video,
+			video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+			video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 		FROM input
 		ON CONFLICT (request_id, api_key_id) DO NOTHING
 	`)
@@ -1273,14 +1294,16 @@ func execUsageLogInsertNoResult(ctx context.Context, sqlq sqlExecutor, prepared 
 			cache_creation_12h_tokens,
 			created_at,
 			reference_image_count,
-			reference_image_cost, audio_duration_ms, audio_reference_video
+			reference_image_cost, audio_duration_ms, audio_reference_video,
+			video_request_resolution, video_request_duration_seconds, video_pricing_unit,
+			video_actual_resolution, video_actual_duration_seconds, account_stats_cost_unknown, video_profit_deviation
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9,
 			$10, $11,
 			$12, $13, $14, $15,
 			$16, $17, $18, $19,
 			$20, $21, $22, $23, $24, $25,
-			$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68
+			$26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, $53, $54, $55, $56, $57, $58, $59, $60, $61, $62, $63, $64, $65, $66, $67, $68, $69, $70, $71, $72, $73, $74, $75
 		)
 		ON CONFLICT (request_id, api_key_id) DO NOTHING
 	`, prepared.args...)
@@ -1411,6 +1434,13 @@ func prepareUsageLogInsert(log *service.UsageLog) usageLogInsertPrepared {
 			log.ReferenceImageCost,
 			log.AudioDurationMS,
 			log.AudioReferenceVideo,
+			log.VideoRequestResolution,
+			log.VideoRequestDurationSeconds,
+			log.VideoPricingUnit,
+			log.VideoActualResolution,
+			log.VideoActualDurationSeconds,
+			log.AccountStatsCostUnknown,
+			log.VideoProfitDeviation,
 		},
 	}
 }

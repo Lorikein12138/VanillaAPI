@@ -34,7 +34,12 @@ type PlazaModel struct {
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
-	TimePricing *TimePricingSchedule
+	TimePricing                   *TimePricingSchedule
+	VideoPricingEndpoint          string
+	VideoPriceReasoning           map[string]map[string]float64
+	CompatibleVideoPricing        *ChannelModelPricing
+	CompatibleVideoPriceReasoning map[string]map[string]float64
+	VideoPriceDependsOnAccount    bool
 }
 
 // PlazaGroup 模型广场中以分组为顶层的条目。
@@ -268,7 +273,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		g := groupEnt[gid]
 		for j := range pg.Models {
 			// The paid price can use catalog prices as its billing base.
-			s.fillDisplayPricing(ctx, &pg.Models[j], g)
+			s.fillDisplayPricing(ctx, &pg.Models[j], g, directories[gid])
 			m := &pg.Models[j]
 			m.OriginalPriceSource = EffectiveModelPlazaPriceSource(g.ModelPlazaOriginalPriceSource)
 			if m.OriginalPriceSource == ModelPlazaPriceSourceCatalog {
@@ -293,8 +298,11 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 // fillDisplayPricing 把模型的展示定价换成实收口径：
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
-func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
+func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group, directory *plazaGroupDirectory) {
 	referencePricing := m.Pricing
+	if s.fillVideoDisplayPricing(ctx, m, g, directory) {
+		return
+	}
 	if s.resolver != nil && s.resolver.channelService != nil {
 		channel := s.resolver.channelService
 		mapping := channel.ResolveChannelMapping(ctx, g.ID, m.Name)
@@ -421,9 +429,11 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 }
 
 // plazaImageDisplayPricing 为图片计费模型合成展示定价，使档位价与实收口径一致：
-// 各分辨率单价优先取分组图片价，其次为渠道同档位价和渠道默认按次价。
-// 分组未配任何图片价、或定价非图片模式时原样返回。返回克隆，不修改入参
-// （渠道定价指针指向缓存共享数据）。
+//   - 1K/2K/4K 单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价；
+//   - 8K 仅在分组图片价或渠道 8K 档位价显式配置时展示（不回落到渠道默认按次价）；
+//   - 无价的档不展示；分组未配任何图片价或定价非图片模式时原样返回。
+//
+// 返回克隆，不修改入参（渠道定价指针指向缓存共享数据）。
 func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPricing {
 	if p == nil || g == nil || p.BillingMode != BillingModeImage {
 		return p
@@ -431,33 +441,40 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil && g.ImagePrice8K == nil {
 		return p
 	}
-	channelTierPrice := func(label string) *float64 {
+	channelExplicitTierPrice := func(label string) *float64 {
 		for i := range p.Intervals {
 			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
 				return p.Intervals[i].PerRequestPrice
 			}
 		}
-		// Only advertise an 8K tier when it has a configured price.
-		if label == ImageBillingSize8K {
-			return nil
+		return nil
+	}
+	channelTierPrice := func(label string) *float64 {
+		if explicit := channelExplicitTierPrice(label); explicit != nil {
+			return explicit
 		}
 		return p.PerRequestPrice
 	}
 	tiers := []struct {
-		label      string
-		groupPrice *float64
+		label            string
+		groupPrice       *float64
+		fallbackToPerReq bool
 	}{
-		{"1K", g.ImagePrice1K},
-		{"2K", g.ImagePrice2K},
-		{"4K", g.ImagePrice4K},
-		{"8K", g.ImagePrice8K},
+		{"1K", g.ImagePrice1K, true},
+		{"2K", g.ImagePrice2K, true},
+		{"4K", g.ImagePrice4K, true},
+		{"8K", g.ImagePrice8K, false},
 	}
 	clone := *p
 	clone.Intervals = make([]PricingInterval, 0, len(tiers))
 	for i, t := range tiers {
 		price := t.groupPrice
 		if price == nil {
-			price = channelTierPrice(t.label)
+			if t.fallbackToPerReq {
+				price = channelTierPrice(t.label)
+			} else {
+				price = channelExplicitTierPrice(t.label)
+			}
 		}
 		if price == nil {
 			continue
@@ -552,6 +569,18 @@ func (s *ModelPlazaService) catalogOriginalPricing(ctx context.Context, m *Plaza
 	mode := BillingModeToken
 	if m.Pricing != nil && m.Pricing.BillingMode != "" {
 		mode = m.Pricing.BillingMode
+	}
+	if mode == BillingModeVideo {
+		out := &ChannelModelPricing{BillingMode: BillingModeVideo, OriginalCurrency: "USD"}
+		for _, resolution := range plazaVideoResolutions {
+			if price, ok := getDefaultGrokImagineVideoPrice(model, resolution); ok {
+				out.Intervals = append(out.Intervals, PricingInterval{TierLabel: resolution, PerRequestPrice: &price})
+			}
+		}
+		if len(out.Intervals) > 0 {
+			return out
+		}
+		return nil
 	}
 	if mode == BillingModeImage && s.pricingService != nil {
 		if lp := s.pricingService.GetIdentifiedModelPricing(model); lp != nil && lp.OutputCostPerImage >= 0 {

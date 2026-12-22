@@ -49,11 +49,11 @@ func (e GrokMediaEndpoint) RequiresRequestBody() bool {
 }
 
 func (e GrokMediaEndpoint) IsVideoLookupRequest() bool {
-	return e == GrokMediaEndpointVideoStatus || e == GrokMediaEndpointVideoContent || e == SeedanceEndpointStatus || e == SeedanceEndpointDelete
+	return e == CompatibleVideoStatus || e == CompatibleVideoEvents || e == GrokMediaEndpointVideoStatus || e == GrokMediaEndpointVideoContent || e == SeedanceEndpointStatus || e == SeedanceEndpointDelete
 }
 
 func (e GrokMediaEndpoint) IsGenerationRequest() bool {
-	if e == SeedanceEndpointCreate || e == SeedanceEndpointAudio {
+	if e == CompatibleVideoCreate || e == SeedanceEndpointCreate || e == SeedanceEndpointAudio {
 		return true
 	}
 	switch e {
@@ -322,13 +322,7 @@ func (s *OpenAIGatewayService) BindGrokMediaVideoRequestAccount(
 	}
 	// Video jobs may complete well after WS sticky TTL (default 1h). Bind at least
 	// as long as the pending-billing snapshot so late status/content polls resolve.
-	ttl := grokVideoPendingBillingTTL(s.cfg)
-	if s.cfg != nil && s.cfg.Gateway.OpenAIWS.StickySessionTTLSeconds > 0 {
-		if sticky := time.Duration(s.cfg.Gateway.OpenAIWS.StickySessionTTLSeconds) * time.Second; sticky > ttl {
-			ttl = sticky
-		}
-	}
-	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, accountID, ttl)
+	return s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, accountID, grokVideoRequestBindingTTL(s.cfg))
 }
 
 func (s *OpenAIGatewayService) ResolveGrokMediaVideoRequestAccount(
@@ -387,6 +381,7 @@ func (s *OpenAIGatewayService) SelectMediaVideoRequestAccount(
 // first observes a completed video URL. Status may omit model/duration; we fall
 // back to this snapshot, then defaults.
 type GrokVideoPendingBilling struct {
+	LegacyVideo                  *legacyVideoRoute        `json:"legacy_video,omitempty"`
 	AudioChannelMappedModel      string                   `json:"audio_channel_mapped_model,omitempty"`
 	AudioMaxDurationMS           int64                    `json:"audio_max_duration_ms,omitempty"`
 	AudioReservation             *TaskInflightReservation `json:"audio_reservation,omitempty"`
@@ -453,6 +448,16 @@ func grokVideoPendingBillingTTL(cfg *config.Config) time.Duration {
 	// Video generation can take several minutes; keep create-time pricing for a day.
 	_ = cfg
 	return 24 * time.Hour
+}
+
+func grokVideoRequestBindingTTL(cfg *config.Config) time.Duration {
+	ttl := grokVideoPendingBillingTTL(cfg)
+	if cfg != nil && cfg.Gateway.OpenAIWS.StickySessionTTLSeconds > 0 {
+		if sticky := time.Duration(cfg.Gateway.OpenAIWS.StickySessionTTLSeconds) * time.Second; sticky > ttl {
+			ttl = sticky
+		}
+	}
+	return ttl
 }
 
 func grokVideoBilledClaimTTL(cfg *config.Config) time.Duration {
@@ -688,6 +693,21 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		return nil, fmt.Errorf("account platform %s is not supported for grok media", account.Platform)
 	}
 
+	videoTask, err := videoTaskForRequest(ctx, account, VideoProtocolGrok, requestID)
+	if err != nil {
+		return nil, err
+	}
+	alias, err := legacyVideoForRequest(ctx, account, VideoProtocolGrok, requestID)
+	if err != nil {
+		return nil, err
+	}
+	publicID := requestID
+	if alias != nil {
+		requestID = alias.UpstreamID
+	}
+	if videoTask != nil {
+		requestID = videoTask.UpstreamID
+	}
 	token, _, err := s.getRequestCredential(ctx, c, account)
 	if err != nil {
 		return nil, err
@@ -728,15 +748,61 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		return nil, err
 	}
 
+	var videoQuote *VideoQuote
+	if endpoint.IsVideoCreate() {
+		key := getAPIKeyFromContext(c)
+		original := requestInfo.Model
+		mapped, err := s.videoChannelMapping(ctx, key, account, original)
+		if err != nil {
+			return nil, err
+		}
+		prospectiveModel := account.GetMappedModel(mapped)
+		quotedBody, quotedType := body, contentType
+		if prospectiveModel != ExtractGrokMediaModel(contentType, body) {
+			quotedBody, quotedType, err = rewriteOpenAIImagesModel(body, contentType, prospectiveModel)
+			if err != nil {
+				return nil, err
+			}
+		}
+		prospectiveWireModel := ExtractGrokMediaModel(quotedType, quotedBody)
+		videoQuote, err = s.resolveVideoQuote(ctx, key, account, endpoint, original, mapped, prospectiveWireModel, quotedType, quotedBody)
+		if err != nil {
+			return nil, err
+		}
+		if videoQuote != nil {
+			body, contentType, upstreamModel = quotedBody, quotedType, prospectiveWireModel
+		} else {
+			// The legacy wire model may differ from the prospective mapping.
+			// Before preserving the old body, independently resolve its terms.
+			actualWireModel := ExtractGrokMediaModel(contentType, body)
+			if actualWireModel != prospectiveWireModel || original != mapped {
+				videoQuote, err = s.resolveVideoQuote(ctx, key, account, endpoint, original, original, actualWireModel, contentType, body)
+				if err != nil {
+					return nil, err
+				}
+			}
+			upstreamModel = actualWireModel
+		}
+	}
 	var bodyReader io.Reader
 	if endpoint.RequiresRequestBody() {
 		bodyReader = bytes.NewReader(body)
 	}
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	defer releaseUpstreamCtx()
+	if videoTask != nil && c == nil {
+		// Reconciliation GETs must respect the worker deadline and shutdown.
+		upstreamCtx = ctx
+	}
+	if videoQuote != nil || videoTask != nil {
+		upstreamCtx = WithHTTPUpstreamRedirectsDisabled(upstreamCtx)
+	}
 	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, endpoint.httpMethod(), targetURL, bodyReader)
 	if err != nil {
 		return nil, err
+	}
+	if videoQuote != nil {
+		upstreamReq.GetBody = nil
 	}
 	upstreamReq.Header.Set("Authorization", "Bearer "+token)
 	upstreamReq.Header.Set("Accept", "application/json")
@@ -752,6 +818,16 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	// 账号级请求头覆写最后应用，配置值优先于内置默认头。
 	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
+	if endpoint.IsVideoCreate() {
+		if videoQuote != nil {
+			if err := validateVideoQuoteContentType(contentType, upstreamReq.Header.Get("Content-Type"), body); err != nil {
+				return nil, err
+			}
+		}
+		if err = admitVideoQuote(ctx, videoQuote); err != nil {
+			return nil, err
+		}
+	}
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
@@ -763,21 +839,53 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	})
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 	if err != nil {
+		if videoQuote != nil {
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, nil, "transport failure")
+		}
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	requestIDHeader := firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("xai-request-id"))
 	requestModel := requestInfo.Model
+	if videoQuote != nil && resp.StatusCode >= 300 {
+		errorBody, readErr := ReadUpstreamResponseBody(resp.Body, s.cfg, c, nil)
+		if readErr != nil || !definitiveVideoCreateRejection(resp.StatusCode, errorBody) {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, errorBody, "unconfirmed upstream rejection")
+		}
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(errorBody))
+	}
+	if videoTask != nil && resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("video task status %d", resp.StatusCode)
+	}
 	if resp.StatusCode >= 400 {
 		observeAdaptiveHTTPFailure(originalAdaptiveContext, adaptiveObservation, account, upstreamModel, resp.StatusCode)
 		return s.handleGrokMediaErrorResponse(ctx, resp, c, account, requestIDHeader, requestModel)
 	}
 
 	s.updateGrokUsageFromResponse(withGrokTeamRateLimitModel(ctx, requestModel), account, resp.Header, resp.StatusCode)
-	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
+	tooLarge := TooLargeWriter(openAITooLargeError)
+	if videoQuote != nil || videoTask != nil {
+		tooLarge = nil
+	}
+	respBody, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, tooLarge)
 	if err != nil {
+		if videoQuote != nil {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, nil, "response incomplete")
+		}
 		return nil, err
+	}
+	if videoQuote != nil {
+		if videoCreateTaskID(endpoint, respBody) == "" {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, respBody, "missing or invalid task ID")
+		}
+		if e := gjson.GetBytes(respBody, "error"); e.Exists() && e.Type != gjson.Null {
+			return nil, unknownVideoCreateOutcome(videoQuote, resp, respBody, "error in accepted response")
+		}
 	}
 	if endpoint == GrokMediaEndpointImagesGenerations || endpoint == GrokMediaEndpointImagesEdits {
 		if countOpenAIResponseImageOutputsFromJSONBytes(respBody) <= 0 {
@@ -790,13 +898,31 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		}
 	}
 	if endpoint == GrokMediaEndpointVideoStatus {
+		if videoTask != nil {
+			if err = s.audioTasks.observeNativeVideo(ctx, videoTask, account, respBody, false); err != nil {
+				return nil, err
+			}
+			respBody, err = rewriteVideoTaskIdentity(videoTask, respBody)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if alias != nil {
+			respBody, err = rewriteNativeVideoIdentity(alias.Protocol, alias.UpstreamID, alias.PublicID, respBody)
+			if err != nil {
+				return nil, err
+			}
+		}
 		respBody = rewriteGrokMediaVideoContentURLs(
 			respBody,
 			requestID,
-			grokMediaContentProxyURL(c, requestID),
+			grokMediaContentProxyURL(c, publicID),
 		)
 	}
-	writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
+	deferCreate := videoQuote == nil && s.deferLegacyVideoCreate(ctx, endpoint) && extractGrokMediaVideoRequestID(respBody) != ""
+	if videoQuote == nil && !deferCreate {
+		writeGrokMediaResponse(c, resp, respBody, s.responseHeaderFilter)
+	}
 	usage := grokMediaUsageFromResponse(endpoint, requestInfo, respBody)
 	var referenceImageCount *int
 	if usage.ImageCount > 0 {
@@ -813,7 +939,8 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 			resultBillingModel = m
 		}
 	}
-	return &OpenAIForwardResult{
+	result := &OpenAIForwardResult{
+		VideoQuote:           videoQuote,
 		RequestID:            requestIDHeader,
 		UpstreamHeaders:      resp.Header,
 		ResponseID:           usage.ResponseID,
@@ -832,7 +959,15 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		VideoCount:           usage.VideoCount,
 		VideoResolution:      usage.VideoResolution,
 		VideoDurationSeconds: usage.VideoDurationSeconds,
-	}, nil
+	}
+	if videoQuote != nil || deferCreate {
+		result.VideoResponseBody = respBody
+		result.VideoResponseStatus = resp.StatusCode
+		if videoQuote != nil {
+			result.BillingModel = videoQuote.Input.Model
+		}
+	}
+	return result, nil
 }
 
 func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
@@ -881,7 +1016,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	if statusResp.StatusCode >= 300 {
 		defer func() { _ = statusResp.Body.Close() }()
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
-		if statusResp.StatusCode < 400 {
+		if statusResp.StatusCode < 400 || ctx.Value(videoTaskContextKey{}) != nil {
 			return nil, fmt.Errorf("grok media status redirect is not allowed")
 		}
 		return s.handleGrokMediaErrorResponse(ctx, statusResp, c, account, statusRequestID, "")
@@ -893,6 +1028,17 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		return nil, err
 	}
 
+	if task, _ := ctx.Value(videoTaskContextKey{}).(*VideoTask); task != nil {
+		if err = s.audioTasks.observeNativeVideo(ctx, task, account, statusBody, true); err != nil {
+			return nil, err
+		}
+	}
+	alias, _ := ctx.Value(legacyVideoRouteKey{}).(*legacyVideoRoute)
+	if alias != nil {
+		if _, err = rewriteNativeVideoIdentity(alias.Protocol, alias.UpstreamID, alias.PublicID, statusBody); err != nil {
+			return nil, err
+		}
+	}
 	contentURL, err := grokMediaSignedVideoContentURL(statusBody, requestID)
 	if err != nil {
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
@@ -962,6 +1108,9 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	}
 	if billed := ExtractGrokVideoBillingFromStatusBody(statusBody, nil, requestID); billed != nil {
 		result.ResponseID = firstNonEmpty(billed.ResponseID, strings.TrimSpace(requestID))
+		if alias != nil {
+			result.ResponseID = alias.PublicID
+		}
 		result.Model = billed.Model
 		result.BillingModel = billed.BillingModel
 		result.UpstreamModel = billed.UpstreamModel
@@ -1163,16 +1312,35 @@ func normalizeGrokMediaForwardBody(endpoint GrokMediaEndpoint, body []byte, cont
 func canonicalizeGrokMediaImageURLFields(body []byte, fields ...string) ([]byte, error) {
 	out := body
 	for _, field := range fields {
-		value := gjson.GetBytes(out, field)
+		value := parseRawJSONView(out).Get(field)
 		if !value.Exists() {
 			continue
 		}
 		if value.IsArray() {
-			for index := range value.Array() {
-				var err error
-				out, err = canonicalizeGrokMediaImageURLObject(out, fmt.Sprintf("%s.%d", field, index))
+			var edits []jsonSpanEdit
+			var editErr error
+			value.ForEach(func(_, item gjson.Result) bool {
+				if !item.IsObject() {
+					return true
+				}
+				rewritten, changed, err := canonicalizeGrokMediaImageURLItemRaw(item)
 				if err != nil {
-					return nil, err
+					editErr = err
+					return false
+				}
+				if changed {
+					if edit, ok := newJSONSpanEdit(item, rewritten); ok {
+						edits = append(edits, edit)
+					}
+				}
+				return true
+			})
+			if editErr != nil {
+				return nil, editErr
+			}
+			if len(edits) > 0 {
+				if next, ok := applyJSONSpanEdits(out, edits); ok {
+					out = next
 				}
 			}
 			continue
@@ -1184,6 +1352,26 @@ func canonicalizeGrokMediaImageURLFields(body []byte, fields ...string) ([]byte,
 		}
 	}
 	return out, nil
+}
+
+func canonicalizeGrokMediaImageURLItemRaw(item gjson.Result) (string, bool, error) {
+	legacy := item.Get("image_url")
+	if !legacy.Exists() {
+		return "", false, nil
+	}
+	updated := item.Raw
+	if strings.TrimSpace(item.Get("url").String()) == "" {
+		next, err := sjson.Set(updated, "url", legacy.Value())
+		if err != nil {
+			return "", false, fmt.Errorf("normalize grok media image url: %w", err)
+		}
+		updated = next
+	}
+	updated, err := sjson.Delete(updated, "image_url")
+	if err != nil {
+		return "", false, fmt.Errorf("remove legacy grok media image url: %w", err)
+	}
+	return updated, updated != item.Raw, nil
 }
 
 func canonicalizeGrokMediaImageURLObject(body []byte, path string) ([]byte, error) {

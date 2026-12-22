@@ -615,6 +615,15 @@ func (s *ChannelMonitorService) RunCheck(ctx context.Context, id int64) ([]*Chec
 		return nil, err
 	}
 	checkMode := defaultCheckMode(m.CheckMode)
+	if checkMode != MonitorCheckModeQuota && m.AccountID != nil && s.quotaFetcher != nil {
+		account, err := s.quotaFetcher.LoadAccount(ctx, *m.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if account.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+			return nil, ErrChannelMonitorVideoProbeUnsupported
+		}
+	}
 	if checkMode != MonitorCheckModeQuota && m.APIKeyDecryptFailed {
 		return nil, ErrChannelMonitorAPIKeyDecryptFailed
 	}

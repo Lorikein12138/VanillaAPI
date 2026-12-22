@@ -525,7 +525,10 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 			return "quota_auto_pause"
 		}
 	}
-	if requestedModel != "" && !openAISchedulingModelSupported(ctx, account, requestedModel, requireCompact) {
+	if requestedModel != "" && requiredCapability == OpenAIEndpointCapabilityVideoGenerations && !account.isModelMappingSupported(requestedModel) {
+		return "model_not_supported"
+	}
+	if requestedModel != "" && requiredCapability != OpenAIEndpointCapabilityVideoGenerations && !openAISchedulingModelSupported(ctx, account, requestedModel, requireCompact) {
 		return "model_not_supported"
 	}
 	if !account.SupportsOpenAIEndpointCapability(requiredCapability) {

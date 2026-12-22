@@ -30,7 +30,8 @@ type ImageBillingSizeResolution struct {
 
 func isGeminiNanoBanana3(model string) bool {
 	model = strings.ToLower(strings.TrimSpace(model))
-	return model[strings.LastIndex(model, "/")+1:] == geminiNanoBanana3Model
+	model = model[strings.LastIndex(model, "/")+1:]
+	return model == geminiNanoBanana3Model || strings.HasPrefix(model, geminiNanoBanana3Model+"-")
 }
 
 func ClassifyImageBillingTier(size string) (string, bool) {
@@ -51,6 +52,8 @@ func ClassifyImageBillingTier(size string) (string, bool) {
 		return ImageBillingSize2K, true
 	case "3840x2160", "2160x3840":
 		return ImageBillingSize4K, true
+	case "7680x4320", "4320x7680", "8192x8192":
+		return ImageBillingSize8K, true
 	}
 
 	width, height, ok := parseImageBillingDimensions(trimmed)

@@ -55,6 +55,10 @@ func (h *OpenAIGatewayHandler) GrokVideoContent(c *gin.Context) {
 func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.GrokMediaEndpoint, requestID string) {
 	platform := service.PlatformGrok
 	noAccountCode, noAccountMessage := "grok_media_no_eligible_account", "No eligible Grok media accounts"
+	if endpoint.IsCompatibleVideo() {
+		platform = service.PlatformOpenAI
+		noAccountCode, noAccountMessage = "video_generations_no_eligible_account", "No eligible compatible video accounts"
+	}
 	if endpoint.IsSeedance() {
 		platform = service.PlatformOpenAI
 		noAccountCode, noAccountMessage = "seedance_no_eligible_account", "No eligible Seedance accounts"
@@ -106,6 +110,13 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 
 	contentType := c.GetHeader("Content-Type")
 	requestInfo := service.ParseGrokMediaRequest(contentType, body)
+	if endpoint == service.CompatibleVideoCreate {
+		requestInfo, err = service.ParseCompatibleVideoRequest(contentType, body)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+			return
+		}
+	}
 	if endpoint == service.SeedanceEndpointCreate || endpoint == service.SeedanceEndpointAudio {
 		requestInfo, err = service.ParseSeedanceRequest(body)
 		if err != nil {
@@ -170,6 +181,15 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	if quotaPlatform == "" {
 		quotaPlatform = platform
 	}
+	var videoTask *service.VideoTask
+	videoProtocol, videoID := service.VideoProtocolGrok, requestID
+	if endpoint.IsCompatibleVideo() {
+		videoProtocol = service.VideoProtocolCompatible
+	}
+	if endpoint.IsSeedance() {
+		videoProtocol, videoID = service.VideoProtocolSeedance, strings.TrimPrefix(requestID, "seedance:")
+	}
+	tasks := h.gatewayService.AudioTasks()
 	var audioTask *service.AudioTask
 	if endpoint.IsSeedance() && endpoint.IsVideoLookupRequest() {
 		audioTask, err = h.gatewayService.AudioTasks().Lookup(c.Request.Context(), requestID, subject.UserID, apiKey.ID, apiKey.GroupID)
@@ -178,7 +198,18 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			return
 		}
 	}
-	if audioTask != nil && endpoint == service.SeedanceEndpointStatus {
+	if audioTask == nil && endpoint.IsVideoLookupRequest() {
+		videoTask, err = tasks.LookupVideo(c.Request.Context(), videoProtocol, videoID, subject.UserID, apiKey.ID, apiKey.GroupID)
+		if err != nil {
+			h.errorResponse(c, http.StatusNotFound, "not_found_error", "Generation request not found")
+			return
+		}
+	}
+	if endpoint.IsCompatibleVideo() && endpoint.IsVideoLookupRequest() && videoTask == nil {
+		h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video task not found")
+		return
+	}
+	if videoTask != nil || audioTask != nil && endpoint == service.SeedanceEndpointStatus {
 		err = h.billingCacheService.CheckAudioTaskReadRPM(c.Request.Context(), apiKey.User, apiKey.Group)
 	} else {
 		err = h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, quotaPlatform)
@@ -195,7 +226,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 
 	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
 	inflightDone, inflightErr := inflightNoop, error(nil)
-	if !endpoint.IsSeedance() {
+	if videoTask == nil && !endpoint.IsSeedance() && !endpoint.IsVideoCreate() {
 		inflightDone, inflightErr = reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body))
 	}
 	if inflightErr != nil {
@@ -213,15 +244,21 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		sessionSeed = []byte(requestID)
 	}
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, sessionSeed)
+	legacyCtx := c.Request.Context()
 	boundLookupAccountID := int64(0)
 	if endpoint.IsVideoLookupRequest() {
 		sessionHash = service.GrokMediaVideoRequestSessionHash(requestID, subject.UserID, apiKey.ID)
-		if audioTask != nil {
+		if videoTask != nil {
+			boundLookupAccountID = videoTask.AccountID
+		} else if audioTask != nil {
 			boundLookupAccountID = audioTask.AccountID
 		} else {
 			boundLookupAccountID, err = h.gatewayService.ResolveGrokMediaVideoRequestAccount(
 				c.Request.Context(), apiKey.GroupID, requestID, subject.UserID, apiKey.ID,
 			)
+			if err == nil && boundLookupAccountID > 0 {
+				legacyCtx, err = h.gatewayService.LegacyVideoContext(legacyCtx, apiKey, boundLookupAccountID, requestID)
+			}
 		}
 		if err != nil || boundLookupAccountID <= 0 {
 			reqLog.Info("grok_media.video_lookup_owner_binding_missing", zap.Error(err))
@@ -233,16 +270,30 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 	// 范围内：显式豁免，防止 service 层防御性装门按文本 D 误过滤媒体请求，
 	// 也防止已计费的在途视频任务因绑定账号被门排除而查询返回伪 404。
 	attachGatewayAdaptiveInput(c, body)
-	requestCtx := service.WithOpenAIProfitControlSuppressed(c.Request.Context())
+	requestCtx := service.WithOpenAIProfitControlSuppressed(legacyCtx)
 	if audioTask != nil {
 		requestCtx = service.WithAudioTask(requestCtx, audioTask)
+	}
+	if videoTask != nil {
+		requestCtx = service.WithVideoTask(requestCtx, videoTask)
 	}
 	requestCtx = service.WithGatewayAdaptiveRequestModel(requestCtx, requestModel)
 	if isGrokVideoCreateEndpoint(endpoint) && strings.HasPrefix(strings.ToLower(contentType), "multipart/form-data") {
 		requestCtx = service.WithAdaptiveGrokVideoDuration(requestCtx, requestInfo.DurationSeconds)
 	}
 	if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformComposite {
-		requestCtx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(requestCtx), platform)
+		if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() {
+			if target, ok := service.ResolvedTargetPlatformFromContext(requestCtx); ok && target != service.PlatformOpenAI {
+				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Video model route requires an OpenAI-compatible video account")
+				return
+			}
+			requestCtx = service.WithResolvedTargetPlatform(requestCtx, platform)
+		} else {
+			requestCtx = service.WithResolvedTargetPlatform(service.WithoutCompositeRouteContext(requestCtx), platform)
+		}
+	}
+	if endpoint.IsCompatibleVideo() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil {
+		routingModel = h.gatewayService.ResolveChannelMapping(requestCtx, *apiKey.GroupID, requestModel).MappedModel
 	}
 	if endpoint.IsSeedance() && endpoint.IsGenerationRequest() && apiKey.GroupID != nil {
 		mapping := h.gatewayService.ResolveChannelMapping(requestCtx, *apiKey.GroupID, requestModel)
@@ -250,6 +301,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		requestCtx = service.WithSeedanceChannelMapping(requestCtx, requestModel, mapping)
 	}
 	profitVetoCount := 0
+	videoProfitRejected := false
 	failedAccountIDs := make(map[int64]struct{})
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
@@ -321,6 +373,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				h.errorResponse(c, http.StatusNotFound, "not_found_error", "Video request not found")
 				return
 			}
+			if videoProfitRejected && lastFailoverErr == nil && errors.Is(err, service.ErrNoAvailableAccounts) {
+				h.handleOpenAIProfitVetoExhausted(c, streamStarted, reqLog, profitVetoCount)
+				return
+			}
 			reqLog.Warn("grok_media.account_select_failed",
 				zap.Error(err),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
@@ -381,7 +437,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		)
 
 		account := selection.Account
-		if endpoint.IsGenerationRequest() && !endpoint.IsSeedance() {
+		if endpoint.IsGenerationRequest() && !endpoint.IsSeedance() && !endpoint.IsCompatibleVideo() {
 			eligible, eligibilityReason, eligibilityErr := h.ensureGrokMediaAccountEligibility(requestCtx, account)
 			if !eligible {
 				releaseAccount()
@@ -466,18 +522,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					releaseAccount()
 					return
 				}
-				ctx, done, reserveErr := reserveInflightBalanceCtx(forwardCtx, h.billingCacheService, h.gatewayService, apiKey, subscription, grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body))
-				if reserveErr != nil {
-					releaseAccount()
-					if seedanceImageRelease != nil {
-						seedanceImageRelease()
-					}
-					status, code, message, _ := billingErrorDetails(reserveErr)
-					h.errorResponse(c, status, code, message)
-					return
-				}
-				forwardCtx = ctx
-				defer done()
+
 			} else {
 				if h.gatewayService.AudioTasks() == nil || apiKey.UserID != subject.UserID {
 					h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Audio task ledger unavailable")
@@ -505,6 +550,36 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				defer seedanceReservation.HandlerDone()
 			}
 		}
+		var intent *service.VideoTask
+		var videoReservation *service.InflightReservation
+		var videoLegacyDone = inflightNoop
+		var videoAdmissionErr error
+		defer func() { videoReservation.HandlerDone(); videoLegacyDone() }()
+		if endpoint.IsVideoCreate() {
+			forwardCtx = service.WithVideoQuoteAdmission(forwardCtx, func(quote *service.VideoQuote) error {
+				if quote == nil {
+					_, videoLegacyDone, videoAdmissionErr = reserveInflightBalanceCtx(requestCtx, h.billingCacheService, h.gatewayService, apiKey, subscription, grokMediaInflightEstimate(endpoint, routingModel, requestInfo, body))
+					return videoAdmissionErr
+				}
+				if tasks == nil || apiKey.UserID != subject.UserID {
+					videoAdmissionErr = service.ErrBillingServiceUnavailable
+					return videoAdmissionErr
+				}
+				videoReservation, videoAdmissionErr = h.billingCacheService.ReserveMediaCharge(requestCtx, apiKey.User, apiKey, apiKey.Group, subscription, quote.ReservedAmount)
+				if videoAdmissionErr == nil {
+					videoReservation.StartAudioFixedRenewal()
+					intent, videoAdmissionErr = tasks.BeginVideo(requestCtx, videoProtocol, &service.OpenAIRecordUsageInput{
+						APIKey: apiKey, Account: account, User: apiKey.User, Subscription: subscription,
+						InboundEndpoint: GetInboundEndpoint(c), UpstreamEndpoint: GetUpstreamEndpoint(c, account.Platform),
+						IPAddress: ip.GetClientIP(c), RequestPayloadHash: service.HashUsageRequestPayload(body), QuotaPlatform: quotaPlatform,
+					}, quote, videoReservation)
+					if intent != nil {
+						c.Header("X-Video-Task-Ref", intent.Snapshot.ReconciliationID)
+					}
+				}
+				return videoAdmissionErr
+			})
+		}
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
 		writerSizeBeforeForward := c.Writer.Size()
@@ -513,10 +588,13 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			if seedanceImageRelease != nil {
 				defer seedanceImageRelease()
 			}
+			if endpoint.IsCompatibleVideo() {
+				return h.gatewayService.ForwardCompatibleVideo(forwardCtx, c, account, endpoint, requestID, body, contentType)
+			}
 			if endpoint.IsSeedance() {
 				return h.gatewayService.ForwardSeedance(forwardCtx, c, account, endpoint, requestID, body)
 			}
-			return h.gatewayService.ForwardGrokMedia(requestCtx, c, account, endpoint, requestID, body, contentType)
+			return h.gatewayService.ForwardGrokMedia(forwardCtx, c, account, endpoint, requestID, body, contentType)
 		}()
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
@@ -528,7 +606,49 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		service.SetOpsLatencyMs(c, service.OpsResponseLatencyMsKey, responseLatencyMs)
 
 		if err != nil {
+			var unknownVideoCreate *service.VideoCreateOutcomeUnknownError
+			if errors.As(err, &unknownVideoCreate) {
+				if intent != nil {
+					if unknownVideoCreate.UpstreamTaskID != "" {
+						_, err = tasks.AcceptVideo(requestCtx, intent, unknownVideoCreate.UpstreamTaskID)
+					}
+					if err != nil {
+						tasks.MarkVideoUnknownAfterError(requestCtx, intent, unknownVideoCreate.UpstreamTaskID, err)
+					}
+					reqLog.Warn("video.create_outcome_unknown", zap.String("task_ref", intent.Snapshot.ReconciliationID), zap.Int64("account_id", account.ID), zap.String("upstream_task_id", unknownVideoCreate.UpstreamTaskID), zap.Int("upstream_status", unknownVideoCreate.StatusCode), zap.Bool("bound", err == nil))
+				}
+				h.errorResponse(c, http.StatusBadGateway, "upstream_error", "Video creation outcome unknown")
+				return
+			}
+			if intent != nil {
+				if rejectErr := tasks.RejectVideo(requestCtx, intent); rejectErr != nil {
+					if !service.IsResponseCommitted(c) {
+						h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video reservation release pending")
+					}
+					return
+				}
+			}
 			seedanceReservation.HandlerDone()
+			videoReservation.HandlerDone()
+			videoLegacyDone()
+			if videoAdmissionErr != nil {
+				status, code, message, _ := billingErrorDetails(videoAdmissionErr)
+				h.errorResponse(c, status, code, message)
+				return
+			}
+			var videoProfitErr *service.VideoProfitVetoError
+			if errors.As(err, &videoProfitErr) {
+				videoProfitRejected = true
+				if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
+					h.handleOpenAIProfitVetoExhausted(c, streamStarted, reqLog, profitVetoCount)
+					return
+				}
+				continue
+			}
+			if errors.Is(err, service.ErrVideoPriceNotFound) {
+				h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
+				return
+			}
 			var audioProfitErr *service.AudioProfitVetoError
 			if errors.As(err, &audioProfitErr) {
 				if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
@@ -619,6 +739,21 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		}
 
 		h.gatewayService.ReportOpenAIAccountScheduleResult(account, grokMediaScheduleModel(account, routingModel, result), true, nil)
+		if result.VideoQuote != nil {
+			if endpoint.IsCompatibleVideo() {
+				if err = tasks.DeliverCompatibleVideoCreate(requestCtx, c, intent, result); err != nil {
+					h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video settlement pending")
+				}
+				return
+			}
+			if err = tasks.DeliverVideoCreate(requestCtx, c, intent, account, result); err != nil {
+				h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video settlement pending")
+			}
+			return
+		}
+		if videoTask != nil {
+			return
+		}
 		if result.AudioGeneration {
 			if endpoint.IsGenerationRequest() {
 				err = h.gatewayService.AudioTasks().Accept(requestCtx, &service.OpenAIRecordUsageInput{
@@ -640,18 +775,6 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			return
 		}
 		if isGrokVideoCreateEndpoint(endpoint) && strings.TrimSpace(result.ResponseID) != "" {
-			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
-				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
-			); err != nil {
-				reqLog.Warn("grok_media.bind_video_request_account_failed",
-					zap.Int64("account_id", account.ID),
-					zap.String("request_id", result.ResponseID),
-					zap.Error(err),
-				)
-			}
-			// Defer billing until status polling observes video.url. Persist create-time
-			// model/duration/resolution so status can still price if upstream omits them.
-			// Retry once: missing pending causes silent underpricing (status omits resolution).
 			pending := service.GrokVideoPendingBilling{
 				Model:                requestModel,
 				BillingModel:         firstNonEmptyString(result.BillingModel, requestModel),
@@ -662,21 +785,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				// Wall-clock start for usage duration_ms: create accepted → first done discovery.
 				CreatedAt: videoCreateStartedAt,
 			}
-			if err := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err != nil {
-				reqLog.Warn("grok_media.store_video_pending_billing_failed_retrying",
-					zap.Int64("account_id", account.ID),
-					zap.String("request_id", result.ResponseID),
-					zap.Error(err),
-				)
-				if err2 := h.gatewayService.StoreGrokVideoPendingBilling(requestCtx, result.ResponseID, subject.UserID, apiKey.ID, pending); err2 != nil {
-					// Response body may already be committed; completion path will fail-closed
-					// when pending is still missing and status cannot price duration.
-					reqLog.Error("grok_media.store_video_pending_billing_failed",
-						zap.Int64("account_id", account.ID),
-						zap.String("request_id", result.ResponseID),
-						zap.Error(err2),
-					)
+			if err := h.gatewayService.PublishLegacyVideo(requestCtx, c, apiKey, account, endpoint, result, pending); err != nil {
+				reqLog.Warn("grok_media.legacy_video_publication_failed", zap.Int64("account_id", account.ID))
+				if !c.Writer.Written() && !service.IsResponseCommitted(c) {
+					h.errorResponse(c, http.StatusServiceUnavailable, "billing_error", "Video task binding unavailable")
 				}
+				return
 			}
 		}
 		// Status poll OR content download can observe official done+video.url.
@@ -723,6 +837,9 @@ func (h *OpenAIGatewayHandler) ensureGrokMediaAccountEligibility(ctx context.Con
 }
 
 func grokMediaRequiredCapability(endpoint service.GrokMediaEndpoint) service.OpenAIEndpointCapability {
+	if endpoint.IsCompatibleVideo() {
+		return service.OpenAIEndpointCapabilityVideoGenerations
+	}
 	if endpoint.IsSeedance() {
 		return service.OpenAIEndpointCapabilitySeedance
 	}
@@ -744,7 +861,7 @@ func grokMediaScheduleModel(account *service.Account, routingModel string, resul
 
 func isGrokVideoCreateEndpoint(endpoint service.GrokMediaEndpoint) bool {
 	switch endpoint {
-	case service.SeedanceEndpointCreate, service.GrokMediaEndpointVideosGenerations,
+	case service.CompatibleVideoCreate, service.SeedanceEndpointCreate, service.GrokMediaEndpointVideosGenerations,
 		service.GrokMediaEndpointVideosEdits,
 		service.GrokMediaEndpointVideosExtensions:
 		return true
@@ -952,7 +1069,11 @@ func recordGrokMediaUsage(
 			ChannelUsageFields: channelUsageFields,
 		}); err != nil {
 			if videoTaskID != "" {
-				if releaseErr := h.gatewayService.ReleaseGrokVideoBilling(ctx, videoTaskID, subject.UserID, apiKey.ID); releaseErr != nil {
+				// A detached billing write can outlive the worker's deadline.
+				// Give claim cleanup its own short, bounded retry window.
+				releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+				defer cancel()
+				if releaseErr := h.gatewayService.ReleaseGrokVideoBilling(releaseCtx, videoTaskID, subject.UserID, apiKey.ID); releaseErr != nil {
 					reqLog.Warn("grok_media.video_billing_claim_release_failed",
 						zap.String("request_id", videoTaskID),
 						zap.Error(releaseErr),
@@ -979,6 +1100,6 @@ func recordGrokMediaUsage(
 		defer cancel()
 		return record(ctx)
 	}
-	h.submitOpenAIUsageRecordTask(c.Request.Context(), result, func(ctx context.Context) { _ = record(ctx) })
+	h.submitMandatoryUsageRecordTask(c.Request.Context(), func(ctx context.Context) { _ = record(ctx) })
 	return nil
 }

@@ -78,6 +78,66 @@ function section(id: string) {
 }
 
 describe('PlazaModelCards', () => {
+  it('compares fixed duration rules independently of per-second fallback and applies video rate once', async () => {
+    const model = tokenModel({ name: 'video-test', platform: 'openai' })
+    model.pricing = { ...model.pricing!, billing_mode: 'video', per_request_price: 0.05,
+      video_request_price_tiers: [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.25 }] }
+    model.original_currency = 'CNY'
+    model.original_pricing = { ...model.pricing, video_request_price_tiers: [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.5 }] }
+    const dialog = await openDetails(mountCards([model], 2, 0.8, { videoRateIndependent: true, videoRateMultiplier: 1.5 }))
+    const paid = dialog.get(section('paid'))
+    expect(paid.get(price('video-720p-0-5')).text()).toContain('$0.375')
+    expect(paid.get('[data-original-field="video-720p-0-5"]').text()).toContain('¥0.50')
+    expect(paid.get(price('second-default')).text()).toContain('$0.075')
+  })
+
+  it('shows the endpoint scope and reasoning multiplier beside each effective video price', async () => {
+    const model = tokenModel({ name: 'video-mixed', platform: 'openai', video_pricing_endpoint: '/v1/video/generations' })
+    model.pricing = { ...model.pricing!, billing_mode: 'video', video_request_price_tiers: [
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 0.25 },
+      { resolution: '720p', min_duration_seconds: 5, max_duration_seconds: 10, per_request_price: 0.25 }
+    ] }
+    model.video_price_reasoning = { 'video-720p-0-5': { high: 2 }, 'video-720p-5-10': { high: 3 } }
+    const wrapper = mountCards([model], 1)
+    expect(wrapper.text()).toContain('/v1/video/generations')
+    const dialog = await openDetails(wrapper)
+    expect(dialog.get(price('video-720p-0-5')).text()).toContain('high 2×')
+    expect(dialog.get(price('video-720p-5-10')).text()).toContain('high 3×')
+    expect(dialog.find(section('reasoning')).exists()).toBe(false)
+  })
+
+  it('keeps ordinary request pricing and adds separately scoped compatible video pricing', async () => {
+    const model = tokenModel({ name: 'request-model', platform: 'openai' })
+    model.pricing = { ...model.pricing!, billing_mode: 'per_request', per_request_price: 0.25 }
+    model.compatible_video_pricing = { ...model.pricing, billing_mode: 'video', per_request_price: null,
+      video_request_price_tiers: [{ resolution: '720p', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 0.25 }] }
+    const dialog = await openDetails(mountCards([model], 2, undefined, { videoRateIndependent: true, videoRateMultiplier: 3 }))
+    expect(dialog.get(section('paid')).text()).toContain('$0.50')
+    const video = dialog.get(section('compatible-video'))
+    expect(video.text()).toContain('/v1/video/generations')
+    expect(video.get(price('video-720p-0-')).text()).toContain('$0.75')
+  })
+
+  it.each([true, false])('discloses account-dependent compatible video pricing with primary video=%s', async (primary) => {
+    const model = tokenModel({ name: 'mapped-video', platform: 'openai' })
+    const emptyVideo = { ...model.pricing!, billing_mode: 'video' as const, per_request_price: null, intervals: [] }
+    Object.assign(model, { video_price_depends_on_account: true })
+    if (primary) {
+      model.pricing = emptyVideo
+      model.video_pricing_endpoint = '/v1/video/generations'
+    } else {
+      model.pricing = { ...model.pricing!, billing_mode: 'per_request', per_request_price: 0.25 }
+      model.compatible_video_pricing = emptyVideo
+    }
+    const wrapper = mountCards([model], 2)
+    if (primary) expect(wrapper.text()).toContain('modelPlaza.detail.videoPriceDependsOnAccount')
+    const dialog = await openDetails(wrapper)
+    const scoped = dialog.get(section(primary ? 'paid' : 'compatible-video'))
+    expect(scoped.text()).toContain('modelPlaza.detail.videoPriceDependsOnAccount')
+    expect(scoped.text()).not.toContain('modelPlaza.detail.noPricing')
+    if (!primary) expect(dialog.get(section('paid')).text()).toContain('$0.50')
+  })
+
   it('ignores reference prices from legacy API responses', async () => {
     const model = { ...tokenModel(), official_pricing: { input_price: 987e-6 } }
     const dialog = await openDetails(mountCards([model], 1))

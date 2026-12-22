@@ -133,9 +133,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	mimicUserAgent := claude.DefaultUserAgent()
 
 	// Mimicry may override the cached User-Agent later, even without a fingerprint.
-	if billingUA := effectiveBillingUserAgent(mimicUserAgent, tokenType, mimicClaudeCode, fingerprint); billingUA != "" {
-		body = syncBillingHeaderVersion(body, billingUA)
-	}
+	body = syncOAuthBillingHeader(body, mimicUserAgent, tokenType, mimicClaudeCode, fingerprint, clientHeaders.Get("User-Agent"))
 
 	// === 计算最终 anthropic-beta header（先于 body sanitize 与 CCH 签名）===
 	//
@@ -210,7 +208,7 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 		setHeaderRaw(req.Header, "anthropic-version", "2023-06-01")
 	}
 	if tokenType == "oauth" {
-		applyClaudeOAuthHeaderDefaults(req)
+		applyClaudeOAuthHeaderDefaults(req, mimicUserAgent)
 	}
 
 	// OAuth + mimic Claude Code：强制注入 CLI 指纹相关 header
@@ -470,13 +468,13 @@ func defaultAPIKeyBetaHeader(body []byte) string {
 
 // The legacy streaming beta is incompatible with the stable computer and
 // browser toolsets. The per-tool eager_input_streaming field remains available.
-// Applies to Sonnet 5.5 and Haiku 5.5, which share the computer_toolset_20260801
+// Applies to Opus/Sonnet 5.6, Sonnet 5.5 and Haiku 5.5 with the computer_toolset_20260801
 // / browser_toolset_20260801 toolsets (Haiku 5.5 migration guide).
 func filterSonnet55ToolsetBeta(header string, body []byte, modelID string) string {
 	if at := strings.IndexByte(modelID, '@'); at >= 0 {
 		modelID = modelID[:at] // Vertex's dated model ID
 	}
-	if !claude.IsSonnet55(modelID) && !claude.IsHaiku55(modelID) {
+	if !claude.IsSonnet55(modelID) && !claude.IsHaiku55(modelID) && claude.Claude56ModelID(modelID) == "" {
 		return header
 	}
 	tools := gjson.GetBytes(body, "tools")
@@ -500,9 +498,13 @@ func filterSonnet55ToolsetBeta(header string, body []byte, modelID string) strin
 	return header
 }
 
-func applyClaudeOAuthHeaderDefaults(req *http.Request) {
+func applyClaudeOAuthHeaderDefaults(req *http.Request, fallbackUA string) {
 	if req == nil {
 		return
+	}
+	if ua := getHeaderRaw(req.Header, "User-Agent"); hasClaudeCLIThirdPartyMarker(ua) {
+		sanitized, _ := sanitizeClaudeOAuthUserAgentWithFallback(ua, fallbackUA)
+		setHeaderRaw(req.Header, "User-Agent", sanitized)
 	}
 	if getHeaderRaw(req.Header, "Accept") == "" {
 		setHeaderRaw(req.Header, "Accept", "application/json")
@@ -731,14 +733,14 @@ type betaPolicyResult struct {
 
 // evaluateBetaPolicy loads settings once and evaluates all rules against the given request.
 func (s *GatewayService) evaluateBetaPolicy(ctx context.Context, betaHeader string, account *Account, model string) betaPolicyResult {
-	return evaluateBetaPolicy(ctx, s.settingService, betaHeader, account, model)
+	return evaluateAnthropicBetaPolicy(ctx, s.settingService, betaHeader, account, model)
 }
 
-func evaluateBetaPolicy(ctx context.Context, settingService *SettingService, betaHeader string, account *Account, model string) betaPolicyResult {
-	if settingService == nil {
+func evaluateAnthropicBetaPolicy(ctx context.Context, settingsService *SettingService, betaHeader string, account *Account, model string) betaPolicyResult {
+	if settingsService == nil {
 		return betaPolicyResult{}
 	}
-	settings, err := settingService.GetBetaPolicySettings(ctx)
+	settings, err := settingsService.GetBetaPolicySettings(ctx)
 	if err != nil || settings == nil {
 		return betaPolicyResult{}
 	}
@@ -837,7 +839,7 @@ func prepareAnthropicPassthroughBeta(ctx context.Context, c *gin.Context, settin
 }
 
 func (b anthropicBetaInput) withPolicy(ctx context.Context, settings *SettingService, account *Account, model string) (anthropicBetaInput, error) {
-	policy := evaluateBetaPolicy(ctx, settings, b.policyTokens(), account, model)
+	policy := evaluateAnthropicBetaPolicy(ctx, settings, b.policyTokens(), account, model)
 	if policy.blockErr != nil {
 		return b, policy.blockErr
 	}
@@ -1072,7 +1074,7 @@ func applyClaudeCodeMimicHeaders(req *http.Request, isStream bool, mimicUserAgen
 		return
 	}
 	// Start with the standard defaults (fill missing).
-	applyClaudeOAuthHeaderDefaults(req)
+	applyClaudeOAuthHeaderDefaults(req, mimicUserAgent)
 	// Then force key headers to match Claude Code fingerprint regardless of what the client sent.
 	// 使用 resolveWireCasing 确保 key 与真实 wire format 一致（如 "x-app" 而非 "X-App"）
 	for key, value := range claude.DefaultHeaders() {

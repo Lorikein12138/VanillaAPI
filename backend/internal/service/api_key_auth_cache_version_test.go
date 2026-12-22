@@ -117,8 +117,8 @@ func TestAPIKeyService_RejectsStaleSnapshotsAndRoundTripsV29GroupFields(t *testi
 
 	svc := &APIKeyService{}
 	snapshot := svc.snapshotFromAPIKey(t.Context(), key)
-	if snapshot == nil || snapshot.Version != 29 {
-		t.Fatalf("expected v29 snapshot, got %#v", snapshot)
+	if snapshot == nil || snapshot.Version != 31 {
+		t.Fatalf("expected v31 snapshot, got %#v", snapshot)
 	}
 	got := svc.snapshotToAPIKey("round-trip", snapshot)
 	if got.Group == nil || !got.Group.ImageCountBilling || !got.Group.RequirePrivacySet {
@@ -128,15 +128,15 @@ func TestAPIKeyService_RejectsStaleSnapshotsAndRoundTripsV29GroupFields(t *testi
 		t.Fatalf("automatic allowlist did not survive the auth snapshot: %#v", got.Group.ModelAllowlist)
 	}
 
-	for _, version := range []int{25, 26, 27, 28} {
+	for _, version := range []int{25, 26, 27, 28, 29, 30} {
 		apiKey, ok, err := svc.applyAuthCacheEntry("stale", &APIKeyAuthCacheEntry{Snapshot: &APIKeyAuthSnapshot{Version: version}})
 		if err != nil || ok || apiKey != nil {
 			t.Fatalf("expected v%d snapshot rejection, got key=%#v ok=%v err=%v", version, apiKey, ok, err)
 		}
 	}
-	apiKey, ok, err := svc.applyAuthCacheEntry("current-v29", &APIKeyAuthCacheEntry{Snapshot: snapshot})
+	apiKey, ok, err := svc.applyAuthCacheEntry("current-v31", &APIKeyAuthCacheEntry{Snapshot: snapshot})
 	if err != nil || !ok || apiKey == nil || apiKey.Group == nil || !apiKey.Group.ImageCountBilling || !apiKey.Group.RequirePrivacySet {
-		t.Fatalf("expected v29 snapshot acceptance, got key=%#v ok=%v err=%v", apiKey, ok, err)
+		t.Fatalf("expected v31 snapshot acceptance, got key=%#v ok=%v err=%v", apiKey, ok, err)
 	}
 	for _, tier := range []string{"768p", "960p", "1440p"} {
 		price := apiKey.Group.GetVideoPrice(tier)

@@ -159,7 +159,11 @@
         </template>
 
         <template #cell-tokens="{ row }">
-          <div v-if="row.billing_mode === BILLING_MODE_AUDIO" class="flex flex-col gap-0.5">
+          <div v-if="(row.video_count ?? 0) > 0" class="flex flex-col gap-0.5">
+            <span class="font-medium tabular-nums text-gray-900 dark:text-white">{{ t('usage.videoCount', { count: row.video_count }) }}</span>
+            <span class="text-xs text-gray-500 dark:text-gray-400">{{ row.video_pricing_unit ? videoSpec(row.video_actual_resolution, row.video_actual_duration_seconds) : videoSpec(row.video_resolution, row.video_duration_seconds) }}</span>
+          </div>
+          <div v-else-if="row.billing_mode === BILLING_MODE_AUDIO" class="flex flex-col gap-0.5">
             <span class="font-medium tabular-nums text-gray-900 dark:text-white">
               {{ row.audio_duration_ms == null ? '-' : t('usage.audioDurationSeconds', { seconds: row.audio_duration_ms / 1000 }) }}
             </span>
@@ -256,8 +260,9 @@
                 </span>
               </button>
             </div>
-            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
-              A {{ getSiteCurrencySymbol() }}{{ accountBilled(row).toFixed(6) }}
+            <div v-if="showAccountBilling && (row.account_rate_multiplier != null || row.account_stats_cost_unknown === true)" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
+              A {{ formatAccountBilled(row, 6) }}
+              <span v-if="row.video_profit_deviation" class="text-amber-600 dark:text-amber-400"> · {{ t('usage.videoProfitDeviation') }}</span>
             </div>
           </div>
         </template>
@@ -495,6 +500,36 @@
                 <span class="font-medium text-pink-300">{{ formatTokenPricePerMillion(tooltipData.image_output_cost ?? 0, tooltipData.image_output_tokens) }} {{ t('usage.perMillionTokens') }}</span>
               </div>
             </template>
+            <template v-else-if="(tooltipData.video_count ?? 0) > 0">
+              <div class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoQuantity') }}</span>
+                <span class="font-medium text-white">{{ tooltipData.video_count }}</span>
+              </div>
+              <div v-if="tooltipData.video_pricing_unit" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoPricingUnit') }}</span>
+                <span class="font-medium text-white">{{ t(tooltipData.video_pricing_unit === 'per_request' ? 'usage.videoPerRequest' : 'usage.videoPerSecond') }}</span>
+              </div>
+              <div v-if="tooltipData.video_pricing_unit" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoRequestedSpec') }}</span>
+                <span class="font-medium text-white">{{ videoSpec(tooltipData.video_request_resolution, tooltipData.video_request_duration_seconds) }}</span>
+              </div>
+              <div v-if="tooltipData.video_pricing_unit" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoActualSpec') }}</span>
+                <span class="font-medium text-white">{{ videoSpec(tooltipData.video_actual_resolution, tooltipData.video_actual_duration_seconds) }}</span>
+              </div>
+              <div v-else class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoRecordedSpec') }}</span>
+                <span class="font-medium text-white">{{ videoSpec(tooltipData.video_resolution, tooltipData.video_duration_seconds) }}</span>
+              </div>
+              <div v-if="tooltipData.video_billing_tier || tooltipData.billing_tier" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoTier') }}</span>
+                <span class="font-medium text-white">{{ tooltipData.video_billing_tier || tooltipData.billing_tier }}</span>
+              </div>
+              <div v-if="videoUnitPrice(tooltipData) != null" class="flex items-center justify-between gap-4">
+                <span class="text-gray-400">{{ t('usage.videoUnitPrice') }}</span>
+                <span class="font-medium text-sky-300">{{ getSiteCurrencySymbol() }}{{ videoUnitPrice(tooltipData)?.toFixed(8) }}</span>
+              </div>
+            </template>
             <template v-else-if="tooltipData?.billing_mode === BILLING_MODE_AUDIO">
               <div class="flex items-center justify-between gap-4">
                 <span class="text-gray-400">{{ t('usage.audioDuration') }}</span>
@@ -592,13 +627,10 @@
             <div class="flex items-center justify-between gap-6">
               <span class="text-gray-400">{{ t('usage.accountBilled') }}</span>
               <span class="font-semibold text-green-400">
-                {{ getSiteCurrencySymbol() }}{{ accountBilled({
-                  total_cost: tooltipData?.total_cost,
-                  account_stats_cost: tooltipData?.account_stats_cost,
-                  account_rate_multiplier: tooltipData?.account_rate_multiplier,
-                }).toFixed(8) }}
+                {{ formatAccountBilled(tooltipData, 8) }}
               </span>
             </div>
+            <p v-if="tooltipData.video_profit_deviation" class="text-amber-300">{{ t('usage.videoProfitDeviation') }}</p>
           </template>
         </div>
         <div
@@ -655,6 +687,24 @@ import {
   textInputTokens,
   hasImageInputCost,
 } from '@/utils/imageUsage'
+
+function videoSpec(resolution?: string | null, duration?: number | null): string {
+  return [resolution, duration == null ? null : t('usage.audioDurationSeconds', { seconds: duration })].filter(Boolean).join(' · ') || t('usage.videoUnknown')
+}
+
+function videoUnitPrice(row: AdminUsageLog): number | null {
+  if (!row.video_pricing_unit || !row.video_count) return null
+  if (row.video_pricing_unit === 'per_second' && (!row.video_actual_resolution || !row.video_actual_duration_seconds)) return null
+  const quantity = row.video_pricing_unit === 'per_request' ? row.video_count : row.video_count * (row.video_actual_duration_seconds ?? 0)
+  return quantity > 0 ? row.total_cost / quantity : null
+}
+
+function formatAccountBilled(row: AdminUsageLog, precision: number): string {
+  if (row.account_stats_cost_unknown === true) return t('usage.videoUnknown')
+  const amount = getSiteCurrencySymbol() + accountBilled(row).toFixed(precision)
+  return row.account_stats_cost == null && (row.video_count ?? 0) > 0 && row.account_stats_cost_unknown == null
+    ? amount + ' (' + t('usage.accountEstimated') + ')' : amount
+}
 
 /** Compute the account-billed cost for display: (account_stats_cost ?? total_cost) * rate_multiplier */
 function accountBilled(row: { total_cost?: number | null; account_stats_cost?: number | null; account_rate_multiplier?: number | null }): number {

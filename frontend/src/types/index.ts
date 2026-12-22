@@ -508,6 +508,7 @@ export interface ApiError {
 export interface PaginatedResponse<T> {
   items: T[]
   total: number
+  total_is_lower_bound?: boolean
   page: number
   page_size: number
   pages: number
@@ -1493,6 +1494,7 @@ export interface AccountSchedulerGroupScore {
 
 // Account Usage types
 export interface WindowStats {
+  account_cost_unknown_count?: number
   requests: number
   tokens: number
   cost: number // Account cost (account multiplier)
@@ -1937,6 +1939,15 @@ export interface UsageLog {
 
   // 图片生成字段
   image_count: number
+  video_count?: number
+  video_resolution?: string | null
+  video_duration_seconds?: number | null
+  video_request_resolution?: string | null
+  video_request_duration_seconds?: number | null
+  video_pricing_unit?: 'per_request' | 'per_second' | null
+  video_actual_resolution?: string | null
+  video_actual_duration_seconds?: number | null
+  video_billing_tier?: string | null
   audio_duration_ms?: number | null
   audio_reference_video?: boolean | null
   reference_image_count?: number | null
@@ -1986,6 +1997,8 @@ export interface AdminUsageLog extends UsageLog {
   account_rate_multiplier?: number | null
   // 自定义定价规则计算的账号统计费用（nil 时使用 total_cost * multiplier）
   account_stats_cost?: number | null
+  account_stats_cost_unknown?: boolean | null
+  video_profit_deviation?: boolean | null
 
   // 渠道 ID 和计费等级（仅管理员可见）
   channel_id?: number | null
@@ -2098,6 +2111,7 @@ export interface DashboardStats {
   total_tokens: number
   total_cost: number // 累计标准计费
   total_actual_cost: number // 累计实际扣除
+  total_account_cost_unknown_count?: number
   total_account_cost: number // 累计账号成本
 
   // 今日 Token 使用统计
@@ -2109,6 +2123,7 @@ export interface DashboardStats {
   today_tokens: number
   today_cost: number // 今日标准计费
   today_actual_cost: number // 今日实际扣除
+  today_account_cost_unknown_count?: number
   today_account_cost: number // 今日账号成本
 
   // 系统运行统计
@@ -2162,6 +2177,7 @@ export interface ModelStat {
   total_tokens: number
   cost: number // 标准计费
   actual_cost: number // 实际扣除
+  account_cost_unknown_count?: number
   account_cost?: number // 账号成本（仅管理员接口返回）
 }
 
@@ -2171,6 +2187,7 @@ export interface EndpointStat {
   total_tokens: number
   cost: number // 标准计费
   actual_cost: number // 实际扣除
+  account_cost_unknown_count?: number
   account_cost?: number // 账号成本（仅管理员接口返回）
 }
 
@@ -2181,6 +2198,7 @@ export interface GroupStat {
   total_tokens: number
   cost: number // 标准计费
   actual_cost: number // 实际扣除
+  account_cost_unknown_count?: number
   account_cost?: number // 账号成本（仅管理员接口返回）
 }
 
@@ -2194,6 +2212,7 @@ export interface UserBreakdownItem {
   total_tokens: number
   cost: number
   actual_cost: number
+  account_cost_unknown_count?: number
   account_cost: number
 }
 
@@ -2280,28 +2299,25 @@ export interface UserSubscription {
   group?: Group
 }
 
+export interface UsageWindowProgress {
+  limit_usd: number
+  used_usd: number
+  remaining_usd: number
+  percentage: number
+  window_start: string
+  resets_at: string
+  resets_in_seconds: number
+}
+
 export interface SubscriptionProgress {
-  subscription_id: number
-  daily: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  weekly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  monthly: {
-    used: number
-    limit: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  expires_at: string | null
-  days_remaining: number | null
+  id: number
+  group_name: string
+  expires_at: string
+  expires_in_days: number
+  // Inactive and reset windows are omitted from the response.
+  daily?: UsageWindowProgress
+  weekly?: UsageWindowProgress
+  monthly?: UsageWindowProgress
 }
 
 export interface AssignSubscriptionRequest {
@@ -2383,6 +2399,7 @@ export interface UsageQueryParams {
 // ==================== Account Usage Statistics ====================
 
 export interface AccountUsageHistory {
+  account_cost_unknown_count?: number
   date: string
   label: string
   requests: number
@@ -2394,6 +2411,7 @@ export interface AccountUsageHistory {
 }
 
 export interface AccountUsageSummary {
+  account_cost_unknown_count?: number
   days: number
   actual_days_used: number
   total_cost: number // Account cost (account multiplier)

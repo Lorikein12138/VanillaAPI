@@ -138,7 +138,7 @@ func (c *billingCache) ReserveInflightBalance(ctx context.Context, userID int64,
 		now+ttlMs,
 		requestID,
 		strconv.FormatFloat(amount, 'f', -1, 64),
-		strconv.FormatFloat(balance, 'f', -1, 64),
+		strconv.FormatFloat(balance, 'g', -1, 64),
 		ttlMs,
 	).Slice()
 	if err != nil {

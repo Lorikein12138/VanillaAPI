@@ -421,22 +421,39 @@ func TestBuildContentModerationLog_RedactsInputExcerpt(t *testing.T) {
 		Provider:  "openai",
 	}
 
-	log := svc.buildLog(input, cfg, ContentModerationActionAllow, true, "sexual", 0.8, map[string]float64{"sexual": 0.8}, "hello sk-proj-1234567890abcdef", nil, nil, "")
+	log := svc.buildLog(input, cfg, ContentModerationActionAllow, true, "sexual", 0.8, map[string]float64{"sexual": 0.8}, "hello sk-proj-1234567890abcdef https://example.com/signed/shortsecret", nil, nil, "https://example.com/api?%74oken=errorsecret")
 
 	require.NotContains(t, log.InputExcerpt, "sk-proj-1234567890abcdef")
+	require.NotContains(t, log.InputExcerpt, "shortsecret")
+	require.NotContains(t, log.Error, "errorsecret")
+	require.Contains(t, log.Error, "[已脱敏]")
 	require.Contains(t, log.InputExcerpt, "[已脱敏]")
 }
 
 func TestRedactContentModerationSecrets_LongHexAndTokens(t *testing.T) {
-	input := "你哈市多大事cf5bbdc4cd508f3aaf0d2070d529d4a4ac29099f8ecc357f696df28e1df91554 token=abc123456789xyz Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart https://example.com/private/path?token=abc123"
+	input := "你哈市多大事cf5bbdc4cd508f3aaf0d2070d529d4a4ac29099f8ecc357f696df28e1df91554 token=abc123456789xyz Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart https://example.com/private/path?token=abc123&page=2"
 
 	out := redactContentModerationSecrets(input)
 
 	require.NotContains(t, out, "cf5bbdc4cd508f3aaf0d2070d529d4a4ac29099f8ecc357f696df28e1df91554")
 	require.NotContains(t, out, "abc123456789xyz")
 	require.NotContains(t, out, "eyJhbGciOiJIUzI1NiJ9")
-	require.NotContains(t, out, "https://example.com/private/path")
+	require.NotContains(t, out, "abc123")
+	require.NotContains(t, out, "https://")
 	require.Contains(t, out, "[已脱敏]")
+}
+
+func TestRedactContentModerationSecrets_ArbitraryURLCredentials(t *testing.T) {
+	for _, url := range []string{
+		"https://example.com/api?accessToken=shortsecret",
+		"https://example.com/signed/shortsecret/download",
+		"https://example.com/api?%61%63cessToken=shortsecret",
+		"https://example.com/a)shortsecret",
+		`https:\/\/example.com/signed/shortsecret`,
+		`https:\u002f\u002fexample.com/signed/shortsecret`,
+	} {
+		require.Equal(t, "[已脱敏]", redactContentModerationSecrets(url))
+	}
 }
 
 func TestContentModerationConfigNormalize_NonHitRetentionMaxThreeDays(t *testing.T) {

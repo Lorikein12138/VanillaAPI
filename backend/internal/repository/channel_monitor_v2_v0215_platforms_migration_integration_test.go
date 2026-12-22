@@ -433,7 +433,7 @@ func readChannelMonitorV2V0215SideEffectSnapshot(ctx context.Context, db *sql.DB
 		SELECT COALESCE(jsonb_agg((jsonb_build_object(
 			'free_reference_images', NULL, 'excess_image_price', NULL,
 			'audio_second_price', NULL, 'audio_reference_video_second_price', NULL,
-			'original_currency', ''
+			'original_currency', '', 'video_request_price_tiers', '[]'::jsonb
 		) || to_jsonb(pricing_row)) - 'cache_write_12h_price' - 'ultrafast_multiplier'
 			ORDER BY pricing_row.channel_id, pricing_row.platform, pricing_row.id), '[]'::jsonb)::text
 		FROM public.channel_model_pricing AS pricing_row
@@ -482,6 +482,23 @@ func requireChannelMonitorV2V0215InheritedCurrency(t *testing.T, ctx context.Con
 		WHERE c.name LIKE 'CMV2 V0215 %' AND p.original_currency = ''
 	`).Scan(&inherited))
 	require.Equal(t, wantRows, inherited, "migration 263 must preserve site currency inheritance for all historical prices")
+}
+
+func requireHistoricalChannelVideoTierDefaults(t *testing.T, ctx context.Context, db *sql.DB, wantRows int) {
+	t.Helper()
+	var columns, inherited int
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema='public' AND table_name IN ('channel_model_pricing','channel_account_stats_model_pricing')
+		  AND column_name='video_request_price_tiers' AND data_type='jsonb' AND is_nullable='NO'
+		  AND column_default='''[]''::jsonb'`).Scan(&columns))
+	require.Equal(t, 2, columns, "migration 266 must default both pricing tables to an empty tier list")
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM public.channel_model_pricing AS p
+		JOIN public.channels AS c ON c.id = p.channel_id
+		WHERE c.name LIKE 'CMV2 V0215 %' AND p.video_request_price_tiers = '[]'::jsonb
+	`).Scan(&inherited))
+	require.Equal(t, wantRows, inherited, "historical channel prices must receive empty tier lists")
 }
 
 func requireChannelMonitorV2V0215SideEffectSnapshotEqual(t *testing.T, before, after channelMonitorV2V0215SideEffectSnapshot) {
@@ -798,6 +815,7 @@ func TestChannelMonitorV2V0215PlatformReadsWithoutConfigSave(t *testing.T) {
 
 		require.NoError(t, ApplyMigrations(ctx, fixture.db), "runner applies and commits migration 245")
 		requireChannelMonitorV2V0215InheritedCurrency(t, ctx, fixture.db, 2)
+		requireHistoricalChannelVideoTierDefaults(t, ctx, fixture.db, 2)
 		migrationRecordsAfterApply, err := readChannelMonitorV2V0215MigrationRecords(ctx, fixture.db)
 		require.NoError(t, err)
 		require.Len(t, migrationRecordsAfterApply, 5)

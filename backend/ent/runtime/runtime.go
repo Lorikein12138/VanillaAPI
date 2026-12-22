@@ -2429,12 +2429,24 @@ func init() {
 	usagelogDescVideoResolution := usagelogFields[45].Descriptor()
 	// usagelog.VideoResolutionValidator is a validator for the "video_resolution" field. It is called by the builders before save.
 	usagelog.VideoResolutionValidator = usagelogDescVideoResolution.Validators[0].(func(string) error)
+	// usagelogDescVideoRequestResolution is the schema descriptor for video_request_resolution field.
+	usagelogDescVideoRequestResolution := usagelogFields[47].Descriptor()
+	// usagelog.VideoRequestResolutionValidator is a validator for the "video_request_resolution" field. It is called by the builders before save.
+	usagelog.VideoRequestResolutionValidator = usagelogDescVideoRequestResolution.Validators[0].(func(string) error)
+	// usagelogDescVideoPricingUnit is the schema descriptor for video_pricing_unit field.
+	usagelogDescVideoPricingUnit := usagelogFields[49].Descriptor()
+	// usagelog.VideoPricingUnitValidator is a validator for the "video_pricing_unit" field. It is called by the builders before save.
+	usagelog.VideoPricingUnitValidator = usagelogDescVideoPricingUnit.Validators[0].(func(string) error)
+	// usagelogDescVideoActualResolution is the schema descriptor for video_actual_resolution field.
+	usagelogDescVideoActualResolution := usagelogFields[50].Descriptor()
+	// usagelog.VideoActualResolutionValidator is a validator for the "video_actual_resolution" field. It is called by the builders before save.
+	usagelog.VideoActualResolutionValidator = usagelogDescVideoActualResolution.Validators[0].(func(string) error)
 	// usagelogDescCacheTTLOverridden is the schema descriptor for cache_ttl_overridden field.
-	usagelogDescCacheTTLOverridden := usagelogFields[47].Descriptor()
+	usagelogDescCacheTTLOverridden := usagelogFields[54].Descriptor()
 	// usagelog.DefaultCacheTTLOverridden holds the default value on creation for the cache_ttl_overridden field.
 	usagelog.DefaultCacheTTLOverridden = usagelogDescCacheTTLOverridden.Default.(bool)
 	// usagelogDescCreatedAt is the schema descriptor for created_at field.
-	usagelogDescCreatedAt := usagelogFields[48].Descriptor()
+	usagelogDescCreatedAt := usagelogFields[55].Descriptor()
 	// usagelog.DefaultCreatedAt holds the default value on creation for the created_at field.
 	usagelog.DefaultCreatedAt = usagelogDescCreatedAt.Default.(func() time.Time)
 	userMixin := schema.User{}.Mixin()

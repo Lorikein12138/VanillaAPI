@@ -45,6 +45,11 @@ export interface PlazaModel {
   long_context_basis?: PlazaLongContextBasis
   /** 仅配置了分时倍率的模型返回。 */
   time_pricing?: PlazaTimePricing
+  video_pricing_endpoint?: '/v1/video/generations'
+  video_price_reasoning?: Record<string, Record<string, number>>
+  compatible_video_pricing?: UserSupportedModelPricing
+  compatible_video_price_reasoning?: Record<string, Record<string, number>>
+  video_price_depends_on_account?: boolean
 }
 
 export interface ModelPlazaGroup {

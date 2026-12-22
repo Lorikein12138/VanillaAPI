@@ -21,7 +21,8 @@ describe("groups image pricing platform support", () => {
 
   it("enables video pricing controls for Grok only", () => {
     expect(supportsVideoPricingPlatform("grok")).toBe(true);
-    expect(supportsVideoPricingPlatform("openai")).toBe(false);
+    expect(supportsVideoPricingPlatform("openai")).toBe(true);
+    expect(supportsVideoPricingPlatform("composite")).toBe(true);
   });
 
   it("keeps non-media group platforms out of the image pricing controls", () => {
@@ -61,6 +62,8 @@ describe("groups image pricing platform support", () => {
   it("keeps non-Grok image placeholders on the generic image card", () => {
     expect(getImagePricePlaceholder("openai", "image_price_1k")).toBe("0.134");
     expect(getDefaultImagePreviewPrice("openai", "image_price_2k")).toBe(0.201);
+    expect(getImagePricePlaceholder("openai", "image_price_8k")).toBe("");
+    expect(getDefaultImagePreviewPrice("openai", "image_price_8k")).toBeNull();
     expect(getDefaultVideoPreviewPrice("openai", "video_price_480p")).toBeNull();
   });
 });

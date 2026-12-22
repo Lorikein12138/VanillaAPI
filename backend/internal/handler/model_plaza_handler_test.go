@@ -295,3 +295,26 @@ func TestToModelPlazaGroupDTO_MissingCatalogPrice(t *testing.T) {
 	require.NotContains(t, model, "original_pricing")
 	require.Equal(t, 1e-6, model["pricing"].(map[string]any)["input_price"])
 }
+
+func TestToModelPlazaGroupDTO_CompatibleVideoScopeAndPriceReasoning(t *testing.T) {
+	price := &service.ChannelModelPricing{BillingMode: service.BillingModeVideo, VideoRequestPriceTiers: []service.VideoRequestPriceTier{{Resolution: "720p", PerRequestPrice: testPtr(0.25)}}}
+	reasoning := map[string]map[string]float64{"video-720p-0-": {"high": 2}}
+	group := service.PlazaGroup{Models: []service.PlazaModel{
+		{Pricing: price, VideoPricingEndpoint: "/v1/video/generations", VideoPriceReasoning: reasoning},
+		{Pricing: &service.ChannelModelPricing{BillingMode: service.BillingModePerRequest, PerRequestPrice: testPtr(0.5)}, CompatibleVideoPricing: price, CompatibleVideoPriceReasoning: reasoning, VideoPriceDependsOnAccount: true},
+	}}
+	raw, err := json.Marshal(toModelPlazaGroupDTO(&group, nil))
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	models := decoded["models"].([]any)
+	primary := models[0].(map[string]any)
+	require.Equal(t, "/v1/video/generations", primary["video_pricing_endpoint"])
+	require.Equal(t, float64(2), primary["video_price_reasoning"].(map[string]any)["video-720p-0-"].(map[string]any)["high"])
+	secondary := models[1].(map[string]any)
+	require.Equal(t, "per_request", secondary["pricing"].(map[string]any)["billing_mode"])
+	require.Equal(t, "video", secondary["compatible_video_pricing"].(map[string]any)["billing_mode"])
+	require.Contains(t, secondary, "compatible_video_price_reasoning")
+	require.Equal(t, true, secondary["video_price_depends_on_account"])
+	require.NotContains(t, primary, "video_price_depends_on_account")
+}
