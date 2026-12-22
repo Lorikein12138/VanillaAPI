@@ -21,7 +21,7 @@ func TestAPIKeyAuthSnapshotGroupPricingRoundtrip(t *testing.T) {
 			ModelPricing: []ChannelModelPricing{{
 				Models: []string{"claude-sonnet-*"}, BillingMode: BillingModeToken,
 				InputPrice: &inputPrice, OutputPrice: &outputPrice,
-			}},
+			}, {Models: []string{"video"}, BillingMode: BillingModeVideo, VideoRequestPriceTiers: []VideoRequestPriceTier{{Resolution: "720p", MaxDurationSeconds: new(5), PerRequestPrice: new(0.0)}}}},
 		},
 	}
 	svc := &APIKeyService{}

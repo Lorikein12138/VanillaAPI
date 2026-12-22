@@ -3,9 +3,11 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +23,45 @@ import (
 
 func float64Ptr(v float64) *float64 { return &v }
 func intPtr(v int) *int             { return &v }
+
+type videoPricingValidationRepo struct{ service.ChannelRepository }
+
+func (videoPricingValidationRepo) ExistsByName(context.Context, string) (bool, error) {
+	return false, nil
+}
+
+func TestChannelVideoRequestPricingRejectsInvalidConfiguration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	svc := service.NewChannelService(videoPricingValidationRepo{}, nil, nil, nil, nil)
+	handler := NewChannelHandler(svc, nil, nil)
+	router.POST("/channels", handler.Create)
+	for _, p := range []string{
+		`{"billing_mode":"video","models":["video"],"video_request_price_tiers":[{"resolution":"1080i","per_request_price":0}]}`,
+		`{"billing_mode":"token","models":["video"],"video_request_price_tiers":[{"per_request_price":0}]}`,
+		`{"billing_mode":"video","models":["video"],"video_request_price_tiers":[{"resolution":"720p"}]}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/channels", strings.NewReader(`{"name":"video","model_pricing":[`+p+`]}`))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), "INVALID_VIDEO_REQUEST_PRICE_TIERS")
+	}
+}
+
+func TestChannelVideoRequestPricingDTO(t *testing.T) {
+	var req channelModelPricingRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"models":["video"],"billing_mode":"video","video_request_price_tiers":[{"resolution":"720p","max_duration_seconds":5,"per_request_price":0}]}`), &req))
+	for _, multipliers := range []bool{true, false} {
+		pricing := pricingRequestToService([]channelModelPricingRequest{req}, multipliers)
+		data, err := json.Marshal(pricingToResponse(&pricing[0]))
+		require.NoError(t, err)
+		var result map[string]any
+		require.NoError(t, json.Unmarshal(data, &result))
+		require.Equal(t, []any{map[string]any{"resolution": "720p", "min_duration_seconds": float64(0), "max_duration_seconds": float64(5), "per_request_price": float64(0)}}, result["video_request_price_tiers"])
+	}
+}
 
 // ---------------------------------------------------------------------------
 // 1. channelToResponse

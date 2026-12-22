@@ -563,6 +563,18 @@ func (s *ChannelService) GetChannelForGroup(ctx context.Context, groupID int64) 
 // GetChannelForGroupStrict 与 GetChannelForGroup 类似，但在数据库加载失败后的短时
 // error-backoff 空缓存窗口期内仍返回错误，供安全/特性开关实现 fail-closed 策略。
 func (s *ChannelService) GetChannelForGroupStrict(ctx context.Context, groupID int64) (*Channel, error) {
+	cache, err := s.loadCacheStrict(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ch, ok := cache.channelByGroupID[groupID]
+	if !ok || !ch.IsActive() {
+		return nil, nil
+	}
+	return ch.Clone(), nil
+}
+
+func (s *ChannelService) loadCacheStrict(ctx context.Context) (*channelCache, error) {
 	cache, err := s.loadCache(ctx)
 	if err != nil {
 		return nil, err
@@ -570,11 +582,7 @@ func (s *ChannelService) GetChannelForGroupStrict(ctx context.Context, groupID i
 	if cache.isErrorFallback {
 		return nil, fmt.Errorf("channel cache is in error backoff state")
 	}
-	ch, ok := cache.channelByGroupID[groupID]
-	if !ok || !ch.IsActive() {
-		return nil, nil
-	}
-	return ch.Clone(), nil
+	return cache, nil
 }
 
 // ResponseModelExposedChannels 返回给定渠道 ID 中开启了"向用户显示实际响应模型"的集合。
@@ -793,6 +801,13 @@ func validatePricingEntries(pricing []ChannelModelPricing) error {
 	if err := validatePricingIntervals(pricing); err != nil {
 		return err
 	}
+	for i := range pricing {
+		tiers, err := normalizeVideoRequestPriceTiers(pricing[i].BillingMode, pricing[i].VideoRequestPriceTiers)
+		if err != nil {
+			return infraerrors.BadRequest("INVALID_VIDEO_REQUEST_PRICE_TIERS", err.Error())
+		}
+		pricing[i].VideoRequestPriceTiers = tiers
+	}
 	if err := validatePricingBillingMode(pricing); err != nil {
 		return err
 	}
@@ -886,7 +901,7 @@ func checkBillingModeRequirements(p ChannelModelPricing) error {
 		return infraerrors.BadRequest("INVALID_AUDIO_PRICING", "audio second prices require audio billing mode")
 	}
 	if p.BillingMode == BillingModePerRequest || p.BillingMode == BillingModeImage || p.BillingMode == BillingModeVideo {
-		if p.PerRequestPrice == nil && len(p.Intervals) == 0 {
+		if p.PerRequestPrice == nil && len(p.Intervals) == 0 && len(p.VideoRequestPriceTiers) == 0 {
 			return infraerrors.BadRequest(
 				"BILLING_MODE_MISSING_PRICE",
 				"per-request price or intervals required for per_request/image billing mode",

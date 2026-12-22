@@ -28,7 +28,8 @@ const (
 	channelOriginalCurrencyMigration            = "263_channel_pricing_original_currency.sql"
 	modelPlazaOriginalPriceSourceMigration      = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                      = "265_support_tickets.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 14
+	videoRequestPriceTiersMigration             = "266_video_request_price_tiers.sql"
+	currentMigrationCount                       = baselineV0223MigrationCount + 15
 )
 
 func isAccountTempUnschedulableMigration(name string) bool {
@@ -54,7 +55,8 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		channelOriginalCurrencyMigration,
 		modelPlazaOriginalPriceSourceMigration,
 		supportTicketMigration,
-	}, names[len(names)-14:])
+		videoRequestPriceTiersMigration,
+	}, names[len(names)-15:])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

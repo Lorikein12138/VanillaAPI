@@ -33,7 +33,8 @@ const (
 	channelOriginalCurrencyMigration         = "263_channel_pricing_original_currency.sql"
 	modelPlazaOriginalPriceSourceMigration   = "264_group_model_plaza_original_price_source.sql"
 	supportTicketMigration                   = "265_support_tickets.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 10
+	videoRequestPriceTiersMigration          = "266_video_request_price_tiers.sql"
+	currentMigrationCount                    = baselineV0228MigrationCount + 11
 )
 
 type baselineV0228MigrationRecord struct {
@@ -113,7 +114,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				prior := make(fstest.MapFS)
 				for _, name := range names {
 					if name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
-						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration {
+						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -174,6 +175,10 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			require.NoError(t, err)
 			ticketSum := sha256.Sum256([]byte(strings.TrimSpace(string(ticketMigration))))
 			require.Equal(t, hex.EncodeToString(ticketSum[:]), after[supportTicketMigration].Checksum)
+			require.Contains(t, after, videoRequestPriceTiersMigration)
+			var tierColumns int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('channel_model_pricing','channel_account_stats_model_pricing') AND column_name='video_request_price_tiers' AND data_type='jsonb' AND is_nullable='NO'`).Scan(&tierColumns))
+			require.Equal(t, 2, tierColumns)
 			var ticketCategories int
 			require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM support_ticket_categories").Scan(&ticketCategories))
 			require.Equal(t, 6, ticketCategories)
