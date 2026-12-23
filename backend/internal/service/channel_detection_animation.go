@@ -34,7 +34,7 @@ func extractDetectionSVG(input string) (string, string, bool) {
 					}
 					depth++
 				} else if kind == html.EndTagToken {
-					drawing.WriteString(raw)
+					_, _ = drawing.WriteString(raw)
 					depth--
 					if depth < 0 {
 						return "", "", false
@@ -42,7 +42,7 @@ func extractDetectionSVG(input string) (string, string, bool) {
 					continue
 				} else if depth == 0 {
 					count++
-					drawing.WriteString(raw)
+					_, _ = drawing.WriteString(raw)
 					continue
 				}
 			}
@@ -51,10 +51,10 @@ func extractDetectionSVG(input string) (string, string, bool) {
 			}
 		}
 		if depth > 0 {
-			drawing.WriteString(raw)
+			_, _ = drawing.WriteString(raw)
 		} else if inStyle && kind == html.TextToken {
-			styles.WriteString(raw)
-			styles.WriteByte('\n')
+			_, _ = styles.WriteString(raw)
+			_ = styles.WriteByte('\n')
 		}
 	}
 }
@@ -143,7 +143,7 @@ func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCS
 			if !detectionSVGID.MatchString(strings.TrimSpace(name)) {
 				return "", nil, false
 			}
-			output.WriteString(header + "{")
+			_, _ = output.WriteString(header + "{")
 			frames := 0
 			for !strings.HasPrefix(strings.TrimSpace(rest), "}") {
 				frame, declarations, ok := strings.Cut(rest, "{")
@@ -159,14 +159,14 @@ func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCS
 				if _, valid := parseDetectionCSSDeclarations(body, false); !ok || !valid {
 					return "", nil, false
 				}
-				output.WriteString(strings.TrimSpace(frame) + "{" + body + "}")
+				_, _ = output.WriteString(strings.TrimSpace(frame) + "{" + body + "}")
 				rest = next
 				frames++
 			}
 			if frames == 0 {
 				return "", nil, false
 			}
-			output.WriteByte('}')
+			_ = output.WriteByte('}')
 			input = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "}"))
 			continue
 		}
@@ -193,11 +193,11 @@ func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCS
 			}
 			rules = append(rules, detectionCSSRule{selector, declarations})
 		}
-		output.WriteString(header + "{")
+		_, _ = output.WriteString(header + "{")
 		for _, declaration := range declarations {
-			output.WriteString(declaration.key + ":" + declaration.value + ";")
+			_, _ = output.WriteString(declaration.key + ":" + declaration.value + ";")
 		}
-		output.WriteByte('}')
+		_ = output.WriteByte('}')
 	}
 	return output.String(), rules, output.Len() <= 16<<10
 }
@@ -486,7 +486,7 @@ func readDetectionStyle(decoder *xml.Decoder) (string, error) {
 		}
 		switch elem := token.(type) {
 		case xml.CharData:
-			text.Write(elem)
+			_, _ = text.Write(elem)
 		case xml.Comment:
 		case xml.EndElement:
 			return text.String(), nil
