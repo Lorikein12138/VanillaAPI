@@ -125,6 +125,10 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, unifo
 	if svg == "" {
 		return nil, false, errDetectionRaster
 	}
+	animated := strings.Contains(svg, "<animate") || strings.Contains(svg, "@keyframes")
+	if strings.Contains(svg, "<style>") || animated || strings.Contains(svg, " style=") {
+		svg = detectionStaticSVG(svg)
+	}
 	svg, steps, pathCount, err := prepareDetectionRasterInput(svg)
 	if err != nil {
 		return nil, false, errDetectionRaster
@@ -192,6 +196,10 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, unifo
 	// The root is a tightly packed, non-empty RGBA image on a white base.
 	// Compare adjacent pixels across every row, including the last pixel.
 	uniform = bytes.Equal(img.Pix[4:], img.Pix[:len(img.Pix)-4])
+	if animated && uniform {
+		// A blank base pose cannot establish that an animation is empty.
+		return nil, false, errDetectionRaster
+	}
 	var data bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
 	if err := encoder.Encode(&data, img); err != nil || data.Len() > detectionReviewImageMaxBytes {

@@ -148,7 +148,7 @@ func TestChannelDetectionPublicCooldownStartsWhenVisionFinishes(t *testing.T) {
 						case <-req.Context().Done():
 							return nil, req.Context().Err()
 						}
-						const review = `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`
+						const review = `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`
 						return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(review))}, nil
 					}),
 				}

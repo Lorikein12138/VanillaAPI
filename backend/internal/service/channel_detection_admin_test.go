@@ -409,6 +409,7 @@ func TestChannelDetectionAutomaticCandidateNeedsCompletedSettledEgress(t *testin
 	completed := `{"status":"completed","output":[]}`
 	invalidDrawing := `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"no drawing"}]}]}`
 	validOutput := `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":` + string(mustDetectionJSON(t, testDetectionSVG)) + `}]}]}`
+	unsupportedDrawing := `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"<svg><foreignObject/></svg>"}]}]}`
 	normalStream := "data: {\"type\":\"response.completed\",\"response\":" + completed + "}\n\n"
 	messagesStream := "event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {}\n\n"
 	chatStream := "data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
@@ -437,7 +438,8 @@ func TestChannelDetectionAutomaticCandidateNeedsCompletedSettledEgress(t *testin
 		{name: "chat stop with no error", raw: `{"choices":[{"finish_reason":"stop"}]}`, rendered: completed, path: "/v1/chat/completions", transport: true, settleUsage: true, expect: true},
 		{name: "chat done then error", raw: chatStream + "data: {\"error\":{\"message\":\"upstream failed\"}}\n\n", rendered: completed, path: "/v1/chat/completions", transport: true, settleUsage: true},
 		{name: "chat token limit then normal stop", raw: "data: {\"choices\":[{\"finish_reason\":\"length\"}]}\n\n" + chatStream, rendered: completed, path: "/v1/chat/completions", transport: true, settleUsage: true},
-		{name: "invalid SVG", raw: invalidDrawing, rendered: invalidDrawing, transport: true, settleUsage: true, expect: true},
+		{name: "genuinely missing drawing", raw: invalidDrawing, rendered: invalidDrawing, transport: true, settleUsage: true, expect: true},
+		{name: "unsupported drawing", raw: unsupportedDrawing, rendered: unsupportedDrawing, transport: true, settleUsage: true},
 		{name: "generated", raw: completed, rendered: validOutput, transport: true, settleUsage: true},
 		{name: "truncated json", raw: `{"status":"completed"`, rendered: completed, transport: true, settleUsage: true},
 		{name: "truncated stream", raw: strings.TrimSuffix(normalStream, "\n"), rendered: completed, transport: true, settleUsage: true},
@@ -694,4 +696,40 @@ func TestChannelDetectionKeepsPublicImageAcrossFailedRound(t *testing.T) {
 		require.Contains(t, admin[0].Sample.SVG, `<circle r="7"`)
 		require.True(t, admin[0].Sample.CheckedAt.After(originalTime))
 	})
+}
+
+func TestChannelDetectionRejectedDrawingCannotSuspendAttributedAccount(t *testing.T) {
+	ctx := t.Context()
+	s := newDetectionFixture(t)
+	s.cfg.Groups = s.cfg.Groups[:1]
+	s.cfg.AutoConfirmMissingSVG = new(true)
+	s.cfg.SuspensionEnabled = new(true)
+	require.NoError(t, s.Save(ctx, s.cfg))
+	s.tickAndWait(ctx, http.HandlerFunc(func(w http.ResponseWriter, incoming *http.Request) {
+		budget := detectionBindingFromContext(incoming.Context()).budget
+		budget.sends++
+		account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fixture"}}
+		req, err := http.NewRequestWithContext(incoming.Context(), http.MethodPost, "http://fixture.test/v1/responses", nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer fixture")
+		_, settle := observeDetectionAttempt(req, budget, account)
+		raw := `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"<svg><foreignObject/></svg>"}]}]}`
+		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(raw))}
+		settle(resp)
+		ObserveChannelDetectionResponse(req, resp)
+		_, err = io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		settleDetectionUsage(incoming.Context())
+		_, _ = io.WriteString(w, raw)
+	}))
+	_, _, latest, err := s.state(ctx, true)
+	require.NoError(t, err)
+	require.Equal(t, "error", latest.Samples[1].Pelican)
+	proof := latest.Proofs[1]
+	require.EqualValues(t, 1, proof.AccountID)
+	require.Equal(t, 1, proof.Sends)
+	require.True(t, proof.LocalDrawingRejected)
+	require.False(t, proof.Attributable())
+	require.Empty(t, proof.SuspensionRevision)
 }

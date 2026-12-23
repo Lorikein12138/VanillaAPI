@@ -28,7 +28,7 @@
           <figure v-if="group.sample?.svg">
             <img
               :src="imageSource(group.sample.svg)"
-              :alt="t('channelDetection.pelicanAlt')"
+              :alt="t(group.sample.subject === 'crocodile' ? 'channelDetection.crocodileAlt' : 'channelDetection.pelicanAlt')"
               class="aspect-[4/3] w-full rounded-lg border border-gray-200 bg-[#fbfaf7] object-contain dark:border-dark-600"
               loading="lazy"
               decoding="async"

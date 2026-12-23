@@ -338,3 +338,13 @@ it('shows results without trigger controls for signed-out visitors even when a g
   expect(wrapper.find('article button').exists()).toBe(false)
   expect(mocks.triggerPublic).not.toHaveBeenCalled()
 })
+it('keeps new animation declarations in the inert SVG image URL', async () => {
+  const animated = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"><animate attributeName="r" from="1" to="2" dur="1s" repeatCount="indefinite"/></circle></svg>'
+  mocks.results.mockResolvedValue([{ name: 'New', sample: { ...sample, subject: 'crocodile', svg: animated } }])
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  const image = wrapper.get('img')
+  expect(image.attributes('src')).toBe('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(animated))
+  expect(image.attributes('alt')).toBe('channelDetection.crocodileAlt')
+  expect(wrapper.find('svg, iframe, object').exists()).toBe(false)
+})
