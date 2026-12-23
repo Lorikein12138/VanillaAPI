@@ -76,6 +76,7 @@ export interface DetectionVisionTestResult {
 export interface DetectionSample {
   checked_at: string
   pelican_status: 'generated' | 'error' | 'untested'
+  subject?: 'crocodile'
   svg?: string
 }
 

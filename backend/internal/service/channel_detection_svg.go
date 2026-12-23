@@ -18,6 +18,7 @@ var (
 		"svg": true, "g": true, "path": true, "rect": true, "circle": true,
 		"ellipse": true, "line": true, "polyline": true, "polygon": true,
 		"defs": true, "linearGradient": true, "radialGradient": true, "stop": true,
+		"style": true, "animate": true, "animateTransform": true, "animateMotion": true,
 	}
 	detectionSVGPaints = regexp.MustCompile(`^(?:[a-zA-Z]{1,24}|#[0-9a-fA-F]{3,8}|url\(#[a-zA-Z_][a-zA-Z_0-9-]{0,63}\)|(?:rgb|rgba|hsl|hsla)\([0-9.,% +\-]+\))$`)
 	detectionSVGID     = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9-]{0,63}$`)
@@ -42,16 +43,30 @@ func parseDetectionSVG(input string) (string, string) {
 	if len(input) > detectionSVGMaxBytes {
 		return "", "svg_policy"
 	}
-	for _, fence := range []string{"```svg\n", "```xml\n", "```\n", "```svg\r\n", "```xml\r\n", "```\r\n"} {
+	for _, fence := range []string{"```html\n", "```html\r\n", "```svg\n", "```xml\n", "```\n", "```svg\r\n", "```xml\r\n", "```\r\n"} {
 		if strings.HasPrefix(input, fence) && strings.HasSuffix(input, "```") {
 			input = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(input, fence), "```"))
 			break
+		}
+	}
+	var documentCSS string
+	if !strings.HasPrefix(input, "<svg") && !strings.HasPrefix(input, "<?xml") && !strings.HasPrefix(input, "<!DOCTYPE svg") {
+		drawing, styles, ok := extractDetectionSVG(input)
+		if !ok {
+			return "", "svg_xml"
+		}
+		input = drawing
+		documentCSS, _, ok = parseDetectionCSS(styles, true)
+		if !ok {
+			return "", "svg_policy"
 		}
 	}
 	in := xml.NewDecoder(strings.NewReader(input))
 	var output strings.Builder
 	out := xml.NewEncoder(&output)
 	depth, nodes := 0, 0
+
+	var parents []string
 	for {
 		token, err := in.Token()
 		if err == io.EOF {
@@ -68,12 +83,44 @@ func parseDetectionSVG(input string) (string, string) {
 				(elem.Name.Space != "" && elem.Name.Space != detectionSVGNamespace) {
 				return "", "svg_policy"
 			}
+			tag := elem.Name.Local
+			if len(parents) > 0 && (parents[len(parents)-1] == "style" || detectionSVGAnimationTag(parents[len(parents)-1])) {
+				return "", "svg_policy"
+			}
+			if tag == "style" {
+				if depth != 1 || (len(elem.Attr) != 0 && (len(elem.Attr) != 1 || elem.Attr[0].Name.Space != "" || elem.Attr[0].Name.Local != "type" || elem.Attr[0].Value != "text/css")) {
+					return "", "svg_policy"
+				}
+				css, err := readDetectionStyle(in)
+				if err != nil {
+					return "", "svg_xml"
+				}
+				style, _, ok := parseDetectionCSS(css, false)
+				if !ok || !encodeDetectionStyle(out, style) {
+					return "", "svg_policy"
+				}
+				continue
+			}
 			depth++
+			parents = append(parents, tag)
 			attributes, ok := detectionSVGAttributes(elem.Attr, depth == 1)
+			if detectionSVGAnimationTag(tag) {
+				if depth < 2 || !validDetectionSVGAnimation(tag, elem.Attr) {
+					return "", "svg_policy"
+				}
+				attributes, ok = elem.Attr, true
+			}
 			if !ok || out.EncodeToken(xml.StartElement{Name: xml.Name{Local: elem.Name.Local}, Attr: attributes}) != nil {
 				return "", "svg_policy"
 			}
+			if depth == 1 && documentCSS != "" {
+				nodes++
+				if !encodeDetectionStyle(out, documentCSS) {
+					return "", "svg_policy"
+				}
+			}
 		case xml.EndElement:
+			parents = parents[:len(parents)-1]
 			depth--
 			if out.EncodeToken(xml.EndElement{Name: xml.Name{Local: elem.Name.Local}}) != nil {
 				return "", "svg_policy"
@@ -119,10 +166,10 @@ func detectionSVGAttributes(input []xml.Attr, root bool) ([]xml.Attr, bool) {
 		out = append(out, xml.Attr{Name: xml.Name{Local: key}, Value: value})
 	}
 	if root {
-		out = append(out, xml.Attr{Name: xml.Name{Local: "xmlns"}, Value: detectionSVGNamespace})
 		if !seen["viewBox"] {
 			out = append(out, xml.Attr{Name: xml.Name{Local: "viewBox"}, Value: "0 0 480 360"})
 		}
+		out = append(out, xml.Attr{Name: xml.Name{Local: "xmlns"}, Value: detectionSVGNamespace})
 	}
 	return out, true
 }
@@ -133,6 +180,20 @@ func validDetectionSVGAttribute(key, value string) bool {
 		return detectionSVGPaints.MatchString(value) && len(value) <= 80
 	case "id":
 		return detectionSVGID.MatchString(value)
+	case "class":
+		names := strings.Fields(value)
+		if len(names) == 0 || len(names) > 10 {
+			return false
+		}
+		for _, name := range names {
+			if !detectionSVGID.MatchString(name) {
+				return false
+			}
+		}
+		return true
+	case "style":
+		_, ok := parseDetectionCSSDeclarations(value, false)
+		return ok
 	case "d":
 		return detectionSVGPath.MatchString(value) && detectionSVGNumbersBounded(value)
 	case "transform", "gradientTransform":
@@ -196,4 +257,11 @@ func detectionSVGNumbersBounded(value string) bool {
 		}
 	}
 	return true
+}
+
+func encodeDetectionStyle(out *xml.Encoder, css string) bool {
+	name := xml.Name{Local: "style"}
+	return out.EncodeToken(xml.StartElement{Name: name}) == nil &&
+		out.EncodeToken(xml.CharData(css)) == nil &&
+		out.EncodeToken(xml.EndElement{Name: name}) == nil
 }

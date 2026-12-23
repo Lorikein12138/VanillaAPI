@@ -396,20 +396,22 @@ func detectionResponseText(body []byte) (string, error) {
 const (
 	detectionPelicanOutputLimit = 4096
 	detectionPelicanTimeout     = 3 * time.Minute
-	detectionPelicanPrompt      = "Draw a recognizable pelican riding a bicycle. Return only one complete SVG with root <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 360'>. Use under 40 shapes, only g/path/rect/circle/ellipse/line/polyline/polygon. Use numeric coordinates, d, points, solid hex/none fill and stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity. Close every tag. No prose, Markdown, style/class, text, filters, references, embedded assets or animation."
+	detectionPelicanPrompt      = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
 )
 
 func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, selection ChannelDetectionSelection, isCurrent func(context.Context) bool, budget *detectionRoundBudget) *ChannelDetectionSample {
-	result := &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "untested"}
+	result := &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "untested", Subject: detectionCrocodileSubject}
 	if ctx.Err() != nil {
 		return result
 	}
 	answer, err := s.probe(ctx, gateway, selection, detectionPelicanPrompt, detectionPelicanOutputLimit, isCurrent, budget)
 	var category string
+	result.localDrawingRejected = detectionDrawingPresent(answer)
 	if err == nil || (errors.Is(err, errDetectionTimeout) && answer != "") {
 		result.SVG, category = parseDetectionSVG(answer)
 		if result.SVG != "" {
 			result.Pelican = "generated"
+			result.localDrawingRejected = false
 			return result
 		}
 	}
@@ -420,11 +422,11 @@ func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, 
 			result.Pelican = "error"
 		}
 		result.completedMissingSVG = errors.Is(err, errDetectionNoText)
-		result.generationTimedOut = errors.Is(err, errDetectionTimeout)
+		result.generationTimedOut = errors.Is(err, errDetectionTimeout) && !result.localDrawingRejected
 		return result
 	}
 	result.Pelican = "error"
-	result.completedMissingSVG = true
+	result.completedMissingSVG = !result.localDrawingRejected
 	slog.Info("channel_detection.question_failed", "group_id", selection.GroupID, "model", selection.Model,
 		"question", "pelican", "category", category)
 	return result

@@ -451,21 +451,22 @@ func (u detectionQualityTestUpstream) Do(r *http.Request, _ string, _ int64, _ i
 }
 
 func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *testing.T) {
-	const fullyObserved = `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`
+	const fullyObserved = `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`
 	for _, tt := range []struct {
 		name, svg, reply, status, final, source string
 		requests                                int32
 		failure                                 channelDetectionVisionFailure
 	}{
-		{"wheel spokes", detectionWheelSVG, fullyObserved, "complete", "normal", "vision", 1, ""},
-		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, fullyObserved, "complete", "normal", "vision", 1, ""},
-		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, fullyObserved, "complete", "normal", "vision", 1, ""},
-		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"static crocodile", detectionWheelSVG, fullyObserved, "complete", "suspected", "vision", 1, ""},
+		{"animated crocodile", strings.Replace(detectionWheelSVG, "</g>", `<animateTransform attributeName="transform" type="translate" from="0 0" to="2 0" dur="1s" repeatCount="indefinite"/></g>`, 1), fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
+		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
+		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
 		{"transparent group", `<svg><g opacity="0"><circle cx="50" cy="50" r="40"/></g></svg>`, "", "complete", "obvious", "structure", 0, ""},
 		{"uniform color", `<svg><rect width="480" height="360" fill="#459712"/></svg>`, "", "complete", "obvious", "structure", 0, ""},
 		{"no drawable", `<svg><g/></svg>`, "", "review_failed", "", "", 0, detectionVisionRaster},
 		{"unsupported geometry", `<svg><g transform="scale(2)"><path stroke="#000" d="M1 1 L3 3"/></g></svg>`, "", "review_failed", "", "", 0, detectionVisionRaster},
-		{"missing bicycle", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,missing,broken,pedal,seen,mounted,both,grip"}}]}`, "complete", "obvious", "vision", 1, ""},
+		{"missing bicycle", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,missing,broken,pedal,seen,mounted,both,grip"}}]}`, "complete", "obvious", "vision", 1, ""},
 		{"invalid vision", detectionQualityReviewSVG, `{"choices":[]}`, "review_failed", "", "", 1, detectionVisionResponse},
 		{"old answer", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"normal"}}]}`, "review_failed", "", "", 1, detectionVisionResponse},
 		{"v1 answer", detectionQualityReviewSVG, `{"choices":[{"finish_reason":"stop","message":{"content":"pelican,bicycle,seen,seen,mounted,pedal,reach"}}]}`, "review_failed", "", "", 1, detectionVisionResponse},
@@ -510,11 +511,12 @@ func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *test
 				require.Equal(t, tt.failure, latest.Samples[1].VisionFailure)
 				sample := latest.Samples[1]
 				require.Equal(t, "generated", sample.Pelican)
+				require.Equal(t, "crocodile", sample.Subject)
 				if tt.source == "vision" {
 					require.NotNil(t, sample.VisionEvidence)
 					require.NotEmpty(t, sample.VisionEvidence.SampleID)
 					require.Equal(t, latest.Proofs[1].SampleID, sample.VisionEvidence.SampleID)
-					require.Equal(t, detectionVisionRulesVersion, sample.VisionEvidence.RulesVersion)
+					require.Equal(t, "crocodile-riding-v1", sample.VisionEvidence.RulesVersion)
 					require.Equal(t, tt.final, string(sample.VisionEvidence.quality()))
 					if tt.final == "normal" {
 						require.Equal(t, 30, sample.VisionEvidence.FinalScore)
@@ -527,6 +529,7 @@ func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *test
 				require.NoError(t, err)
 				require.Len(t, groups, 1)
 				require.NotNil(t, groups[0].Sample)
+				require.Equal(t, "crocodile", groups[0].Sample.Subject)
 				require.NotNil(t, groups[0].LatestReview)
 				require.Equal(t, tt.status, string(groups[0].LatestReview.Status))
 				require.Equal(t, tt.final, string(groups[0].LatestReview.Final))
@@ -824,7 +827,7 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 			}
 			return &http.Response{
 				StatusCode: http.StatusOK,
-				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`)),
+				Body:       io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`)),
 			}, nil
 		})}
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -862,7 +865,7 @@ func TestChannelDetectionQualityConfigChangeKeepsGeneratingRoundAndScheduleSlot(
 	require.Equal(t, slot, latest.LastSlot[1])
 	require.NotNil(t, latest.Samples[1])
 	require.NotNil(t, latest.Samples[1].Review)
-	require.Equal(t, detectionQualityNormal, latest.Samples[1].Review.Final)
+	require.Equal(t, detectionQualitySuspected, latest.Samples[1].Review.Final)
 	require.Equal(t, detectionReviewVision, latest.Samples[1].Review.Source)
 }
 

@@ -11,7 +11,7 @@ func detectionVisionPayload(target detectionVisionTarget, pngBytes []byte, promp
 	switch target.protocol {
 	case detectionVisionGemini:
 		generation := map[string]any{"maxOutputTokens": 1024}
-		if prompt == detectionVisionPrompt && strings.HasPrefix(target.model, "gemini-4-") {
+		if (prompt == detectionVisionPrompt || prompt == detectionCrocodileVisionPrompt) && strings.HasPrefix(target.model, "gemini-4-") {
 			// Gemini 4 can exhaust the output budget while reasoning about the drawing.
 			generation["maxOutputTokens"] = 4096
 			generation["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}

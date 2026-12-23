@@ -119,12 +119,13 @@ func (r channelDetectionVisionReviewer) target(ctx context.Context, selection Ch
 	return target, nil
 }
 
-func (r channelDetectionVisionReviewer) request(ctx context.Context, target detectionVisionTarget, pngBytes []byte) (detectionVisionScore, error) {
-	answer, err := r.requestText(ctx, target, pngBytes, detectionVisionPrompt)
+func (r channelDetectionVisionReviewer) request(ctx context.Context, target detectionVisionTarget, pngBytes []byte, subject ...string) (detectionVisionScore, error) {
+	prompt, score := detectionVisionScorer(subject)
+	answer, err := r.requestText(ctx, target, pngBytes, prompt)
 	if err != nil {
 		return detectionVisionScore{}, err
 	}
-	return detectionVisionQuality(ctx, target.protocol, answer)
+	return score(ctx, target.protocol, answer)
 }
 
 func invalidDetectionVisionResponse(ctx context.Context, protocol, stage string) error {
@@ -311,7 +312,7 @@ type detectionReviewResult struct {
 	score  *detectionVisionScore
 }
 
-func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, selection ChannelDetectionVisionConfig, keyCiphertext string, groups []ChannelDetectionSelection, svg string, current func(context.Context) bool) (detectionReviewResult, channelDetectionVisionFailure) {
+func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, selection ChannelDetectionVisionConfig, keyCiphertext string, groups []ChannelDetectionSelection, svg string, current func(context.Context) bool, subject ...string) (detectionReviewResult, channelDetectionVisionFailure) {
 	if !selection.configured() {
 		return detectionReviewResult{}, detectionVisionNotConfigured
 	}
@@ -334,14 +335,19 @@ func (r channelDetectionVisionReviewer) reviewConfigured(ctx context.Context, se
 		}
 		return detectionReviewResult{final: detectionQualityObvious, source: detectionReviewStructure}, ""
 	}
-	score, failure := r.reviewImage(ctx, selection, keyCiphertext, groups, image, current)
+	score, failure := r.reviewImage(ctx, selection, keyCiphertext, groups, image, current, subject...)
 	if failure != "" {
 		return detectionReviewResult{}, failure
+	}
+	if len(subject) > 0 && subject[0] == detectionCrocodileSubject && !detectionSVGHasAnimation(svg) && score.ScoreCap > detectionVisionNormalMin-1 {
+		score.ScoreCap = detectionVisionNormalMin - 1
+		score.CapReason = "animation_not_declared"
+		score.FinalScore = min(score.RawScore, score.ScoreCap)
 	}
 	return detectionReviewResult{final: score.quality(), source: detectionReviewVision, score: &score}, ""
 }
 
-func (r channelDetectionVisionReviewer) reviewImage(ctx context.Context, selection ChannelDetectionVisionConfig, keyCiphertext string, groups []ChannelDetectionSelection, image []byte, current func(context.Context) bool) (detectionVisionScore, channelDetectionVisionFailure) {
+func (r channelDetectionVisionReviewer) reviewImage(ctx context.Context, selection ChannelDetectionVisionConfig, keyCiphertext string, groups []ChannelDetectionSelection, image []byte, current func(context.Context) bool, subject ...string) (detectionVisionScore, channelDetectionVisionFailure) {
 	if selection.BaseURL != "" {
 		target, err := r.storedTarget(ctx, selection, keyCiphertext, groups)
 		if err != nil {
@@ -350,11 +356,12 @@ func (r channelDetectionVisionReviewer) reviewImage(ctx context.Context, selecti
 			}
 			return detectionVisionScore{}, detectionVisionAccount
 		}
-		answer, failure := r.runCustom(ctx, target, groups, image, detectionVisionPrompt, current)
+		prompt, scoreAnswer := detectionVisionScorer(subject)
+		answer, failure := r.runCustom(ctx, target, groups, image, prompt, current)
 		if failure != "" {
 			return detectionVisionScore{}, failure
 		}
-		score, err := detectionVisionQuality(ctx, target.protocol, answer)
+		score, err := scoreAnswer(ctx, target.protocol, answer)
 		if err != nil {
 			return detectionVisionScore{}, detectionVisionResponse
 		}
@@ -404,7 +411,7 @@ func (r channelDetectionVisionReviewer) reviewImage(ctx context.Context, selecti
 			return detectionVisionScore{}, detectionVisionAccount
 		}
 	}
-	score, err := r.request(ctx, target, image)
+	score, err := r.request(ctx, target, image, subject...)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return detectionVisionScore{}, detectionVisionTimeout

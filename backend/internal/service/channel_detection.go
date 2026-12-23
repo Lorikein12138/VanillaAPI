@@ -82,15 +82,17 @@ type ChannelDetectionGroup struct {
 }
 
 type ChannelDetectionSample struct {
-	CheckedAt           time.Time                     `json:"checked_at"`
-	Pelican             string                        `json:"pelican_status"`
-	SVG                 string                        `json:"svg,omitempty"`
-	Review              *ChannelDetectionReview       `json:"review,omitempty"`
-	VisionFailure       channelDetectionVisionFailure `json:"vision_failure,omitempty"`
-	VisionEvidence      *detectionVisionEvidence      `json:"vision_evidence,omitempty"`
-	completedMissingSVG bool
-	generationTimedOut  bool
-	VisionJob           *detectionVisionJob `json:"vision_job,omitempty"`
+	CheckedAt            time.Time                     `json:"checked_at"`
+	Subject              string                        `json:"subject,omitempty"`
+	Pelican              string                        `json:"pelican_status"`
+	SVG                  string                        `json:"svg,omitempty"`
+	Review               *ChannelDetectionReview       `json:"review,omitempty"`
+	VisionFailure        channelDetectionVisionFailure `json:"vision_failure,omitempty"`
+	VisionEvidence       *detectionVisionEvidence      `json:"vision_evidence,omitempty"`
+	localDrawingRejected bool
+	completedMissingSVG  bool
+	generationTimedOut   bool
+	VisionJob            *detectionVisionJob `json:"vision_job,omitempty"`
 }
 
 type ChannelDetectionPublicGroup struct {
@@ -663,7 +665,7 @@ func (s *ChannelDetection) resultGroups(ctx context.Context, feature string, con
 		result := ChannelDetectionPublicGroup{Platform: group.Platform, DisplayCategory: group.DisplayCategory, Name: group.Name, Model: selection.Model}
 		if image := latest.Images[selection.GroupID]; image.Model == selection.Model {
 			if svg := sanitizeDetectionSVG(image.SVG); svg != "" {
-				result.Sample = &ChannelDetectionSample{CheckedAt: image.CheckedAt, Pelican: image.Pelican, SVG: svg}
+				result.Sample = &ChannelDetectionSample{CheckedAt: image.CheckedAt, Pelican: image.Pelican, Subject: image.Subject, SVG: svg}
 			}
 		}
 		review, failure := latest.groupReview(selection.GroupID, result.Sample, active)
@@ -1051,6 +1053,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		return
 	}
 	proof, entered := budget.proof(run)
+	proof.LocalDrawingRejected = sample.localDrawingRejected
 	if roundCtx.Err() == nil && (sample.completedMissingSVG || sample.generationTimedOut) && budget.autoConfirmable(sample.generationTimedOut) {
 		proof.SuspensionRevision = run.SuspensionRevision
 	}
@@ -1079,7 +1082,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 		}
 		latest.rememberImage(selection, sample)
 		latest.Samples[id] = &ChannelDetectionSample{
-			CheckedAt: sample.CheckedAt, Pelican: sample.Pelican, Review: sample.Review, VisionFailure: sample.VisionFailure,
+			CheckedAt: sample.CheckedAt, Pelican: sample.Pelican, Subject: sample.Subject, Review: sample.Review, VisionFailure: sample.VisionFailure,
 		}
 		if sample.Pelican != "generated" {
 			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewDetectionFailed}
@@ -1158,7 +1161,7 @@ func (latest *channelDetectionSnapshot) rememberImage(selection ChannelDetection
 		return
 	}
 	latest.Images[selection.GroupID] = channelDetectionImage{Model: selection.Model, ChannelDetectionSample: ChannelDetectionSample{
-		CheckedAt: sample.CheckedAt, Pelican: "generated", SVG: svg,
+		CheckedAt: sample.CheckedAt, Pelican: "generated", Subject: sample.Subject, SVG: svg,
 	}}
 }
 

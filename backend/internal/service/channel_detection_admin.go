@@ -79,18 +79,19 @@ const (
 
 // ChannelDetectionProof is only persisted with the private worker state.
 type ChannelDetectionProof struct {
-	Version            int        `json:"version"`
-	SampleID           string     `json:"sample_id"`
-	Source             string     `json:"source"`
-	CompletedAt        *time.Time `json:"completed_at,omitempty"`
-	AccountID          int64      `json:"account_id,omitempty"`
-	RouteFingerprint   string     `json:"route_fingerprint,omitempty"`
-	Sends              int        `json:"sends,omitempty"`
-	SuspensionRevision string     `json:"suspension_revision,omitempty"`
+	Version              int        `json:"version"`
+	SampleID             string     `json:"sample_id"`
+	Source               string     `json:"source"`
+	CompletedAt          *time.Time `json:"completed_at,omitempty"`
+	AccountID            int64      `json:"account_id,omitempty"`
+	RouteFingerprint     string     `json:"route_fingerprint,omitempty"`
+	Sends                int        `json:"sends,omitempty"`
+	LocalDrawingRejected bool       `json:"local_drawing_rejected,omitempty"`
+	SuspensionRevision   string     `json:"suspension_revision,omitempty"`
 }
 
 func (p ChannelDetectionProof) Attributable() bool {
-	return p.Version == channelDetectionProofVersion && p.Sends > 0 && p.Sends <= channelDetectionProofMaxSends &&
+	return !p.LocalDrawingRejected && p.Version == channelDetectionProofVersion && p.Sends > 0 && p.Sends <= channelDetectionProofMaxSends &&
 		p.AccountID > 0 && len(p.RouteFingerprint) == 64 && p.CompletedAt != nil
 }
 

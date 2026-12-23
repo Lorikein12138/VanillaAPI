@@ -23,6 +23,7 @@ const (
 // live waiters. After a restart tick can rejoin without replaying generation.
 type detectionVisionJob struct {
 	ID         string    `json:"id"`
+	Subject    string    `json:"subject,omitempty"`
 	Source     string    `json:"source,omitempty"`
 	PublicSent bool      `json:"public_sent,omitempty"`
 	Revision   string    `json:"revision"`
@@ -39,7 +40,7 @@ func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfi
 		return false
 	}
 	review.Status = detectionReviewPending
-	sample.VisionJob = &detectionVisionJob{ID: id, Revision: config.VisionRevision, ReadyAt: time.Now().UTC()}
+	sample.VisionJob = &detectionVisionJob{ID: id, Subject: sample.Subject, Revision: config.VisionRevision, ReadyAt: time.Now().UTC()}
 	return true
 }
 
@@ -153,7 +154,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 		})
 	}
 	image := latest.Images[id]
-	if job.Revision != config.VisionRevision || image.Model != selection.Model || !image.CheckedAt.Equal(sample.CheckedAt) || image.SVG == "" {
+	if job.Revision != config.VisionRevision || image.Model != selection.Model || !image.CheckedAt.Equal(sample.CheckedAt) || image.SVG == "" || job.Subject != image.Subject || sample.Subject != job.Subject {
 		write(func(item *ChannelDetectionSample, _ *channelDetectionSnapshot) {
 			item.finishReview(detectionReviewResult{}, detectionVisionInterrupted)
 		})
@@ -204,7 +205,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 		_, err = s.probeGroup(check, selection)
 		return err == nil
 	}
-	result, failure := s.vision.reviewConfigured(attemptCtx, *config.VisionReviewer, config.VisionKeyCiphertext, config.Groups, image.SVG, current)
+	result, failure := s.vision.reviewConfigured(attemptCtx, *config.VisionReviewer, config.VisionKeyCiphertext, config.Groups, image.SVG, current, job.Subject)
 	if parent.Err() != nil {
 		return
 	}
