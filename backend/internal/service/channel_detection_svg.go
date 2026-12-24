@@ -20,13 +20,14 @@ var (
 		"defs": true, "linearGradient": true, "radialGradient": true, "stop": true,
 		"style": true, "animate": true, "animateTransform": true, "animateMotion": true,
 	}
-	detectionSVGPaints = regexp.MustCompile(`^(?:[a-zA-Z]{1,24}|#[0-9a-fA-F]{3,8}|url\(#[a-zA-Z_][a-zA-Z_0-9-]{0,63}\)|(?:rgb|rgba|hsl|hsla)\([0-9.,% +\-]+\))$`)
-	detectionSVGID     = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9-]{0,63}$`)
-	detectionSVGNum    = regexp.MustCompile(detectionSVGNumber)
-	detectionSVGSingle = regexp.MustCompile(`^` + detectionSVGNumber + `%?$`)
-	detectionSVGList   = regexp.MustCompile(`^[0-9.,eE%+\- \t\r\n]+$`)
-	detectionSVGPath   = regexp.MustCompile(`^[MmZzLlHhVvCcSsQqTtAaEe0-9.,+\- \t\r\n]+$`)
-	detectionSVGTrans  = regexp.MustCompile(`^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\([0-9.,+\- \t\r\n]+\)\s*,?)+$`)
+	detectionSVGPaints      = regexp.MustCompile(`^(?:[a-zA-Z]{1,24}|#[0-9a-fA-F]{3,8}|url\(#[a-zA-Z_][a-zA-Z_0-9-]{0,63}\)|(?:rgb|rgba|hsl|hsla)\([0-9.,% +\-]+\))$`)
+	detectionSVGID          = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9-]{0,63}$`)
+	detectionSVGNum         = regexp.MustCompile(detectionSVGNumber)
+	detectionSVGSingle      = regexp.MustCompile(`^` + detectionSVGNumber + `%?$`)
+	detectionSVGList        = regexp.MustCompile(`^[0-9.,eE%+\- \t\r\n]+$`)
+	detectionSVGPath        = regexp.MustCompile(`^[MmZzLlHhVvCcSsQqTtAaEe0-9.,+\- \t\r\n]+$`)
+	detectionSVGAspectRatio = regexp.MustCompile(`^(?:none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max))(?:[ \t]+(?:meet|slice))?$`)
+	detectionSVGTrans       = regexp.MustCompile(`^(?:\s*(?:matrix|translate|scale|rotate|skewX|skewY)\([0-9.,+\- \t\r\n]+\)\s*,?)+$`)
 )
 
 const detectionSVGNumber = `[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`
@@ -58,13 +59,13 @@ func parseDetectionSVG(input string) (string, string) {
 		input = drawing
 		documentCSS, _, ok = parseDetectionCSS(styles, true)
 		if !ok {
-			return "", "svg_policy"
+			return "", "svg_document_css"
 		}
 	}
 	in := xml.NewDecoder(strings.NewReader(input))
 	var output strings.Builder
 	out := xml.NewEncoder(&output)
-	depth, nodes := 0, 0
+	depth, nodes, metadataNodes := 0, 0, 0
 
 	var parents []string
 	for {
@@ -78,26 +79,38 @@ func parseDetectionSVG(input string) (string, string) {
 		switch elem := token.(type) {
 		case xml.StartElement:
 			nodes++
-			if depth >= 16 || nodes > 500 || (depth == 0 && (nodes != 1 || elem.Name.Local != "svg")) ||
-				(depth != 0 && elem.Name.Local == "svg") || !detectionSVGTags[elem.Name.Local] ||
-				(elem.Name.Space != "" && elem.Name.Space != detectionSVGNamespace) {
-				return "", "svg_policy"
-			}
 			tag := elem.Name.Local
+			metadata := tag == "title" || tag == "desc"
+			if depth >= 16 || nodes > 500 || (depth == 0 && (nodes != 1 || tag != "svg")) ||
+				(depth != 0 && tag == "svg") || (!metadata && !detectionSVGTags[tag]) ||
+				(elem.Name.Space != "" && elem.Name.Space != detectionSVGNamespace) {
+				return "", "svg_element"
+			}
 			if len(parents) > 0 && (parents[len(parents)-1] == "style" || detectionSVGAnimationTag(parents[len(parents)-1])) {
 				return "", "svg_policy"
+			}
+			if metadata {
+				// The embedding image supplies its own alt text.
+				if _, ok := detectionSVGAttributes(elem.Attr, false); !ok {
+					return "", "svg_metadata"
+				}
+				if _, err := readDetectionElementText(in); err != nil {
+					return "", "svg_metadata"
+				}
+				metadataNodes++
+				continue
 			}
 			if tag == "style" {
 				if depth != 1 || (len(elem.Attr) != 0 && (len(elem.Attr) != 1 || elem.Attr[0].Name.Space != "" || elem.Attr[0].Name.Local != "type" || elem.Attr[0].Value != "text/css")) {
 					return "", "svg_policy"
 				}
-				css, err := readDetectionStyle(in)
+				css, err := readDetectionElementText(in)
 				if err != nil {
 					return "", "svg_xml"
 				}
 				style, _, ok := parseDetectionCSS(css, false)
 				if !ok || !encodeDetectionStyle(out, style) {
-					return "", "svg_policy"
+					return "", "svg_inline_css"
 				}
 				continue
 			}
@@ -106,12 +119,12 @@ func parseDetectionSVG(input string) (string, string) {
 			attributes, ok := detectionSVGAttributes(elem.Attr, depth == 1)
 			if detectionSVGAnimationTag(tag) {
 				if depth < 2 || !validDetectionSVGAnimation(tag, elem.Attr) {
-					return "", "svg_policy"
+					return "", "svg_animation"
 				}
 				attributes, ok = elem.Attr, true
 			}
-			if !ok || out.EncodeToken(xml.StartElement{Name: xml.Name{Local: elem.Name.Local}, Attr: attributes}) != nil {
-				return "", "svg_policy"
+			if !ok || out.EncodeToken(xml.StartElement{Name: xml.Name{Local: tag}, Attr: attributes}) != nil {
+				return "", "svg_attribute"
 			}
 			if depth == 1 && documentCSS != "" {
 				nodes++
@@ -139,7 +152,7 @@ func parseDetectionSVG(input string) (string, string) {
 			return "", "svg_policy"
 		}
 	}
-	if nodes < 2 || depth != 0 || out.Flush() != nil || output.Len() > detectionSVGMaxBytes {
+	if nodes-metadataNodes < 2 || depth != 0 || out.Flush() != nil || output.Len() > detectionSVGMaxBytes {
 		return "", "svg_policy"
 	}
 	return output.String(), ""
@@ -158,6 +171,11 @@ func detectionSVGAttributes(input []xml.Attr, root bool) ([]xml.Attr, bool) {
 		}
 		seen[key] = true
 		if key == "xmlns" && root && value == detectionSVGNamespace {
+			continue
+		}
+		switch key {
+		case "role", "aria-label", "aria-labelledby", "aria-describedby", "aria-hidden", "focusable":
+			// Accessibility is supplied by the embedding image.
 			continue
 		}
 		if !validDetectionSVGAttribute(key, value) {
@@ -210,7 +228,13 @@ func validDetectionSVGAttribute(key, value string) bool {
 			}
 		}
 		return true
-	case "points", "stroke-dasharray":
+	case "preserveAspectRatio":
+		return len(value) <= 32 && detectionSVGAspectRatio.MatchString(value)
+	case "vector-effect":
+		return value == "none" || value == "non-scaling-stroke"
+	case "stroke-dasharray":
+		return value == "none" || detectionSVGList.MatchString(value) && detectionSVGNumbersBounded(value)
+	case "points":
 		return detectionSVGList.MatchString(value) && detectionSVGNumbersBounded(value)
 	case "x", "y", "x1", "x2", "y1", "y2", "width", "height", "rx", "ry",
 		"cx", "cy", "fx", "fy", "r", "fr", "stroke-width", "stroke-miterlimit",

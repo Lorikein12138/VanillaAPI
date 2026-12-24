@@ -160,3 +160,33 @@ func TestChannelDetectionDrawingIndicatorsProtectUnsupportedOutputs(t *testing.T
 	}
 	require.False(t, detectionDrawingPresent("I cannot create a drawing"))
 }
+
+func TestChannelDetectionCommonAnimationMarkup(t *testing.T) {
+	for _, tc := range []struct{ name, html, marker string }{
+		{"accessible SVG", `<svg viewBox="0 0 100 100" role="img" aria-labelledby="title desc" preserveAspectRatio="xMidYMid meet"><title id="title">Crocodile &amp; bicycle</title><desc id="desc">A moving illustration.</desc><circle cx="20" cy="20" r="10"><animate attributeName="cx" from="20" to="40" dur="2s"/></circle></svg>`, "<animate"},
+		{"additive SMIL", `<svg><g transform="translate(20 20)"><circle r="10"/><animateTransform attributeName="transform" attributeType="XML" type="rotate" additive="sum" from="0" to="360" dur="2s" repeatCount="indefinite"/></g></svg>`, `additive="sum"`},
+		{"HTML wrapper", `<!DOCTYPE html><html><head><style>.scene{display:grid;place-items:center;padding:12px;border:1px solid}svg{overflow:hidden;aspect-ratio:1}.wheel{animation:spin 2s linear infinite;stroke-dasharray:none}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><div class="scene"><svg><circle class="wheel" r="10"/></svg></div></body></html>`, "@keyframes spin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svg, category := parseDetectionSVG(tc.html)
+			require.Empty(t, category)
+			require.Contains(t, svg, tc.marker)
+			require.True(t, detectionSVGHasAnimation(svg))
+			require.Equal(t, svg, sanitizeDetectionSVG(svg))
+		})
+	}
+}
+
+func TestChannelDetectionAnimationRejectionCategories(t *testing.T) {
+	for _, tc := range []struct{ input, category string }{
+		{`<html><style>@import url(https://example.invalid/style.css);</style><svg><circle r="10"/></svg></html>`, "svg_document_css"},
+		{`<svg><title><script/></title><circle r="10"/></svg>`, "svg_metadata"},
+		{`<svg><circle href="https://example.invalid" r="10"/></svg>`, "svg_attribute"},
+		{`<svg><circle r="10"><animate attributeName="cx" from="0" to="20" begin="other.click" dur="2s"/></circle></svg>`, "svg_animation"},
+		{`<svg><style>.wheel{fill:url(https://example.invalid)}</style><circle r="10"/></svg>`, "svg_inline_css"},
+	} {
+		svg, category := parseDetectionSVG(tc.input)
+		require.Empty(t, svg)
+		require.Equal(t, tc.category, category)
+	}
+}
