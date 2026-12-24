@@ -53,6 +53,15 @@
               <Icon name="play" size="sm" class="detection-trigger-icon" aria-hidden="true" />
               {{ t(startingGroups.has(group.group_id) ? 'channelDetection.triggering' : 'channelDetection.trigger') }}
             </button>
+            <button
+              v-if="authStore.isAdmin && group.group_id !== undefined && group.sample_id && group.visibleSample?.svg"
+              type="button"
+              class="btn btn-secondary btn-sm gap-1 px-2"
+              :disabled="markingGroups.has(group.group_id)"
+              @click="markObvious(group)"
+            >
+              {{ t(markingGroups.has(group.group_id) ? 'channelDetection.markingDowngrade' : 'channelDetection.markDowngrade') }}
+            </button>
             <time v-if="group.checkedAt" :datetime="group.checkedAt" class="ml-auto text-right text-xs tabular-nums text-gray-600 dark:text-dark-300">{{ formatTime(group.checkedAt) }}</time>
           </footer>
         </article>
@@ -77,6 +86,7 @@ const detectionStore = useChannelDetectionStore()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const startingGroups = reactive(new Set<number>())
+const markingGroups = reactive(new Set<number>())
 const results = ref<PublicDetectionGroup[]>([])
 const groups = computed(() => results.value.map(group => {
   const current = group.latest_review?.status
@@ -165,6 +175,26 @@ async function triggerPublic(groupID: number) {
   }
 }
 
+async function markObvious(group: PublicDetectionGroup & { visibleSample?: { svg?: string } }) {
+  const groupID = group.group_id
+  if (!authStore.isAdmin || groupID === undefined || !group.sample_id || !group.model || markingGroups.has(groupID)) return
+  if (!window.confirm(t('channelDetection.markDowngradeConfirm', { group: group.name }))) return
+  const owner = page
+  if (!owner || !pageIsCurrent()) return
+  markingGroups.add(groupID)
+  try {
+    await channelDetectionAPI.markObvious(groupID, group.sample_id, group.model, owner.signal)
+    if (owner === page && pageIsCurrent()) await load(true)
+  } catch (error) {
+    if (owner !== page || !pageIsCurrent()) return
+    const { status } = (error as { status?: number } | null) ?? {}
+    appStore.showError(t(status === 409 ? 'channelDetection.markDowngradeStale' : 'channelDetection.markDowngradeError'))
+    if (status === 409) void load(true)
+  } finally {
+    if (owner === page) markingGroups.delete(groupID)
+  }
+}
+
 function imageSource(svg: string) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
@@ -190,6 +220,7 @@ function stopPage() {
   page?.abort()
   page = undefined
   startingGroups.clear()
+  markingGroups.clear()
   request?.abort()
   request = undefined
   window.clearTimeout(refreshTimer)

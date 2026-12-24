@@ -47,6 +47,89 @@ func TestChannelDetectionAlternativeAccountEligibility(t *testing.T) {
 	require.True(t, available("claude-sonnet-4-5", ""))
 }
 
+func TestChannelDetectionMarkObviousUsesCurrentSampleCAS(t *testing.T) {
+	ctx := context.Background()
+	s := newDetectionFixture(t)
+	s.cfg.Groups = s.cfg.Groups[:1]
+	require.NoError(t, s.Save(ctx, s.cfg))
+	_, config, latest, _, err := s.actionSelection(ctx, 1, true)
+	require.NoError(t, err)
+	const sampleID = "2cfb25be-f231-412a-a1d6-7aa1df2b2be1"
+	if latest.Samples == nil {
+		latest.Samples = make(map[int64]*ChannelDetectionSample)
+	}
+	latest.Proofs = make(map[int64]ChannelDetectionProof)
+	latest.Samples[1] = &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "generated", SVG: testDetectionSVG,
+		Review: &ChannelDetectionReview{CheckedAt: time.Now().UTC(), Status: detectionReviewReviewing}}
+	latest.Proofs[1] = ChannelDetectionProof{SampleID: sampleID}
+	encoded, err := json.Marshal(latest)
+	require.NoError(t, err)
+	require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(encoded)))
+
+	review, err := s.MarkObvious(ctx, 1, "gpt-6.2-sol", sampleID)
+	require.NoError(t, err)
+	require.Equal(t, detectionReviewComplete, review.Status)
+	require.Equal(t, detectionQualityObvious, review.Final)
+	require.Equal(t, detectionReviewManual, review.Source)
+	// A retry is idempotent and does not create another conclusion.
+	retry, err := s.MarkObvious(ctx, 1, "gpt-6.2-sol", sampleID)
+	require.NoError(t, err)
+	require.Equal(t, review, retry)
+
+	_, _, stored, err := s.state(ctx, true)
+	require.NoError(t, err)
+	require.Equal(t, detectionReviewManual, stored.Samples[1].Review.Source)
+	require.Nil(t, stored.Samples[1].VisionJob)
+	_ = config
+}
+
+func TestChannelDetectionMarkObviousRejectsMissingFailedStaleAndBusySamples(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name      string
+		pelican   string
+		sampleID  string
+		model     string
+		busy      bool
+		wantError error
+	}{
+		{name: "missing", wantError: ErrDetectionChanged},
+		{name: "failed", pelican: "error", sampleID: "sample", wantError: ErrDetectionChanged},
+		{name: "stale sample", pelican: "generated", sampleID: "new", wantError: ErrDetectionChanged},
+		{name: "stale model", pelican: "generated", sampleID: "sample", model: "other", wantError: ErrDetectionChanged},
+		{name: "busy", pelican: "generated", sampleID: "sample", busy: true, wantError: ErrDetectionBusy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newDetectionFixture(t)
+			s.cfg.Groups = s.cfg.Groups[:1]
+			require.NoError(t, s.Save(ctx, s.cfg))
+			_, _, latest, _, err := s.actionSelection(ctx, 1, true)
+			require.NoError(t, err)
+			if latest.Samples == nil {
+				latest.Samples = make(map[int64]*ChannelDetectionSample)
+			}
+			latest.Proofs = make(map[int64]ChannelDetectionProof)
+			if tc.pelican != "" {
+				latest.Samples[1] = &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: tc.pelican, SVG: testDetectionSVG}
+				latest.Proofs[1] = ChannelDetectionProof{SampleID: "sample"}
+			}
+			encoded, err := json.Marshal(latest)
+			require.NoError(t, err)
+			require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(encoded)))
+			if tc.busy {
+				s.storage.owners = map[int64]string{1: "existing"}
+			}
+			_, err = s.MarkObvious(ctx, 1, func() string {
+				if tc.model != "" {
+					return tc.model
+				}
+				return "gpt-6.2-sol"
+			}(), tc.sampleID)
+			require.ErrorIs(t, err, tc.wantError)
+		})
+	}
+}
+
 func TestChannelDetectionManualRoundUsesLeaseAndWorkerContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newDetectionFixture(t)

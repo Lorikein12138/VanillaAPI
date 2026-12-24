@@ -41,6 +41,7 @@ const (
 
 	detectionReviewStructure channelDetectionReviewSource = "structure"
 	detectionReviewVision    channelDetectionReviewSource = "vision"
+	detectionReviewManual    channelDetectionReviewSource = "manual"
 
 	detectionVisionNotConfigured channelDetectionVisionFailure = "not_configured"
 	detectionVisionAccount       channelDetectionVisionFailure = "account_unavailable"
