@@ -25,17 +25,17 @@
               {{ t('channelDetection.reviewResult.' + reviewResult(group.latest_review)) }}
             </span>
           </header>
-          <figure v-if="group.sample?.svg">
+          <figure v-if="group.visibleSample?.svg">
             <img
-              :src="imageSource(group.sample.svg)"
-              :alt="t(group.sample.subject === 'crocodile' ? 'channelDetection.crocodileAlt' : 'channelDetection.pelicanAlt')"
+              :src="imageSource(group.visibleSample.svg)"
+              :alt="t(group.visibleSample.subject === 'crocodile' ? 'channelDetection.crocodileAlt' : 'channelDetection.pelicanAlt')"
               class="aspect-[4/3] w-full rounded-lg border border-gray-200 bg-[#fbfaf7] object-contain dark:border-dark-600"
               loading="lazy"
               decoding="async"
             />
           </figure>
           <p v-else class="grid aspect-[4/3] w-full self-start place-items-center rounded-lg border border-gray-200 bg-gray-50 p-2 text-center text-sm text-gray-600 dark:border-dark-600 dark:bg-dark-900/40 dark:text-dark-300">
-            {{ t('channelDetection.noSample') }}
+            {{ t(group.samplePlaceholder) }}
           </p>
           <footer
             v-if="group.checkedAt || (authStore.isAuthenticated && group.group_id !== undefined)"
@@ -77,10 +77,18 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const startingGroups = reactive(new Set<number>())
 const results = ref<PublicDetectionGroup[]>([])
-const groups = computed(() => results.value.map(group => ({
-  ...group,
-  checkedAt: group.latest_review?.checked_at || (group.sample?.svg ? group.sample.checked_at : undefined),
-})))
+const groups = computed(() => results.value.map(group => {
+  const current = group.latest_review?.status
+  const hasUnsuccessfulGeneration = current === 'running' || current === 'detection_failed'
+  return {
+    ...group,
+    visibleSample: hasUnsuccessfulGeneration ? undefined : group.sample,
+    samplePlaceholder: hasUnsuccessfulGeneration
+      ? `channelDetection.reviewResult.${current}`
+      : 'channelDetection.noSample',
+    checkedAt: group.latest_review?.checked_at || (group.sample?.svg ? group.sample.checked_at : undefined),
+  }
+}))
 const loading = ref(true)
 const errorKey = ref('')
 const reviewTone = {

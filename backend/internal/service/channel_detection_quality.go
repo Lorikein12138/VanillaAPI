@@ -285,7 +285,15 @@ func prepareDetectionRasterInput(svg string) (string, []detectionRasterStep, int
 		switch element := token.(type) {
 		case xml.StartElement:
 			switch element.Name.Local {
-			case "defs", "linearGradient", "radialGradient", "stop":
+			case "defs":
+				// Styles and decorative shadows have already been consumed.
+				// Never flatten hidden shapes from a non-empty definition.
+				next, err := decoder.RawToken()
+				if end, ok := next.(xml.EndElement); err != nil || !ok || end.Name != element.Name {
+					return "", nil, 0, errDetectionRaster
+				}
+				continue
+			case "linearGradient", "radialGradient", "stop":
 				// The pinned renderer can misplace transformed gradients,
 				// and gradient stops multiply the per-pixel work.
 				return "", nil, 0, errDetectionRaster

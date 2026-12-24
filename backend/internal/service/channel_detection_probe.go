@@ -295,13 +295,18 @@ func (s *ChannelDetection) probe(ctx context.Context, gateway http.Handler, sele
 		return "", errDetectionDispatch
 	}
 	session := uuid.NewString()
+	var instructions string
+	if prompt == detectionPelicanPrompt {
+		instructions = detectionAnimationInstructions
+	}
 	payload, err := json.Marshal(struct {
 		Model           string `json:"model"`
 		Input           string `json:"input"`
+		Instructions    string `json:"instructions,omitempty"`
 		MaxOutputTokens int    `json:"max_output_tokens"`
 		Stream          bool   `json:"stream"`
 		Store           bool   `json:"store"`
-	}{Model: selection.Model, Input: prompt, MaxOutputTokens: maxTokens})
+	}{Model: selection.Model, Input: prompt, Instructions: instructions, MaxOutputTokens: maxTokens})
 	if err != nil {
 		return "", err
 	}
@@ -332,7 +337,10 @@ func (s *ChannelDetection) probe(ctx context.Context, gateway http.Handler, sele
 		// A compatibility bridge can flush a completed result when the
 		// upstream stream fails to close before the deadline.
 		if writer.status == http.StatusOK && !writer.overflow {
-			answer, _ := detectionResponseText(writer.body.Bytes())
+			answer, responseErr := detectionResponseText(writer.body.Bytes())
+			if errors.Is(responseErr, errDetectionNonCompleted) {
+				return "", responseErr
+			}
 			return answer, errDetectionTimeout
 		}
 		return "", errDetectionTimeout
@@ -373,7 +381,7 @@ func detectionResponseText(body []byte) (string, error) {
 	if err := json.Unmarshal(body, &output); err != nil {
 		return "", errDetectionResponse
 	}
-	if output.Status != "completed" {
+	if output.Status != "completed" || !completedNativeDetection(gjson.ParseBytes(body)) {
 		return "", errDetectionNonCompleted
 	}
 	var text strings.Builder
@@ -394,9 +402,10 @@ func detectionResponseText(body []byte) (string, error) {
 }
 
 const (
-	detectionPelicanOutputLimit = 4096
-	detectionPelicanTimeout     = 3 * time.Minute
-	detectionPelicanPrompt      = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
+	detectionPelicanOutputLimit    = 4096
+	detectionPelicanTimeout        = 3 * time.Minute
+	detectionPelicanPrompt         = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
+	detectionAnimationInstructions = "直接输出紧凑完整的 HTML 代码，内含一个带 viewBox 的内联 SVG，不加说明。用 g、基础几何图形、路径和纯色属性绘图，完整呈现主体与动作，首帧清晰可见。用子元素 animateTransform 或 animate 设置循环动画，时长以秒为单位。省略页面样式、脚本、外部资源、文字、defs、引用、滤镜、渐变和虚线。"
 )
 
 func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, selection ChannelDetectionSelection, isCurrent func(context.Context) bool, budget *detectionRoundBudget) *ChannelDetectionSample {
@@ -413,6 +422,11 @@ func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, 
 			result.Pelican = "generated"
 			result.localDrawingRejected = false
 			return result
+		}
+		if result.localDrawingRejected {
+			// A completed drawing rejected by the local policy is not an
+			// upstream timeout, even when the bridge flushed it at deadline.
+			err = nil
 		}
 	}
 	if err != nil {
