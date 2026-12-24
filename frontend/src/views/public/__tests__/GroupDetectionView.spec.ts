@@ -93,9 +93,29 @@ it('shows the unavailable sample and never invents a quality conclusion', async 
   expect(noSample.find('img, time, footer').exists()).toBe(false)
   expect(noImage.get('footer time').attributes('datetime')).toBe(checkedAt)
   expect(noImage.get('.badge').text()).toContain('channelDetection.reviewResult.detection_failed')
-  expect(noImage.text()).toContain('channelDetection.noSample')
+  expect(noImage.get('p.grid').text()).toBe('channelDetection.reviewResult.detection_failed')
   expect(sampleOnly.findAll('time')).toHaveLength(1)
   expect(sampleOnly.get('footer time').attributes('datetime')).toBe(previewAt)
+})
+
+it('hides a previous image while the current generation is running or has failed', async () => {
+  mocks.results.mockResolvedValue([
+    { name: 'Running', sample, latest_review: { checked_at: checkedAt, status: 'running' } },
+    { name: 'Failed', sample, latest_review: { checked_at: checkedAt, status: 'detection_failed' } },
+    { name: 'Review failed', sample, latest_review: { checked_at: checkedAt, status: 'review_failed' } },
+  ])
+
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+
+  const [running, failed, reviewFailed] = wrapper.findAll('article')
+  expect(running.find('img').exists()).toBe(false)
+  expect(running.get('p.grid').text()).toBe('channelDetection.reviewResult.running')
+  expect(running.get('footer time').attributes('datetime')).toBe(checkedAt)
+  expect(failed.find('img').exists()).toBe(false)
+  expect(failed.get('p.grid').text()).toBe('channelDetection.reviewResult.detection_failed')
+  expect(failed.get('footer time').attributes('datetime')).toBe(checkedAt)
+  expect(reviewFailed.find('img').exists()).toBe(true)
 })
 
 it('renders one review badge and one time when the image and review have the same instant', async () => {

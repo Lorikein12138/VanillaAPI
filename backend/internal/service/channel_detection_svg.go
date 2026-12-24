@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -52,20 +53,23 @@ func parseDetectionSVG(input string) (string, string) {
 	}
 	var documentCSS string
 	if !strings.HasPrefix(input, "<svg") && !strings.HasPrefix(input, "<?xml") && !strings.HasPrefix(input, "<!DOCTYPE svg") {
-		drawing, styles, ok := extractDetectionSVG(input)
+		drawing, styles, selectors, ok := extractDetectionSVG(input)
 		if !ok {
 			return "", "svg_xml"
 		}
 		input = drawing
-		documentCSS, _, ok = parseDetectionCSS(styles, true)
-		if !ok {
-			return "", "svg_document_css"
+		var category string
+		documentCSS, _, category = parseDetectionCSS(styles, selectors)
+		if category != "" {
+			return "", category
 		}
 	}
 	in := xml.NewDecoder(strings.NewReader(input))
 	var output strings.Builder
 	out := xml.NewEncoder(&output)
 	depth, nodes, metadataNodes := 0, 0, 0
+	var decorations detectionSVGDecorations
+	hasShape := false
 
 	var parents []string
 	for {
@@ -81,17 +85,53 @@ func parseDetectionSVG(input string) (string, string) {
 			nodes++
 			tag := elem.Name.Local
 			metadata := tag == "title" || tag == "desc"
-			if depth >= 16 || nodes > 500 || (depth == 0 && (nodes != 1 || tag != "svg")) ||
-				(depth != 0 && tag == "svg") || (!metadata && !detectionSVGTags[tag]) ||
-				(elem.Name.Space != "" && elem.Name.Space != detectionSVGNamespace) {
-				return "", "svg_element"
+			switch {
+			case depth >= 16:
+				return "", "svg_depth_limit"
+			case nodes > 500:
+				return "", "svg_node_limit"
+			case (depth == 0 && (nodes != 1 || tag != "svg")) || (depth != 0 && tag == "svg"):
+				return "", "svg_root"
+			case elem.Name.Space != "" && elem.Name.Space != detectionSVGNamespace:
+				return "", "svg_namespace"
 			}
-			if len(parents) > 0 && (parents[len(parents)-1] == "style" || detectionSVGAnimationTag(parents[len(parents)-1])) {
+			parent := ""
+			if depth > 0 {
+				parent = parents[depth-1]
+			}
+			if detectionSVGAnimationTag(parent) {
 				return "", "svg_policy"
+			}
+			if parent == "filter" {
+				if !validDetectionShadowPrimitive(elem) {
+					return "", "svg_filter"
+				}
+				if content, err := readDetectionElementText(in); err != nil || strings.TrimSpace(content) != "" {
+					return "", "svg_filter"
+				}
+				continue
+			}
+			if tag == "filter" {
+				if parent != "defs" || !decorations.addFilter(elem) {
+					return "", "svg_filter"
+				}
+				parents = append(parents, tag)
+				depth++
+				continue
+			}
+			if tag == "text" {
+				if !validDetectionLabel(elem) {
+					return "", "svg_label"
+				}
+				if _, err := readDetectionElementText(in); err != nil {
+					return "", "svg_label"
+				}
+				decorations.label = true
+				continue
 			}
 			if metadata {
 				// The embedding image supplies its own alt text.
-				if _, ok := detectionSVGAttributes(elem.Attr, false); !ok {
+				if _, ok := detectionSVGAttributes(elem.Attr, false, nil); !ok {
 					return "", "svg_metadata"
 				}
 				if _, err := readDetectionElementText(in); err != nil {
@@ -101,22 +141,28 @@ func parseDetectionSVG(input string) (string, string) {
 				continue
 			}
 			if tag == "style" {
-				if depth != 1 || (len(elem.Attr) != 0 && (len(elem.Attr) != 1 || elem.Attr[0].Name.Space != "" || elem.Attr[0].Name.Local != "type" || elem.Attr[0].Value != "text/css")) {
+				if (depth != 1 && parent != "defs") || (len(elem.Attr) != 0 && (len(elem.Attr) != 1 || elem.Attr[0].Name.Space != "" || elem.Attr[0].Name.Local != "type" || elem.Attr[0].Value != "text/css")) {
 					return "", "svg_policy"
 				}
 				css, err := readDetectionElementText(in)
 				if err != nil {
 					return "", "svg_xml"
 				}
-				style, _, ok := parseDetectionCSS(css, false)
-				if !ok || !encodeDetectionStyle(out, style) {
+				style, _, category := parseDetectionCSS(css, nil)
+				if category != "" || !encodeDetectionStyle(out, style) {
 					return "", "svg_inline_css"
 				}
 				continue
 			}
+			if !detectionSVGTags[tag] {
+				return "", detectionRejectedElement(tag)
+			}
+			if tag != "g" && detectionAnimationTarget(elem) && !slices.Contains(parents, "defs") {
+				hasShape = true
+			}
 			depth++
 			parents = append(parents, tag)
-			attributes, ok := detectionSVGAttributes(elem.Attr, depth == 1)
+			attributes, ok := detectionSVGAttributes(elem.Attr, depth == 1, &decorations)
 			if detectionSVGAnimationTag(tag) {
 				if depth < 2 || !validDetectionSVGAnimation(tag, elem.Attr) {
 					return "", "svg_animation"
@@ -135,6 +181,9 @@ func parseDetectionSVG(input string) (string, string) {
 		case xml.EndElement:
 			parents = parents[:len(parents)-1]
 			depth--
+			if elem.Name.Local == "filter" {
+				continue
+			}
 			if out.EncodeToken(xml.EndElement{Name: xml.Name{Local: elem.Name.Local}}) != nil {
 				return "", "svg_policy"
 			}
@@ -152,13 +201,16 @@ func parseDetectionSVG(input string) (string, string) {
 			return "", "svg_policy"
 		}
 	}
+	if !decorations.valid(hasShape) {
+		return "", "svg_decoration"
+	}
 	if nodes-metadataNodes < 2 || depth != 0 || out.Flush() != nil || output.Len() > detectionSVGMaxBytes {
 		return "", "svg_policy"
 	}
 	return output.String(), ""
 }
 
-func detectionSVGAttributes(input []xml.Attr, root bool) ([]xml.Attr, bool) {
+func detectionSVGAttributes(input []xml.Attr, root bool, decorations *detectionSVGDecorations) ([]xml.Attr, bool) {
 	if len(input) > 40 {
 		return nil, false
 	}
@@ -174,6 +226,11 @@ func detectionSVGAttributes(input []xml.Attr, root bool) ([]xml.Attr, bool) {
 			continue
 		}
 		switch key {
+		case "filter":
+			if decorations == nil || !decorations.reference(value) {
+				return nil, false
+			}
+			continue
 		case "role", "aria-label", "aria-labelledby", "aria-describedby", "aria-hidden", "focusable":
 			// Accessibility is supplied by the embedding image.
 			continue

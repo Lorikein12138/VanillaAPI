@@ -14,19 +14,20 @@ import (
 
 // Extract a single complete SVG from HTML or a Markdown answer. Preserve its
 // original XML spelling and collect document styles for the standalone image.
-func extractDetectionSVG(input string) (string, string, bool) {
+func extractDetectionSVG(input string) (string, string, map[string]bool, bool) {
 	tokenizer := html.NewTokenizer(strings.NewReader(input))
+	selectors := make(map[string]bool)
 	var drawing, styles strings.Builder
 	depth, count := 0, 0
 	inStyle := false
 	for {
 		kind := tokenizer.Next()
 		if kind == html.ErrorToken {
-			return drawing.String(), styles.String(), tokenizer.Err() == io.EOF && depth == 0 && count == 1
+			return drawing.String(), styles.String(), selectors, tokenizer.Err() == io.EOF && depth == 0 && count == 1 && !inStyle
 		}
 		raw := string(tokenizer.Raw())
 		if kind == html.StartTagToken || kind == html.EndTagToken || kind == html.SelfClosingTagToken {
-			tag, _ := tokenizer.TagName()
+			tag, more := tokenizer.TagName()
 			if string(tag) == "svg" {
 				if kind == html.StartTagToken {
 					if depth == 0 {
@@ -37,7 +38,7 @@ func extractDetectionSVG(input string) (string, string, bool) {
 					_, _ = drawing.WriteString(raw)
 					depth--
 					if depth < 0 {
-						return "", "", false
+						return "", "", nil, false
 					}
 					continue
 				} else if depth == 0 {
@@ -48,6 +49,21 @@ func extractDetectionSVG(input string) (string, string, bool) {
 			}
 			if depth == 0 && string(tag) == "style" {
 				inStyle = kind == html.StartTagToken
+			}
+			if depth > 0 && kind != html.EndTagToken {
+				selectors[string(tag)] = true
+				for more {
+					key, value, next := tokenizer.TagAttr()
+					more = next
+					switch string(key) {
+					case "class":
+						for _, class := range strings.Fields(string(value)) {
+							selectors["."+class] = true
+						}
+					case "id":
+						selectors["#"+string(value)] = true
+					}
+				}
 			}
 		}
 		if depth > 0 {
@@ -64,7 +80,9 @@ var (
 	detectionCSSFrame     = regexp.MustCompile(`^(?:from|to|[0-9]{1,3}(?:\.[0-9]+)?%)$`)
 	detectionCSSTransform = regexp.MustCompile(`^(?:\s*(?:matrix|translate|translateX|translateY|scale|scaleX|scaleY|rotate|skewX|skewY)\([0-9.,+\- \t%pxdeg]+\)\s*)+$`)
 	detectionCSSAnimation = regexp.MustCompile(`^[a-zA-Z0-9_.,%+() \t\-]+$`)
-	detectionCSSTime      = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)?m?s$`)
+	detectionCSSTime      = regexp.MustCompile(`^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)m?s$`)
+	detectionCSSLocalURL  = regexp.MustCompile(`url\(#[a-zA-Z_][a-zA-Z_0-9-]{0,63}\)`)
+	detectionCSSResource  = regexp.MustCompile(`(?i)url\s*\(|@import|\\`)
 	detectionCSSOrigin    = regexp.MustCompile(`^(?:(?:[+-]?[0-9]+(?:\.[0-9]+)?(?:px|%)?|left|right|top|bottom|center)\s*){1,2}$`)
 	detectionCSSComment   = regexp.MustCompile(`(?s)/\*.*?\*/`)
 )
@@ -129,42 +147,46 @@ func parseDetectionCSSDeclarations(input string, documentLayout bool) ([]detecti
 // A deliberately small CSS grammar: simple SVG selectors, presentation
 // properties and keyframes. No URL-bearing properties, imports, escapes,
 // custom properties or arbitrary at-rules are passed through.
-func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCSSRule, bool) {
+func parseDetectionCSS(input string, selectors map[string]bool) (string, []detectionCSSRule, string) {
 	input = strings.TrimSpace(detectionCSSComment.ReplaceAllString(input, ""))
+	documentStyles := selectors != nil
+	if documentStyles && detectionCSSResource.MatchString(detectionCSSLocalURL.ReplaceAllString(input, "")) {
+		return "", nil, "svg_document_css"
+	}
 	var output strings.Builder
 	var rules []detectionCSSRule
 	for input != "" {
 		header, rest, ok := strings.Cut(input, "{")
 		header = strings.TrimSpace(header)
 		if !ok || len(rules) > 100 || output.Len() > 16<<10 {
-			return "", nil, false
+			return "", nil, "svg_document_css"
 		}
 		if name, keyframes := strings.CutPrefix(header, "@keyframes "); keyframes {
 			if !detectionSVGID.MatchString(strings.TrimSpace(name)) {
-				return "", nil, false
+				return "", nil, "svg_document_keyframes"
 			}
 			_, _ = output.WriteString(header + "{")
 			frames := 0
 			for !strings.HasPrefix(strings.TrimSpace(rest), "}") {
 				frame, declarations, ok := strings.Cut(rest, "{")
 				if !ok || frames >= 30 {
-					return "", nil, false
+					return "", nil, "svg_document_keyframes"
 				}
 				for _, selector := range strings.Split(frame, ",") {
 					if !detectionCSSFrame.MatchString(strings.TrimSpace(selector)) {
-						return "", nil, false
+						return "", nil, "svg_document_keyframes"
 					}
 				}
 				body, next, ok := strings.Cut(declarations, "}")
 				if _, valid := parseDetectionCSSDeclarations(body, false); !ok || !valid {
-					return "", nil, false
+					return "", nil, "svg_document_keyframes"
 				}
 				_, _ = output.WriteString(strings.TrimSpace(frame) + "{" + body + "}")
 				rest = next
 				frames++
 			}
 			if frames == 0 {
-				return "", nil, false
+				return "", nil, "svg_document_keyframes"
 			}
 			_ = output.WriteByte('}')
 			input = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "}"))
@@ -172,16 +194,27 @@ func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCS
 		}
 		body, next, ok := strings.Cut(rest, "}")
 		if !ok || strings.Contains(body, "{") {
-			return "", nil, false
+			return "", nil, "svg_document_css"
 		}
 		input = strings.TrimSpace(next)
-		// Layout styling for the surrounding HTML is not part of the SVG.
-		if documentStyles && (header == "body" || header == "html" || header == "html, body" || header == "body, html") {
-			continue
+		// A page-only class or tag cannot affect the standalone image. Keep
+		// complex selectors conservative: only discard pure layout rules.
+		if documentStyles {
+			var matched []string
+			for _, selector := range strings.Split(header, ",") {
+				selector = strings.TrimSpace(selector)
+				if selector != ":root" && (!detectionCSSSelector.MatchString(selector) || selectors[selector]) {
+					matched = append(matched, selector)
+				}
+			}
+			if len(matched) == 0 {
+				continue
+			}
+			header = strings.Join(matched, ",")
 		}
 		declarations, valid := parseDetectionCSSDeclarations(body, documentStyles)
 		if !valid {
-			return "", nil, false
+			return "", nil, "svg_document_declaration"
 		}
 		if len(declarations) == 0 {
 			continue
@@ -189,7 +222,7 @@ func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCS
 		for _, selector := range strings.Split(header, ",") {
 			selector = strings.TrimSpace(selector)
 			if !detectionCSSSelector.MatchString(selector) || len(rules) >= 100 {
-				return "", nil, false
+				return "", nil, "svg_document_selector"
 			}
 			rules = append(rules, detectionCSSRule{selector, declarations})
 		}
@@ -199,7 +232,10 @@ func parseDetectionCSS(input string, documentStyles bool) (string, []detectionCS
 		}
 		_ = output.WriteByte('}')
 	}
-	return output.String(), rules, output.Len() <= 16<<10
+	if output.Len() > 16<<10 {
+		return "", nil, "svg_document_css"
+	}
+	return output.String(), rules, ""
 }
 
 func validDetectionSVGTiming(value string) bool {
@@ -355,8 +391,8 @@ func detectionStaticSVG(input string) string {
 			if decoder.DecodeElement(&style, &node) != nil {
 				return ""
 			}
-			_, parsed, valid := parseDetectionCSS(style, false)
-			if !valid {
+			_, parsed, category := parseDetectionCSS(style, nil)
+			if category != "" {
 				return ""
 			}
 			rules = append(rules, parsed...)
@@ -711,8 +747,9 @@ func detectionSMILChanges(node, parent xml.StartElement) bool {
 var detectionMotionLine = regexp.MustCompile(`^\s*[Mm]\s*(` + detectionSVGNumber + `)[,\s]+(` + detectionSVGNumber + `)\s*([Ll])\s*(` + detectionSVGNumber + `)[,\s]+(` + detectionSVGNumber + `)`)
 
 type detectionKeyframeEvidence struct {
-	changed  bool
-	implicit []detectionCSSDeclaration
+	changed        bool
+	opacityChanged bool
+	implicit       []detectionCSSDeclaration
 }
 
 func detectionChangedKeyframes(css string) map[string]detectionKeyframeEvidence {
@@ -767,6 +804,9 @@ func detectionChangedKeyframes(css string) map[string]detectionKeyframeEvidence 
 				}
 				if initial != value {
 					evidence.changed = true
+					if key == "opacity" {
+						evidence.opacityChanged = true
+					}
 					break
 				}
 			}
@@ -810,7 +850,7 @@ func detectionElementCSS(node xml.StartElement, rules []detectionCSSRule) []dete
 	return matched
 }
 
-func detectionCSSAnimationChanges(node xml.StartElement, declarations []detectionCSSDeclaration, keyframes map[string]detectionKeyframeEvidence) bool {
+func detectionCSSAnimationChanges(node xml.StartElement, declarations []detectionCSSDeclaration, keyframes map[string]detectionKeyframeEvidence) (bool, bool) {
 	base := detectionElementAttributes(node)
 	var name, duration, state, count string
 	for _, declaration := range declarations {
@@ -830,17 +870,17 @@ func detectionCSSAnimationChanges(node xml.StartElement, declarations []detectio
 		}
 	}
 	if strings.Contains(state, "paused") {
-		return false
+		return false, false
 	}
 	for _, value := range strings.Fields(strings.ReplaceAll(count, ",", " ")) {
 		if n, err := strconv.ParseFloat(value, 64); err == nil && n <= 0 {
-			return false
+			return false, false
 		}
 	}
 	// Multiple animations and timing functions are left unconfirmed if their
 	// duration cannot be associated reliably with the named keyframe.
 	if strings.Contains(duration, ",") || strings.Contains(name, ",") {
-		return false
+		return false, false
 	}
 	positive := false
 	for _, value := range strings.Fields(duration) {
@@ -850,30 +890,39 @@ func detectionCSSAnimationChanges(node xml.StartElement, declarations []detectio
 		}
 	}
 	if !positive {
-		return false
+		return false, false
 	}
+	changed, opacityChanged := false, false
 	for _, value := range strings.Fields(name) {
 		evidence, exists := keyframes[value]
 		if !exists {
 			continue
 		}
 		if evidence.changed {
-			return true
+			changed = true
+			opacityChanged = opacityChanged || evidence.opacityChanged
 		}
 		for _, endpoint := range evidence.implicit {
 			if detectionImplicitCSSChanges(base, endpoint) {
-				return true
+				changed = true
+				opacityChanged = opacityChanged || endpoint.key == "opacity"
 			}
 		}
 	}
-	return false
+	return changed, opacityChanged
 }
 
 // Establish that the sanitized SVG declares a nontrivial animation on a
 // drawing target. This is a structural check, not a playback quality score.
 func detectionSVGHasAnimation(svg string) bool {
 	decoder := xml.NewDecoder(strings.NewReader(sanitizeDetectionSVG(svg)))
-	var parents, elements []xml.StartElement
+	type target struct {
+		node                          xml.StartElement
+		parent                        int
+		moving, opacityMoving, hidden bool
+	}
+	var elements []target
+	var parents []int
 	var rules []detectionCSSRule
 	keyframes := make(map[string]detectionKeyframeEvidence)
 	definitions := 0
@@ -892,8 +941,8 @@ func detectionSVGHasAnimation(svg string) bool {
 				if err != nil {
 					return false
 				}
-				_, parsed, ok := parseDetectionCSS(css, false)
-				if !ok {
+				_, parsed, category := parseDetectionCSS(css, nil)
+				if category != "" {
 					return false
 				}
 				rules = append(rules, parsed...)
@@ -905,18 +954,21 @@ func detectionSVGHasAnimation(svg string) bool {
 			if node.Name.Local == "defs" {
 				definitions++
 			}
-			if definitions == 0 {
-				if detectionSVGAnimationTag(node.Name.Local) && len(parents) > 0 {
-					parent := parents[len(parents)-1]
-					if detectionAnimationTarget(parent) && detectionSMILChanges(node, parent) {
-						return true
-					}
-				}
-				if detectionAnimationTarget(node) {
-					elements = append(elements, node)
+			parent := -1
+			if len(parents) > 0 {
+				parent = parents[len(parents)-1]
+			}
+			index := -1
+			if definitions == 0 && (node.Name.Local == "svg" || detectionAnimationTarget(node)) {
+				index = len(elements)
+				elements = append(elements, target{node: node, parent: parent})
+			} else if detectionSVGAnimationTag(node.Name.Local) && parent >= 0 && detectionAnimationTarget(elements[parent].node) {
+				if detectionSMILChanges(node, elements[parent].node) {
+					elements[parent].moving = true
+					elements[parent].opacityMoving = elements[parent].opacityMoving || detectionElementAttributes(node)["attributeName"] == "opacity"
 				}
 			}
-			parents = append(parents, node)
+			parents = append(parents, index)
 		case xml.EndElement:
 			if node.Name.Local == "defs" {
 				definitions--
@@ -924,8 +976,30 @@ func detectionSVGHasAnimation(svg string) bool {
 			parents = parents[:len(parents)-1]
 		}
 	}
-	for _, element := range elements {
-		if detectionCSSAnimationChanges(element, detectionElementCSS(element, rules), keyframes) {
+	// Only a drawn descendant can establish motion. An empty group left
+	// after stripping a label, or a transparent ancestor, cannot do so.
+	for i := range elements {
+		element := &elements[i]
+		if element.parent >= 0 {
+			parent := elements[element.parent]
+			element.hidden = parent.hidden
+			element.moving = element.moving || parent.moving
+		}
+		declarations := detectionElementCSS(element.node, rules)
+		opacity := detectionElementAttributes(element.node)["opacity"]
+		for _, declaration := range declarations {
+			if declaration.key == "opacity" {
+				opacity = declaration.value
+			}
+		}
+		cssMoving, cssOpacityMoving := detectionCSSAnimationChanges(element.node, declarations, keyframes)
+		element.moving = element.moving || cssMoving
+		element.opacityMoving = element.opacityMoving || cssOpacityMoving
+		element.hidden = element.hidden || (opacity != "" && detectionSVGOpacity(opacity) == 0 && !element.opacityMoving)
+		if element.hidden || element.node.Name.Local == "svg" {
+			continue
+		}
+		if element.moving && element.node.Name.Local != "g" {
 			return true
 		}
 	}
