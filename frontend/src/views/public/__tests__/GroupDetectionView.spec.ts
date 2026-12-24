@@ -368,3 +368,19 @@ it('keeps new animation declarations in the inert SVG image URL', async () => {
   expect(image.attributes('alt')).toBe('channelDetection.crocodileAlt')
   expect(wrapper.find('svg, iframe, object').exists()).toBe(false)
 })
+
+it.each([
+  ['wide', '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300"/>'],
+  ['tall', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="1200" viewBox="0 0 300 1200"/>'],
+])('keeps the %s sample at its intrinsic ratio without a fixed aspect frame', async (_name, ratioSvg) => {
+  mocks.results.mockResolvedValue([{ name: 'Ratio', sample: { ...sample, svg: ratioSvg } }])
+
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+
+  const figure = wrapper.get('figure.detection-sample')
+  const image = figure.get('img')
+  expect(figure.classes()).toEqual(expect.arrayContaining(['min-w-0', 'overflow-hidden']))
+  expect(image.classes()).toEqual(expect.arrayContaining(['h-auto', 'max-h-96', 'w-full', 'max-w-full', 'object-contain']))
+  expect(image.classes()).not.toContain('aspect-[4/3]')
+})

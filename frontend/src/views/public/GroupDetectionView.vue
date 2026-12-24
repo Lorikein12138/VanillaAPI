@@ -25,11 +25,11 @@
               {{ t('channelDetection.reviewResult.' + reviewResult(group.latest_review)) }}
             </span>
           </header>
-          <figure v-if="group.visibleSample?.svg">
+          <figure v-if="group.visibleSample?.svg" class="detection-sample min-w-0 overflow-hidden rounded-lg border border-gray-200 bg-[#fbfaf7] dark:border-dark-600">
             <img
               :src="imageSource(group.visibleSample.svg)"
               :alt="t(group.visibleSample.subject === 'crocodile' ? 'channelDetection.crocodileAlt' : 'channelDetection.pelicanAlt')"
-              class="aspect-[4/3] w-full rounded-lg border border-gray-200 bg-[#fbfaf7] object-contain dark:border-dark-600"
+              class="block h-auto max-h-96 w-full max-w-full object-contain"
               loading="lazy"
               decoding="async"
             />
