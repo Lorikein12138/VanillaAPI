@@ -209,7 +209,11 @@ func (r channelDetectionVisionReviewer) requestText(ctx context.Context, target 
 	var answer string
 	switch target.protocol {
 	case detectionVisionGemini:
-		answer = detectionVisionGeminiAnswer(body)
+		text, stage := detectionVisionGeminiAnswer(body, prompt)
+		if stage != "" {
+			return "", invalidDetectionVisionResponse(ctx, target.protocol, stage)
+		}
+		return text, nil
 	case detectionVisionAnthropic:
 		answer = detectionVisionAnthropicAnswer(body)
 	default:

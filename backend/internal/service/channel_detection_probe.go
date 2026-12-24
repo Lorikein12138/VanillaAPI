@@ -403,7 +403,7 @@ func detectionResponseText(body []byte) (string, error) {
 
 const (
 	detectionPelicanOutputLimit    = 4096
-	detectionPelicanTimeout        = 3 * time.Minute
+	detectionPelicanTimeout        = 5 * time.Minute
 	detectionPelicanPrompt         = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
 	detectionAnimationInstructions = "直接输出紧凑完整的 HTML 代码，内含一个带 viewBox 的内联 SVG，不加说明。用 g、基础几何图形、路径和纯色属性绘图，完整呈现主体与动作，首帧清晰可见。用子元素 animateTransform 或 animate 设置循环动画，时长以秒为单位。省略页面样式、脚本、外部资源、文字、defs、引用、滤镜、渐变和虚线。"
 )

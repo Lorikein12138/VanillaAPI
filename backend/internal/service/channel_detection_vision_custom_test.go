@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -208,7 +209,10 @@ func TestChannelDetectionVisionRequestBudgets(t *testing.T) {
 	}{
 		{"gemini 4 scoring", detectionVisionGemini, "gemini-4-neon", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, "LOW"},
 		{"gemini 4 self-test", detectionVisionGemini, "gemini-4-neon", "color challenge", "generationConfig.maxOutputTokens", 1024, ""},
-		{"older gemini scoring", detectionVisionGemini, "gemini-3-pro", detectionVisionPrompt, "generationConfig.maxOutputTokens", 1024, ""},
+		{"older gemini scoring", detectionVisionGemini, "gemini-3-pro", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, ""},
+		{"alias pelican", detectionVisionGemini, "gemini-helium", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, ""},
+		{"alias crocodile", detectionVisionGemini, "gemini-helium", detectionCrocodileVisionPrompt, "generationConfig.maxOutputTokens", 4096, ""},
+		{"alias self-test", detectionVisionGemini, "gemini-helium", detectionVisionChallengePrompt, "generationConfig.maxOutputTokens", 1024, ""},
 		{"openai compatible scoring", detectionVisionOpenAI, "gemini-4-neon", detectionVisionPrompt, "max_completion_tokens", 256, ""},
 		{"anthropic scoring", detectionVisionAnthropic, "gemini-4-neon", detectionVisionPrompt, "max_tokens", 256, ""},
 	} {
@@ -233,7 +237,7 @@ func TestChannelDetectionVisionRejectsAbnormalFinishWithValidObservations(t *tes
 		reasons          []string
 	}{
 		{detectionVisionOpenAI, `{"choices":[{"finish_reason":"%s","message":{"content":"%s"}}]}`, []string{"length", "content_filter", "tool_calls", ""}},
-		{detectionVisionGemini, `{"candidates":[{"finishReason":"%s","content":{"parts":[{"text":"%s"}]}}]}`, []string{"MAX_TOKENS", "SAFETY", "RECITATION", ""}},
+		{detectionVisionGemini, `{"candidates":[{"finishReason":"%s","content":{"parts":[{"text":"%s"}]}}]}`, []string{"SAFETY", "RECITATION", ""}},
 		{detectionVisionAnthropic, `{"type":"message","stop_reason":"%s","content":[{"type":"text","text":"%s"}]}`, []string{"max_tokens", "refusal", "tool_use", ""}},
 	} {
 		for _, reason := range test.reasons {
@@ -250,6 +254,70 @@ func TestChannelDetectionVisionRejectsAbnormalFinishWithValidObservations(t *tes
 			})
 		}
 	}
+}
+
+func TestChannelDetectionGeminiScoringAndDiagnostics(t *testing.T) {
+	const pelican = "coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"
+	const crocodile = "coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"
+	reply := func(reason, answer string) string {
+		return fmt.Sprintf(`{"candidates":[{"finishReason":%q,"content":{"parts":[{"thought":true,"text":"private-draft"},{"text":%q}]}}]}`, reason, answer)
+	}
+	for _, tc := range []struct {
+		name, body, subject, stage string
+	}{
+		{"complete stop", reply("STOP", crocodile), detectionCrocodileSubject, ""},
+		{"complete limit", reply("MAX_TOKENS", crocodile), detectionCrocodileSubject, ""},
+		{"complete legacy", reply("MAX_TOKENS", pelican), "", ""},
+		{"partial field", reply("MAX_TOKENS", strings.TrimSuffix(crocodile, "ip")), detectionCrocodileSubject, "unexpected_verdict"},
+		{"missing fields", reply("MAX_TOKENS", "coherent,long"), detectionCrocodileSubject, "unexpected_verdict"},
+		{"extra field", reply("MAX_TOKENS", crocodile+",private-text"), detectionCrocodileSubject, "unexpected_verdict"},
+		{"wrong subject", reply("MAX_TOKENS", pelican), detectionCrocodileSubject, "unexpected_verdict"},
+		{"error", `{"error":{"message":"private-error"}}`, "", "provider_error"},
+		{"blocked", `{"promptFeedback":{"blockReason":"private-reason"}}`, "", "prompt_blocked"},
+		{"no candidate", `{"candidates":[]}`, "", "unexpected_candidates"},
+		{"bad reason", reply("private-reason", pelican), "", "unexpected_finish_reason"},
+		{"thought only", reply("STOP", " "), "", "no_visible_text"},
+		{"limit without text", reply("MAX_TOKENS", ""), "", "max_tokens_no_text"},
+		{"non-text", `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"name":"private-tool"}}]}}]}`, "", "unexpected_part"},
+		{"invalid JSON", `{"private":`, "", "invalid_json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			original := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			defer slog.SetDefault(original)
+			reviewer := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}
+			target := detectionVisionTarget{url: "https://example.net", protocol: detectionVisionGemini, model: "gemini-helium", apiKey: "private-key"}
+			score, err := reviewer.request(t.Context(), target, []byte("fixture PNG"), tc.subject)
+			if tc.stage == "" {
+				require.NoError(t, err)
+				require.Equal(t, 30, score.FinalScore)
+				require.Empty(t, logs.String())
+				return
+			}
+			require.ErrorIs(t, err, errDetectionVisionResponse)
+			require.Zero(t, score)
+			var entry map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &entry))
+			require.Equal(t, tc.stage, entry["stage"])
+			require.Equal(t, detectionVisionGemini, entry["protocol"])
+			require.Equal(t, "channel_detection.invalid_vision_response", entry["msg"])
+			require.Len(t, entry, 5) // time, level, msg, protocol and stage only.
+			require.NotContains(t, logs.String(), "private")
+		})
+	}
+}
+
+func TestChannelDetectionGeminiChallengeRejectsTokenLimit(t *testing.T) {
+	reviewer := channelDetectionVisionReviewer{upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		body := `{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"red,blue,green"}]}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	answer, err := reviewer.requestText(t.Context(), detectionVisionTarget{url: "https://example.net", protocol: detectionVisionGemini}, []byte("fixture PNG"), detectionVisionChallengePrompt)
+	require.ErrorIs(t, err, errDetectionVisionResponse)
+	require.Empty(t, answer)
 }
 
 func TestChannelDetectionCustomVisionRejectsUnsafeURLsAndSharedRoutes(t *testing.T) {
