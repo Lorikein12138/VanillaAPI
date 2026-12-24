@@ -153,6 +153,40 @@ func registerChannelDetectionActions(settings *gin.RouterGroup, detection *servi
 			response.Success(c, receipt)
 		}
 	})
+	actions.POST("/groups/:id/samples/:sampleID/mark-obvious", func(c *gin.Context) {
+		// Manual downgrade decisions are deliberately limited to administrator
+		// browser sessions. Scoped admin API keys must never mutate samples.
+		if c.GetString("auth_method") != service.AuditAuthMethodJWT {
+			middleware.AbortWithError(c, http.StatusForbidden, "FORBIDDEN", "Administrator session required")
+			return
+		}
+		actor, ok := middleware.GetAuthSubjectFromContext(c)
+		role, roleOK := middleware.GetUserRoleFromContext(c)
+		if !ok || actor.UserID <= 0 || !roleOK || role != service.RoleAdmin {
+			middleware.AbortWithError(c, http.StatusForbidden, "FORBIDDEN", "Administrator session required")
+			return
+		}
+		id, idErr := strconv.ParseInt(c.Param("id"), 10, 64)
+		sampleID, sampleErr := uuid.Parse(c.Param("sampleID"))
+		if idErr != nil || id <= 0 || sampleErr != nil || sampleID == uuid.Nil {
+			response.BadRequest(c, "Invalid group or sample ID")
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		var input struct {
+			Model string `json:"model"`
+		}
+		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF || input.Model == "" {
+			response.BadRequest(c, "Invalid downgrade sample")
+			return
+		}
+		review, err := detection.MarkObvious(c.Request.Context(), id, input.Model, sampleID.String())
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, review)
+		}
+	})
 }
 
 func detectionNoStore(c *gin.Context) {

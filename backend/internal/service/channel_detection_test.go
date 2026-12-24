@@ -28,10 +28,11 @@ import (
 )
 
 type detectionMemorySettings struct {
-	mu     sync.Mutex
-	values map[string]string
-	owners map[int64]string
-	sends  int
+	mu           sync.Mutex
+	values       map[string]string
+	owners       map[int64]string
+	sends        int
+	lastLeaseTTL time.Duration
 }
 
 func (m *detectionMemorySettings) GetMultiple(_ context.Context, keys []string) (map[string]string, error) {
@@ -51,7 +52,7 @@ func (m *detectionMemorySettings) Set(_ context.Context, key, value string) erro
 	return nil
 }
 
-func (m *detectionMemorySettings) TryAcquire(_ context.Context, id int64, owner string, _ time.Duration) (bool, error) {
+func (m *detectionMemorySettings) TryAcquire(_ context.Context, id int64, owner string, ttl time.Duration) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.owners[id] != "" {
@@ -61,6 +62,7 @@ func (m *detectionMemorySettings) TryAcquire(_ context.Context, id int64, owner 
 		m.owners = make(map[int64]string)
 	}
 	m.owners[id] = owner
+	m.lastLeaseTTL = ttl
 	return true, nil
 }
 
@@ -241,23 +243,25 @@ func TestChannelDetectionPelicanDeadline(t *testing.T) {
 				calls++
 				deadline, ok := r.Context().Deadline()
 				require.True(t, ok)
-				require.Equal(t, 180*time.Second, time.Until(deadline))
+				require.Equal(t, 5*time.Minute, time.Until(deadline))
 				if timeout {
 					<-r.Context().Done()
 					return
 				}
-				time.Sleep(179 * time.Second)
+				time.Sleep(299 * time.Second)
 				require.NoError(t, r.Context().Err())
 				writeDetectionSVG(t, w)
 			})
 			started := time.Now()
 			s.tickAndWait(ctx, gateway)
 			require.Equal(t, 1, calls)
+			require.Equal(t, 320*time.Second, channelDetectionRoundTimeout)
+			require.Equal(t, 380*time.Second, s.storage.lastLeaseTTL)
 			groups, err := s.PublicGroups(ctx)
 			require.NoError(t, err)
 			require.Len(t, groups, 1)
 			if timeout {
-				require.Equal(t, 180*time.Second, time.Since(started))
+				require.Equal(t, 5*time.Minute, time.Since(started))
 				require.Nil(t, groups[0].Sample)
 				require.NotNil(t, groups[0].LatestReview)
 				require.Equal(t, detectionReviewDetectionFailed, groups[0].LatestReview.Status)

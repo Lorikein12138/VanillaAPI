@@ -97,6 +97,7 @@ export default {
   reviewSource: {
     structure: '结构检测',
     vision: '视觉复核',
+    manual: '管理员人工标记',
   },
   visionFailure: {
     not_configured: '尚未配置视觉复核服务。',
@@ -122,6 +123,11 @@ export default {
   busyRetry: '有检测正在运行，请在结束后重试。',
   noSend: "未发起上游请求",
   triggerError: '无法启动检测。',
+  markDowngrade: '标记明显降智',
+  markingDowngrade: '正在标记…',
+  markDowngradeConfirm: '确认将分组「{group}」当前样本标记为明显降智？',
+  markDowngradeStale: '样本已变化，请刷新后重试。',
+  markDowngradeError: '无法标记当前样本。',
   groupModelsHint: "为每个启用检测的分组选择白名单中的具体模型。实际能力和可用性由 Responses 路由决定。",
   groupDisabled: "分组已停用。",
   groupClaudeCodeOnly: "专供 Claude Code 的分组不支持 Responses 检测。",

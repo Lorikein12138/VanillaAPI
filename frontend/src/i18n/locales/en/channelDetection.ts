@@ -97,6 +97,7 @@ export default {
   reviewSource: {
     structure: 'Structure check',
     vision: 'Visual review',
+    manual: 'Administrator decision',
   },
   visionFailure: {
     not_configured: 'A visual review service has not been configured.',
@@ -122,6 +123,11 @@ export default {
   busyRetry: 'A detection is already running. Try again when it finishes.',
   noSend: "No upstream request sent",
   triggerError: 'Could not start detection.',
+  markDowngrade: 'Mark clear degradation',
+  markingDowngrade: 'Marking…',
+  markDowngradeConfirm: 'Mark the current sample for “{group}” as clear degradation?',
+  markDowngradeStale: 'The sample changed. Refresh and try again.',
+  markDowngradeError: 'Could not mark the current sample.',
   groupModelsHint: "Choose a concrete allowlisted model for each enabled group. The Responses route determines which providers can serve it.",
   groupDisabled: "Group is disabled.",
   groupClaudeCodeOnly: "Claude Code–only groups cannot be sampled through Responses.",

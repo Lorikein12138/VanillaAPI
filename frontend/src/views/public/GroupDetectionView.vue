@@ -25,11 +25,12 @@
               {{ t('channelDetection.reviewResult.' + reviewResult(group.latest_review)) }}
             </span>
           </header>
-          <figure v-if="group.visibleSample?.svg">
+          <figure v-if="group.visibleSample?.svg" class="detection-sample min-w-0 overflow-hidden rounded-lg border border-gray-200 bg-[#fbfaf7] dark:border-dark-600">
             <img
               :src="imageSource(group.visibleSample.svg)"
+              :style="{ aspectRatio: intrinsicRatio(group.visibleSample.svg) }"
               :alt="t(group.visibleSample.subject === 'crocodile' ? 'channelDetection.crocodileAlt' : 'channelDetection.pelicanAlt')"
-              class="aspect-[4/3] w-full rounded-lg border border-gray-200 bg-[#fbfaf7] object-contain dark:border-dark-600"
+              class="block h-auto max-h-96 w-auto max-w-full object-contain"
               loading="lazy"
               decoding="async"
             />
@@ -51,6 +52,15 @@
             >
               <Icon name="play" size="sm" class="detection-trigger-icon" aria-hidden="true" />
               {{ t(startingGroups.has(group.group_id) ? 'channelDetection.triggering' : 'channelDetection.trigger') }}
+            </button>
+            <button
+              v-if="authStore.isAdmin && group.group_id !== undefined && group.sample_id && group.visibleSample?.svg"
+              type="button"
+              class="btn btn-secondary btn-sm gap-1 px-2"
+              :disabled="markingGroups.has(group.group_id)"
+              @click="markObvious(group)"
+            >
+              {{ t(markingGroups.has(group.group_id) ? 'channelDetection.markingDowngrade' : 'channelDetection.markDowngrade') }}
             </button>
             <time v-if="group.checkedAt" :datetime="group.checkedAt" class="ml-auto text-right text-xs tabular-nums text-gray-600 dark:text-dark-300">{{ formatTime(group.checkedAt) }}</time>
           </footer>
@@ -76,6 +86,7 @@ const detectionStore = useChannelDetectionStore()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const startingGroups = reactive(new Set<number>())
+const markingGroups = reactive(new Set<number>())
 const results = ref<PublicDetectionGroup[]>([])
 const groups = computed(() => results.value.map(group => {
   const current = group.latest_review?.status
@@ -164,8 +175,37 @@ async function triggerPublic(groupID: number) {
   }
 }
 
+async function markObvious(group: PublicDetectionGroup & { visibleSample?: { svg?: string } }) {
+  const groupID = group.group_id
+  if (!authStore.isAdmin || groupID === undefined || !group.sample_id || !group.model || markingGroups.has(groupID)) return
+  if (!window.confirm(t('channelDetection.markDowngradeConfirm', { group: group.name }))) return
+  const owner = page
+  if (!owner || !pageIsCurrent()) return
+  markingGroups.add(groupID)
+  try {
+    await channelDetectionAPI.markObvious(groupID, group.sample_id, group.model, owner.signal)
+    if (owner === page && pageIsCurrent()) await load(true)
+  } catch (error) {
+    if (owner !== page || !pageIsCurrent()) return
+    const { status } = (error as { status?: number } | null) ?? {}
+    appStore.showError(t(status === 409 ? 'channelDetection.markDowngradeStale' : 'channelDetection.markDowngradeError'))
+    if (status === 409) void load(true)
+  } finally {
+    if (owner === page) markingGroups.delete(groupID)
+  }
+}
+
 function imageSource(svg: string) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+function intrinsicRatio(svg: string) {
+  const viewBox = svg.match(/viewBox\s*=\s*["']\s*([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)\s+([\d.+-]+)\s*["']/i)
+  const dimensions = viewBox ? [Number(viewBox[3]), Number(viewBox[4])] : [
+    Number(svg.match(/width\s*=\s*["']\s*([\d.+-]+)/i)?.[1]),
+    Number(svg.match(/height\s*=\s*["']\s*([\d.+-]+)/i)?.[1]),
+  ]
+  return dimensions.every(value => Number.isFinite(value) && value > 0) ? `${dimensions[0]} / ${dimensions[1]}` : undefined
 }
 
 function formatTime(date: string) {
@@ -180,6 +220,7 @@ function stopPage() {
   page?.abort()
   page = undefined
   startingGroups.clear()
+  markingGroups.clear()
   request?.abort()
   request = undefined
   window.clearTimeout(refreshTimer)

@@ -80,12 +80,14 @@ func TestChannelDetectionActionsRequireAdminSession(t *testing.T) {
 	for _, endpoint := range []struct {
 		method      string
 		path        string
+		body        string
 		adminStatus int
 	}{
-		{http.MethodGet, "/results", http.StatusNotFound},
-		{http.MethodPost, "/groups/1/trigger", http.StatusConflict},
-		{http.MethodPost, "/vision/test", http.StatusBadRequest},
-		{http.MethodPost, "/groups/1/samples/2cfb25be-f231-412a-a1d6-7aa1df2b2be1/confirm", http.StatusBadRequest},
+		{http.MethodGet, "/results", "", http.StatusNotFound},
+		{http.MethodPost, "/groups/1/trigger", "", http.StatusConflict},
+		{http.MethodPost, "/vision/test", "", http.StatusBadRequest},
+		{http.MethodPost, "/groups/1/samples/2cfb25be-f231-412a-a1d6-7aa1df2b2be1/confirm", "", http.StatusBadRequest},
+		{http.MethodPost, "/groups/1/samples/2cfb25be-f231-412a-a1d6-7aa1df2b2be1/mark-obvious", `{"model":"fixture-model"}`, http.StatusConflict},
 	} {
 		for _, principal := range []struct {
 			name   string
@@ -99,7 +101,11 @@ func TestChannelDetectionActionsRequireAdminSession(t *testing.T) {
 			{name: "administrator key", bearer: adminToken, apiKey: "fixture-only-admin-key", status: http.StatusForbidden},
 		} {
 			t.Run(endpoint.path+"/"+principal.name, func(t *testing.T) {
-				request := httptest.NewRequest(endpoint.method, "/api/v1/admin/channel-detection"+endpoint.path, strings.NewReader(`{"scope_version":"`+strings.Repeat("0", 64)+`","account_id":1}`))
+				body := endpoint.body
+				if body == "" {
+					body = `{"scope_version":"` + strings.Repeat("0", 64) + `","account_id":1}`
+				}
+				request := httptest.NewRequest(endpoint.method, "/api/v1/admin/channel-detection"+endpoint.path, strings.NewReader(body))
 				if principal.bearer != "" {
 					request.Header.Set("Authorization", "Bearer "+principal.bearer)
 				}

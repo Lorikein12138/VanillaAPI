@@ -102,6 +102,7 @@ type ChannelDetectionPublicGroup struct {
 	Name            string                  `json:"name"`
 	Model           string                  `json:"model,omitempty"`
 	Sample          *ChannelDetectionSample `json:"sample,omitempty"`
+	SampleID        string                  `json:"sample_id,omitempty"`
 	LatestReview    *ChannelDetectionReview `json:"latest_review,omitempty"`
 }
 
@@ -628,6 +629,9 @@ func (s *ChannelDetection) PublicGroups(ctx context.Context) ([]ChannelDetection
 	for _, group := range ranked {
 		if config.publicManualOpen() {
 			group.result.GroupID = group.id
+			if proof := latest.Proofs[group.id]; proof.SampleID != "" {
+				group.result.SampleID = proof.SampleID
+			}
 		}
 		results = append(results, group.result)
 	}

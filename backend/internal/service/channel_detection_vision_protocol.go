@@ -6,15 +6,21 @@ import (
 	"strings"
 )
 
+func detectionVisionScoringPrompt(prompt string) bool {
+	return prompt == detectionVisionPrompt || prompt == detectionCrocodileVisionPrompt
+}
+
 func detectionVisionPayload(target detectionVisionTarget, pngBytes []byte, prompt string) any {
 	image := base64.StdEncoding.EncodeToString(pngBytes)
 	switch target.protocol {
 	case detectionVisionGemini:
 		generation := map[string]any{"maxOutputTokens": 1024}
-		if (prompt == detectionVisionPrompt || prompt == detectionCrocodileVisionPrompt) && strings.HasPrefix(target.model, "gemini-4-") {
-			// Gemini 4 can exhaust the output budget while reasoning about the drawing.
+		if detectionVisionScoringPrompt(prompt) {
+			// Aliases can hide a reasoning model, but may not support thinkingLevel.
 			generation["maxOutputTokens"] = 4096
-			generation["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}
+			if strings.HasPrefix(target.model, "gemini-4-") {
+				generation["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}
+			}
 		}
 		return map[string]any{
 			"contents": []any{map[string]any{
@@ -55,7 +61,7 @@ func detectionVisionPayload(target detectionVisionTarget, pngBytes []byte, promp
 	}
 }
 
-func detectionVisionGeminiAnswer(body []byte) string {
+func detectionVisionGeminiAnswer(body []byte, prompt string) (text, failureStage string) {
 	var reply struct {
 		Error          json.RawMessage `json:"error"`
 		PromptFeedback struct {
@@ -73,20 +79,44 @@ func detectionVisionGeminiAnswer(body []byte) string {
 			} `json:"content"`
 		} `json:"candidates"`
 	}
-	if err := json.Unmarshal(body, &reply); err != nil || detectionVisionHasReplyError(reply.Error) ||
-		reply.PromptFeedback.BlockReason != "" || len(reply.Candidates) != 1 || reply.Candidates[0].FinishReason != "STOP" {
-		return ""
+	if err := json.Unmarshal(body, &reply); err != nil {
+		if !json.Valid(body) {
+			return "", "invalid_json"
+		}
+		return "", "unexpected_envelope"
+	}
+	switch {
+	case detectionVisionHasReplyError(reply.Error):
+		return "", "provider_error"
+	case reply.PromptFeedback.BlockReason != "":
+		return "", "prompt_blocked"
+	case len(reply.Candidates) != 1:
+		return "", "unexpected_candidates"
+	}
+	candidate := reply.Candidates[0]
+	// Only scoring requests pass through a strict ten-field validator after
+	// text extraction. A token limit never counts as a completed self-test.
+	limited := candidate.FinishReason == "MAX_TOKENS"
+	if candidate.FinishReason != "STOP" && (!limited || !detectionVisionScoringPrompt(prompt)) {
+		return "", "unexpected_finish_reason"
 	}
 	var answer strings.Builder
-	for _, part := range reply.Candidates[0].Content.Parts {
+	for _, part := range candidate.Content.Parts {
 		if len(part.FunctionCall) != 0 || len(part.InlineData) != 0 {
-			return ""
+			return "", "unexpected_part"
 		}
 		if !part.Thought {
 			_, _ = answer.WriteString(part.Text)
 		}
 	}
-	return answer.String()
+	text = strings.TrimSpace(answer.String())
+	if text == "" {
+		if limited {
+			return "", "max_tokens_no_text"
+		}
+		return "", "no_visible_text"
+	}
+	return text, ""
 }
 
 func detectionVisionAnthropicAnswer(body []byte) string {

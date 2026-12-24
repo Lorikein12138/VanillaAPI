@@ -100,6 +100,7 @@ export interface PublicDetectionGroup {
   display_category?: string
   name: string
   model?: string
+  sample_id?: string
   sample?: DetectionSample
   latest_review?: DetectionReview
 }
@@ -145,6 +146,10 @@ export const channelDetectionAPI = {
   async triggerPublic(groupID: number, signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>
       (await apiClient.post<{ sample_id: string }>(`${publicPath}/groups/${groupID}/trigger`, undefined, { signal: bound })).data)
+  },
+  async markObvious(groupID: number, sampleID: string, model: string, signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.post<DetectionReview>(`${adminPath}/groups/${groupID}/samples/${sampleID}/mark-obvious`, { model }, { signal: bound })).data)
   },
   async adminResults(signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>

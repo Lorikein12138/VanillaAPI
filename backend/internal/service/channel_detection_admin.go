@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/google/uuid"
 )
 
 // DetectionAlternativeAccountAvailable checks the durable scheduling conditions
@@ -209,6 +211,80 @@ func (s *ChannelDetection) Trigger(ctx context.Context, groupID int64) (string, 
 		return "", err
 	}
 	return s.admit(ctx, selection, latest.guard(config), "manual")
+}
+
+// MarkObvious records an administrator's manual downgrade decision for the
+// current generated sample. It only updates the detection snapshot, guarded by
+// the current configuration, sample identity, and group lease.
+func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model, sampleID string) (*ChannelDetectionReview, error) {
+	if s.coordinator == nil {
+		return nil, ErrDetectionBusy
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	selection, _, latest, _, err := s.actionSelection(ctx, groupID, true)
+	if err != nil {
+		return nil, err
+	}
+	if model == "" || model != selection.Model || sampleID == "" {
+		return nil, ErrDetectionChanged
+	}
+	owner := uuid.NewString()
+	acquired, err := s.coordinator.TryAcquire(ctx, groupID, owner, channelDetectionLeaseTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if !acquired {
+		return nil, ErrDetectionBusy
+	}
+	defer func() { _ = s.coordinator.Release(context.Background(), groupID, owner) }()
+
+	// Re-read after acquiring the lease so a page that races a new detection
+	// cannot overwrite the newer sample.
+	selection, config, latest, _, err := s.actionSelection(ctx, groupID, true)
+	if err != nil || model != selection.Model {
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrDetectionChanged
+	}
+	if run := latest.RunningByGroup[groupID]; run.Owner != "" {
+		return nil, ErrDetectionBusy
+	}
+	sample := latest.Samples[groupID]
+	proof := latest.Proofs[groupID]
+	if sample == nil || sample.Pelican != "generated" || sample.SVG == "" || proof.SampleID != sampleID {
+		return nil, ErrDetectionChanged
+	}
+	// A queued or active vision job may still publish a conclusion. Refuse the
+	// manual write until that review settles so an async result cannot overwrite
+	// the administrator's decision.
+	if sample.VisionJob != nil {
+		return nil, ErrDetectionBusy
+	}
+	if sample.Review != nil && sample.Review.Status == detectionReviewComplete &&
+		sample.Review.Source == detectionReviewManual && sample.Review.Final == detectionQualityObvious {
+		return sample.Review, nil
+	}
+	review := &ChannelDetectionReview{
+		CheckedAt: time.Now().UTC(),
+		Status:    detectionReviewComplete,
+		Final:     detectionQualityObvious,
+		Source:    detectionReviewManual,
+	}
+	sample.Review = review
+	encoded, err := json.Marshal(latest)
+	if err != nil {
+		return nil, err
+	}
+	applied, err := s.coordinator.CompareAndSetSnapshot(ctx, groupID, owner, latest.guard(config), string(encoded))
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		return nil, ErrDetectionChanged
+	}
+	return review, nil
 }
 
 func (s *ChannelDetection) Confirm(ctx context.Context, groupID int64, sampleID, scopeVersion string, actorID int64) (ChannelDetectionConfirmation, error) {
