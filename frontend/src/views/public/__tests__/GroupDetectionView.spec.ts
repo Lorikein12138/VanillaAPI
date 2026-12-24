@@ -381,6 +381,7 @@ it.each([
   const figure = wrapper.get('figure.detection-sample')
   const image = figure.get('img')
   expect(figure.classes()).toEqual(expect.arrayContaining(['min-w-0', 'overflow-hidden']))
-  expect(image.classes()).toEqual(expect.arrayContaining(['h-auto', 'max-h-96', 'w-full', 'max-w-full', 'object-contain']))
+  expect(image.classes()).toEqual(expect.arrayContaining(['h-auto', 'max-h-96', 'w-auto', 'max-w-full', 'object-contain']))
   expect(image.classes()).not.toContain('aspect-[4/3]')
+  expect(image.classes()).not.toContain('w-full')
 })

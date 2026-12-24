@@ -29,7 +29,7 @@
             <img
               :src="imageSource(group.visibleSample.svg)"
               :alt="t(group.visibleSample.subject === 'crocodile' ? 'channelDetection.crocodileAlt' : 'channelDetection.pelicanAlt')"
-              class="block h-auto max-h-96 w-full max-w-full object-contain"
+              class="block h-auto max-h-96 w-auto max-w-full object-contain"
               loading="lazy"
               decoding="async"
             />
