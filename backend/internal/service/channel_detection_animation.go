@@ -100,7 +100,7 @@ func detectionCSSValue(key, value string) bool {
 	case "transform-box":
 		return value == "fill-box" || value == "view-box" || value == "stroke-box"
 	case "fill", "stroke", "stop-color", "color", "stroke-width", "stroke-linecap", "stroke-linejoin",
-		"stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule", "fill-opacity", "stroke-opacity", "stop-opacity", "opacity":
+		"stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule", "fill-opacity", "stroke-opacity", "stop-opacity", "opacity", "vector-effect":
 		return validDetectionSVGAttribute(key, value)
 	default:
 		return false
@@ -263,6 +263,18 @@ func validDetectionSVGAnimation(tag string, attrs []xml.Attr) bool {
 	for key, value := range values {
 		switch key {
 		case "attributeName", "dur":
+		case "attributeType":
+			if tag == "animateMotion" || (value != "auto" && value != "CSS" && value != "XML") {
+				return false
+			}
+		case "additive":
+			if value != "replace" && value != "sum" {
+				return false
+			}
+		case "accumulate":
+			if value != "none" && value != "sum" {
+				return false
+			}
 		case "type":
 			if tag != "animateTransform" {
 				return false
@@ -477,7 +489,7 @@ func detectionStaticSVG(input string) string {
 	return output.String()
 }
 
-func readDetectionStyle(decoder *xml.Decoder) (string, error) {
+func readDetectionElementText(decoder *xml.Decoder) (string, error) {
 	var text strings.Builder
 	for {
 		token, err := decoder.Token()
@@ -491,7 +503,7 @@ func readDetectionStyle(decoder *xml.Decoder) (string, error) {
 		case xml.EndElement:
 			return text.String(), nil
 		default:
-			return "", errors.New("style must contain only CSS text")
+			return "", errors.New("expected plain element text")
 		}
 	}
 }
@@ -501,7 +513,8 @@ func detectionDocumentLayoutProperty(property string) bool {
 	case "box-sizing", "display", "width", "height", "max-width", "max-height", "min-width", "min-height",
 		"margin", "margin-top", "margin-bottom", "margin-left", "margin-right", "padding",
 		"align-items", "justify-content", "text-align", "font-family", "background", "background-color",
-		"overflow", "border", "border-radius", "box-shadow", "position", "top", "bottom", "left", "right":
+		"overflow", "border", "border-radius", "box-shadow", "position", "top", "bottom", "left", "right",
+		"aspect-ratio", "place-items", "align-content", "justify-items", "gap", "row-gap", "column-gap":
 		return true
 	default:
 		return false
@@ -875,7 +888,7 @@ func detectionSVGHasAnimation(svg string) bool {
 		switch node := token.(type) {
 		case xml.StartElement:
 			if node.Name.Local == "style" {
-				css, err := readDetectionStyle(decoder)
+				css, err := readDetectionElementText(decoder)
 				if err != nil {
 					return false
 				}

@@ -452,13 +452,16 @@ func (u detectionQualityTestUpstream) Do(r *http.Request, _ string, _ int64, _ i
 
 func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *testing.T) {
 	const fullyObserved = `{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`
+	animatedSVG := strings.Replace(detectionWheelSVG, `<svg viewBox="0 0 100 50">`, `<svg viewBox="0 0 100 50" role="img" aria-label="Bicycle"><title>Bicycle</title>`, 1)
+	animatedSVG = strings.Replace(animatedSVG, "</g>", `<animateTransform attributeName="transform" attributeType="XML" type="translate" additive="sum" from="0 0" to="2 0" dur="1s" repeatCount="indefinite"/></g>`, 1)
+	animatedHTML := `<!DOCTYPE html><html><head><style>.scene{display:grid;place-items:center}</style></head><body><div class="scene">` + animatedSVG + `</div></body></html>`
 	for _, tt := range []struct {
 		name, svg, reply, status, final, source string
 		requests                                int32
 		failure                                 channelDetectionVisionFailure
 	}{
 		{"static crocodile", detectionWheelSVG, fullyObserved, "complete", "suspected", "vision", 1, ""},
-		{"animated crocodile", strings.Replace(detectionWheelSVG, "</g>", `<animateTransform attributeName="transform" type="translate" from="0 0" to="2 0" dur="1s" repeatCount="indefinite"/></g>`, 1), fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"animated crocodile HTML", animatedHTML, fullyObserved, "complete", "normal", "vision", 1, ""},
 		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
 		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
 		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
