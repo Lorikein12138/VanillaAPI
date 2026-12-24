@@ -97,7 +97,7 @@ func detectionVisionGeminiAnswer(body []byte, prompt string) (text, failureStage
 	// Only scoring requests pass through a strict ten-field validator after
 	// text extraction. A token limit never counts as a completed self-test.
 	limited := candidate.FinishReason == "MAX_TOKENS"
-	if candidate.FinishReason != "STOP" && !(limited && detectionVisionScoringPrompt(prompt)) {
+	if candidate.FinishReason != "STOP" && (!limited || !detectionVisionScoringPrompt(prompt)) {
 		return "", "unexpected_finish_reason"
 	}
 	var answer strings.Builder

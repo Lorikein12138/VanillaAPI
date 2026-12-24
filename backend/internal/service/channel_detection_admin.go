@@ -222,7 +222,7 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	selection, config, latest, _, err := s.actionSelection(ctx, groupID, true)
+	selection, _, latest, _, err := s.actionSelection(ctx, groupID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +241,7 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 
 	// Re-read after acquiring the lease so a page that races a new detection
 	// cannot overwrite the newer sample.
-	selection, config, latest, _, err = s.actionSelection(ctx, groupID, true)
+	selection, config, latest, _, err := s.actionSelection(ctx, groupID, true)
 	if err != nil || model != selection.Model {
 		if err != nil {
 			return nil, err
