@@ -370,9 +370,9 @@ it('keeps new animation declarations in the inert SVG image URL', async () => {
 })
 
 it.each([
-  ['wide', '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300"/>'],
-  ['tall', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="1200" viewBox="0 0 300 1200"/>'],
-])('keeps the %s sample at its intrinsic ratio without a fixed aspect frame', async (_name, ratioSvg) => {
+  ['wide', '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300"/>', '1200 / 300'],
+  ['tall', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="1200" viewBox="0 0 300 1200"/>', '300 / 1200'],
+])('keeps the %s sample at its intrinsic ratio without a fixed aspect frame', async (_name, ratioSvg, ratio) => {
   mocks.results.mockResolvedValue([{ name: 'Ratio', sample: { ...sample, svg: ratioSvg } }])
 
   const wrapper = mount(GroupDetectionView)
@@ -384,4 +384,5 @@ it.each([
   expect(image.classes()).toEqual(expect.arrayContaining(['h-auto', 'max-h-96', 'w-auto', 'max-w-full', 'object-contain']))
   expect(image.classes()).not.toContain('aspect-[4/3]')
   expect(image.classes()).not.toContain('w-full')
+  expect(image.attributes('style')).toContain(`aspect-ratio: ${ratio}`)
 })
