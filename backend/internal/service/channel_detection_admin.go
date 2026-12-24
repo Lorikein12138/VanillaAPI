@@ -256,6 +256,12 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 	if sample == nil || sample.Pelican != "generated" || sample.SVG == "" || proof.SampleID != sampleID {
 		return nil, ErrDetectionChanged
 	}
+	// A queued or active vision job may still publish a conclusion. Refuse the
+	// manual write until that review settles so an async result cannot overwrite
+	// the administrator's decision.
+	if sample.VisionJob != nil {
+		return nil, ErrDetectionBusy
+	}
 	if sample.Review != nil && sample.Review.Status == detectionReviewComplete &&
 		sample.Review.Source == detectionReviewManual && sample.Review.Final == detectionQualityObvious {
 		return sample.Review, nil
@@ -267,9 +273,6 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 		Source:    detectionReviewManual,
 	}
 	sample.Review = review
-	sample.VisionJob = nil
-	sample.VisionEvidence = nil
-	sample.VisionFailure = ""
 	encoded, err := json.Marshal(latest)
 	if err != nil {
 		return nil, err

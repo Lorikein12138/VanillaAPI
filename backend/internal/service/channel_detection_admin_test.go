@@ -60,7 +60,8 @@ func TestChannelDetectionMarkObviousUsesCurrentSampleCAS(t *testing.T) {
 	}
 	latest.Proofs = make(map[int64]ChannelDetectionProof)
 	latest.Samples[1] = &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "generated", SVG: testDetectionSVG,
-		Review: &ChannelDetectionReview{CheckedAt: time.Now().UTC(), Status: detectionReviewReviewing}}
+		Review:         &ChannelDetectionReview{CheckedAt: time.Now().UTC(), Status: detectionReviewReviewing},
+		VisionEvidence: &detectionVisionEvidence{}, VisionFailure: detectionVisionTimeout}
 	latest.Proofs[1] = ChannelDetectionProof{SampleID: sampleID}
 	encoded, err := json.Marshal(latest)
 	require.NoError(t, err)
@@ -79,7 +80,8 @@ func TestChannelDetectionMarkObviousUsesCurrentSampleCAS(t *testing.T) {
 	_, _, stored, err := s.state(ctx, true)
 	require.NoError(t, err)
 	require.Equal(t, detectionReviewManual, stored.Samples[1].Review.Source)
-	require.Nil(t, stored.Samples[1].VisionJob)
+	require.NotNil(t, stored.Samples[1].VisionEvidence)
+	require.Equal(t, detectionVisionTimeout, stored.Samples[1].VisionFailure)
 	_ = config
 }
 
@@ -98,6 +100,7 @@ func TestChannelDetectionMarkObviousRejectsMissingFailedStaleAndBusySamples(t *t
 		{name: "stale sample", pelican: "generated", sampleID: "new", wantError: ErrDetectionChanged},
 		{name: "stale model", pelican: "generated", sampleID: "sample", model: "other", wantError: ErrDetectionChanged},
 		{name: "busy", pelican: "generated", sampleID: "sample", busy: true, wantError: ErrDetectionBusy},
+		{name: "vision review pending", pelican: "generated", sampleID: "sample", wantError: ErrDetectionBusy},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newDetectionFixture(t)
@@ -118,6 +121,12 @@ func TestChannelDetectionMarkObviousRejectsMissingFailedStaleAndBusySamples(t *t
 			require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(encoded)))
 			if tc.busy {
 				s.storage.owners = map[int64]string{1: "existing"}
+			}
+			if tc.name == "vision review pending" {
+				latest.Samples[1].VisionJob = &detectionVisionJob{ID: "vision-job"}
+				encoded, err = json.Marshal(latest)
+				require.NoError(t, err)
+				require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(encoded)))
 			}
 			_, err = s.MarkObvious(ctx, 1, func() string {
 				if tc.model != "" {

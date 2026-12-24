@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   results: vi.fn(),
   trigger: vi.fn(),
   triggerPublic: vi.fn(),
+  markObvious: vi.fn(),
   setPublicEnabled: vi.fn(),
 }))
 
@@ -357,6 +358,66 @@ it('shows results without trigger controls for signed-out visitors even when a g
   expect(wrapper.get('article img').exists()).toBe(true)
   expect(wrapper.find('article button').exists()).toBe(false)
   expect(mocks.triggerPublic).not.toHaveBeenCalled()
+})
+
+it('shows the manual downgrade action only to administrators with a current sample', async () => {
+  const admin = useAuthStore()
+  admin.user = { id: 1, role: 'admin' } as NonNullable<typeof admin.user>
+  admin.token = 'admin'
+  mocks.results.mockResolvedValue([
+    { name: 'Ready', group_id: 7, model: 'fixture-model', sample_id: 'sample-7', sample },
+    { name: 'Empty', group_id: 8, model: 'fixture-model', sample_id: 'sample-8' },
+    { name: 'Failed', group_id: 9, model: 'fixture-model', sample_id: 'sample-9', sample, latest_review: { status: 'detection_failed', checked_at: checkedAt } },
+  ])
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  const [ready, empty, failed] = wrapper.findAll('article')
+  expect(ready.findAll('button').map(button => button.text())).toContain('channelDetection.markDowngrade')
+  expect(empty.findAll('button').map(button => button.text())).not.toContain('channelDetection.markDowngrade')
+  expect(failed.findAll('button').map(button => button.text())).not.toContain('channelDetection.markDowngrade')
+
+  admin.user = { id: 2, role: 'user' } as NonNullable<typeof admin.user>
+  await flushPromises()
+  expect(wrapper.findAll('article')[0].findAll('button').map(button => button.text())).not.toContain('channelDetection.markDowngrade')
+})
+
+it('requires confirmation, suppresses duplicate marking, refreshes after success, and handles stale or generic errors', async () => {
+  const admin = useAuthStore()
+  admin.user = { id: 1, role: 'admin' } as NonNullable<typeof admin.user>
+  admin.token = 'admin'
+  const group = { name: 'Ready', group_id: 7, model: 'fixture-model', sample_id: 'sample-7', sample }
+  mocks.results.mockResolvedValue([group])
+  const toast = vi.spyOn(useAppStore(), 'showError')
+  const confirm = vi.spyOn(window, 'confirm')
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  const mark = () => wrapper.get('article').findAll('button')[1]
+
+  confirm.mockReturnValueOnce(false).mockReturnValue(true)
+  await mark().trigger('click')
+  expect(mocks.markObvious).not.toHaveBeenCalled()
+
+  let finish!: (value: unknown) => void
+  mocks.markObvious.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  await mark().trigger('click')
+  await mark().trigger('click')
+  expect(mocks.markObvious).toHaveBeenCalledOnce()
+  expect(mocks.markObvious).toHaveBeenCalledWith(7, 'sample-7', 'fixture-model', expect.any(AbortSignal))
+  expect(mark().element.disabled).toBe(true)
+  finish({ status: 'complete', final: 'obvious', source: 'manual' })
+  await flushPromises()
+  expect(mocks.results).toHaveBeenCalledTimes(2)
+  expect(mark().element.disabled).toBe(false)
+
+  mocks.markObvious.mockRejectedValueOnce({ status: 409 })
+  await mark().trigger('click')
+  await flushPromises()
+  expect(mocks.results).toHaveBeenCalledTimes(3)
+
+  mocks.markObvious.mockRejectedValueOnce({ status: 500 })
+  await mark().trigger('click')
+  await flushPromises()
+  expect(toast).toHaveBeenCalledWith('channelDetection.markDowngradeError')
 })
 it('keeps new animation declarations in the inert SVG image URL', async () => {
   const animated = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"><animate attributeName="r" from="1" to="2" dur="1s" repeatCount="indefinite"/></circle></svg>'
