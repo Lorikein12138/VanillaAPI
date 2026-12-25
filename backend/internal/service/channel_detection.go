@@ -88,6 +88,7 @@ type ChannelDetectionSample struct {
 	SVG                  string                        `json:"svg,omitempty"`
 	Review               *ChannelDetectionReview       `json:"review,omitempty"`
 	VisionFailure        channelDetectionVisionFailure `json:"vision_failure,omitempty"`
+	GenerationFailure    string                        `json:"generation_failure,omitempty"`
 	VisionEvidence       *detectionVisionEvidence      `json:"vision_evidence,omitempty"`
 	localDrawingRejected bool
 	completedMissingSVG  bool
@@ -1089,6 +1090,7 @@ func (s *ChannelDetection) run(ctx context.Context, gateway http.Handler, run ch
 			CheckedAt: sample.CheckedAt, Pelican: sample.Pelican, Subject: sample.Subject, Review: sample.Review, VisionFailure: sample.VisionFailure,
 		}
 		if sample.Pelican != "generated" {
+			latest.Samples[id].GenerationFailure = detectionGenerationFailure(sample.GenerationFailure)
 			latest.Samples[id].Review = &ChannelDetectionReview{CheckedAt: sample.CheckedAt, Status: detectionReviewDetectionFailed}
 		} else {
 			queued = latest.Samples[id].prepareReview(config, run.SampleID)

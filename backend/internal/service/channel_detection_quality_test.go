@@ -295,7 +295,6 @@ func TestChannelDetectionQualityRasterRejectsExternalResourcesAndExcessiveTransf
 		`<svg><rect width="50%" height="100%"/></svg>`,
 		`<svg><rect width="80" height="80" color="red" fill="currentColor"/></svg>`,
 		`<svg><g transform="scale(10000)"><g transform="scale(10000)"><path d="M1 1 A1 1 0 0 1 2 2"/></g></g></svg>`,
-		`<svg><defs><linearGradient id="fill"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect width="100" height="100" fill="url(#fill)"/></svg>`,
 		`<svg><g transform="scale(2)"><path stroke="#000" d="M1 1 L3 3"/></g></svg>`,
 		`<svg><path stroke="#000" d="M1 1 ` + strings.Repeat("L2 3 ", 500) + `"/></svg>`,
 		`<svg>` + strings.Repeat(`<g opacity=".5"><rect width="10" height="10"/></g>`, detectionRasterMaxLayers+1) + `</svg>`,

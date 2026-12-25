@@ -17,7 +17,7 @@ func detectionVisionPayload(target detectionVisionTarget, pngBytes []byte, promp
 		generation := map[string]any{"maxOutputTokens": 1024}
 		if detectionVisionScoringPrompt(prompt) {
 			// Aliases can hide a reasoning model, but may not support thinkingLevel.
-			generation["maxOutputTokens"] = 4096
+			generation["maxOutputTokens"] = 8192
 			if strings.HasPrefix(target.model, "gemini-4-") {
 				generation["thinkingConfig"] = map[string]string{"thinkingLevel": "LOW"}
 			}

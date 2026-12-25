@@ -295,18 +295,13 @@ func (s *ChannelDetection) probe(ctx context.Context, gateway http.Handler, sele
 		return "", errDetectionDispatch
 	}
 	session := uuid.NewString()
-	var instructions string
-	if prompt == detectionPelicanPrompt {
-		instructions = detectionAnimationInstructions
-	}
 	payload, err := json.Marshal(struct {
 		Model           string `json:"model"`
 		Input           string `json:"input"`
-		Instructions    string `json:"instructions,omitempty"`
 		MaxOutputTokens int    `json:"max_output_tokens"`
 		Stream          bool   `json:"stream"`
 		Store           bool   `json:"store"`
-	}{Model: selection.Model, Input: prompt, Instructions: instructions, MaxOutputTokens: maxTokens})
+	}{Model: selection.Model, Input: prompt, MaxOutputTokens: maxTokens})
 	if err != nil {
 		return "", err
 	}
@@ -402,10 +397,9 @@ func detectionResponseText(body []byte) (string, error) {
 }
 
 const (
-	detectionPelicanOutputLimit    = 4096
-	detectionPelicanTimeout        = 5 * time.Minute
-	detectionPelicanPrompt         = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
-	detectionAnimationInstructions = "直接输出紧凑完整的 HTML 代码，内含一个带 viewBox 的内联 SVG，不加说明。用 g、基础几何图形、路径和纯色属性绘图，完整呈现主体与动作，首帧清晰可见。用子元素 animateTransform 或 animate 设置循环动画，时长以秒为单位。省略页面样式、脚本、外部资源、文字、defs、引用、滤镜、渐变和虚线。"
+	detectionPelicanOutputLimit = 4096
+	detectionPelicanTimeout     = 5 * time.Minute
+	detectionPelicanPrompt      = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
 )
 
 func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, selection ChannelDetectionSelection, isCurrent func(context.Context) bool, budget *detectionRoundBudget) *ChannelDetectionSample {
@@ -437,10 +431,24 @@ func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, 
 		}
 		result.completedMissingSVG = errors.Is(err, errDetectionNoText)
 		result.generationTimedOut = errors.Is(err, errDetectionTimeout) && !result.localDrawingRejected
+		switch {
+		case result.generationTimedOut:
+			result.GenerationFailure = "timeout"
+		case errors.Is(err, errDetectionDispatch), errors.Is(err, errDetectionBudget):
+			result.GenerationFailure = "interrupted"
+		case errors.Is(err, errDetectionResponse), errors.Is(err, errDetectionNonCompleted), result.completedMissingSVG:
+			result.GenerationFailure = "invalid_response"
+		default:
+			result.GenerationFailure = "upstream"
+		}
 		return result
 	}
 	result.Pelican = "error"
 	result.completedMissingSVG = !result.localDrawingRejected
+	result.GenerationFailure = "invalid_response"
+	if result.localDrawingRejected {
+		result.GenerationFailure = "svg_rejected"
+	}
 	slog.Info("channel_detection.question_failed", "group_id", selection.GroupID, "model", selection.Model,
 		"question", "pelican", "category", category)
 	return result

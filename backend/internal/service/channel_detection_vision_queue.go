@@ -47,10 +47,13 @@ func (sample *ChannelDetectionSample) prepareReview(config channelDetectionConfi
 func (sample *ChannelDetectionSample) finishReview(result detectionReviewResult, failure channelDetectionVisionFailure) {
 	job := sample.VisionJob
 	sample.VisionEvidence = nil
-	if (failure == detectionVisionTransient || failure == detectionVisionTimeout) && job.Attempts < detectionVisionAttempts {
-		job.ReadyAt = time.Now().UTC().Add(time.Second << job.Attempts)
-		sample.Review.Status = detectionReviewPending
-		return
+	switch failure {
+	case detectionVisionTransient, detectionVisionTimeout, detectionVisionTokenLimit, detectionVisionInvalidVerdict:
+		if job.Attempts < detectionVisionAttempts {
+			job.ReadyAt = time.Now().UTC().Add(time.Second << job.Attempts)
+			sample.Review.Status = detectionReviewPending
+			return
+		}
 	}
 	sample.VisionJob = nil
 	if failure != "" {

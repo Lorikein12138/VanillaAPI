@@ -111,12 +111,22 @@ type ChannelDetectionScope struct {
 
 type ChannelDetectionAdminGroup struct {
 	ChannelDetectionPublicGroup
-	Latest        *ChannelDetectionLatestResult `json:"latest,omitempty"`
-	GroupID       int64                         `json:"group_id"`
-	TriggerState  string                        `json:"trigger_state"`
-	SampleID      string                        `json:"sample_id,omitempty"`
-	Confirmation  *ChannelDetectionScope        `json:"confirmation,omitempty"`
-	VisionFailure channelDetectionVisionFailure `json:"vision_failure,omitempty"`
+	Latest            *ChannelDetectionLatestResult `json:"latest,omitempty"`
+	GroupID           int64                         `json:"group_id"`
+	TriggerState      string                        `json:"trigger_state"`
+	SampleID          string                        `json:"sample_id,omitempty"`
+	Confirmation      *ChannelDetectionScope        `json:"confirmation,omitempty"`
+	VisionFailure     channelDetectionVisionFailure `json:"vision_failure,omitempty"`
+	GenerationFailure string                        `json:"generation_failure,omitempty"`
+}
+
+func detectionGenerationFailure(reason string) string {
+	switch reason {
+	case "timeout", "svg_rejected", "upstream", "interrupted", "invalid_response":
+		return reason
+	default:
+		return ""
+	}
 }
 
 type ChannelDetectionLatestResult struct {
@@ -167,8 +177,18 @@ func (s *ChannelDetection) AdminGroups(ctx context.Context) ([]ChannelDetectionA
 			result.TriggerState = "running"
 		case active.GloballyBlocked():
 			result.TriggerState = "busy"
-		case latest.NoSend[group.id]:
+		case latest.NoSend[group.id] && latest.RunningByGroup[group.id].Owner == "":
 			result.TriggerState = "no_send"
+		}
+		// A lost generation lease cannot tell us whether the upstream billed
+		// the request. Keep the claimed schedule slot and let normal admission
+		// replace the marker on retry; never offer the previous proof here.
+		run := latest.RunningByGroup[group.id]
+		if run.Owner != "" && result.LatestReview != nil && result.LatestReview.Status == detectionReviewDetectionFailed {
+			result.GenerationFailure = "interrupted"
+			result.Latest = &ChannelDetectionLatestResult{CheckedAt: result.LatestReview.CheckedAt, Pelican: "error"}
+			results = append(results, result)
+			continue
 		}
 		proof := latest.Proofs[group.id]
 		sample := latest.Samples[group.id]
@@ -183,6 +203,9 @@ func (s *ChannelDetection) AdminGroups(ctx context.Context) ([]ChannelDetectionA
 			}
 			result.Latest = &ChannelDetectionLatestResult{CheckedAt: attemptedAt, Pelican: "untested"}
 		} else if sample != nil {
+			if run.Owner == "" && sample.Pelican != "generated" {
+				result.GenerationFailure = detectionGenerationFailure(sample.GenerationFailure)
+			}
 			result.Latest = &ChannelDetectionLatestResult{CheckedAt: sample.CheckedAt, Pelican: sample.Pelican}
 			if proof.CompletedAt != nil {
 				result.Latest.CheckedAt = *proof.CompletedAt

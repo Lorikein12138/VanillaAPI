@@ -120,6 +120,8 @@ func detectionCSSValue(key, value string) bool {
 	case "fill", "stroke", "stop-color", "color", "stroke-width", "stroke-linecap", "stroke-linejoin",
 		"stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule", "fill-opacity", "stroke-opacity", "stop-opacity", "opacity", "vector-effect":
 		return validDetectionSVGAttribute(key, value)
+	case "filter", "clip-path", "mask", "marker-start", "marker-mid", "marker-end":
+		return value == "none" || detectionCSSLocalURL.FindString(value) == value
 	default:
 		return false
 	}
@@ -454,6 +456,8 @@ func detectionStaticSVG(input string) string {
 					default:
 						if validDetectionSVGAttribute(style.key, style.value) {
 							attrs[style.key] = style.value
+						} else if detectionCSSValue(style.key, style.value) && (style.key == "filter" || style.key == "clip-path" || style.key == "mask" || strings.HasPrefix(style.key, "marker-")) {
+							attrs[style.key] = style.value
 						}
 					}
 				}
@@ -500,6 +504,9 @@ func detectionStaticSVG(input string) string {
 					}
 					attrs["transform"] = transform
 				}
+			}
+			if id != "" {
+				attrs["id"] = id
 			}
 			node.Attr = node.Attr[:0]
 			keys := make([]string, 0, len(attrs))
@@ -662,7 +669,7 @@ func positiveDetectionSVGTiming(value string) bool {
 
 func detectionAnimationTarget(node xml.StartElement) bool {
 	switch node.Name.Local {
-	case "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
+	case "use", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon":
 		return true
 	default:
 		return false
@@ -918,14 +925,15 @@ func detectionSVGHasAnimation(svg string) bool {
 	decoder := xml.NewDecoder(strings.NewReader(sanitizeDetectionSVG(svg)))
 	type target struct {
 		node                          xml.StartElement
-		parent                        int
+		children                      []int
+		ref                           string
 		moving, opacityMoving, hidden bool
 	}
 	var elements []target
 	var parents []int
 	var rules []detectionCSSRule
 	keyframes := make(map[string]detectionKeyframeEvidence)
-	definitions := 0
+	ids := make(map[string]int)
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
@@ -951,17 +959,21 @@ func detectionSVGHasAnimation(svg string) bool {
 				}
 				continue
 			}
-			if node.Name.Local == "defs" {
-				definitions++
-			}
 			parent := -1
 			if len(parents) > 0 {
 				parent = parents[len(parents)-1]
 			}
 			index := -1
-			if definitions == 0 && (node.Name.Local == "svg" || detectionAnimationTarget(node)) {
+			if node.Name.Local == "svg" || node.Name.Local == "symbol" || detectionAnimationTarget(node) {
 				index = len(elements)
-				elements = append(elements, target{node: node, parent: parent})
+				attrs := detectionElementAttributes(node)
+				if id := attrs["id"]; id != "" {
+					ids[id] = index
+				}
+				elements = append(elements, target{node: node, ref: strings.TrimPrefix(attrs["href"], "#")})
+				if parent >= 0 && node.Name.Local != "symbol" {
+					elements[parent].children = append(elements[parent].children, index)
+				}
 			} else if detectionSVGAnimationTag(node.Name.Local) && parent >= 0 && detectionAnimationTarget(elements[parent].node) {
 				if detectionSMILChanges(node, elements[parent].node) {
 					elements[parent].moving = true
@@ -970,9 +982,6 @@ func detectionSVGHasAnimation(svg string) bool {
 			}
 			parents = append(parents, index)
 		case xml.EndElement:
-			if node.Name.Local == "defs" {
-				definitions--
-			}
 			parents = parents[:len(parents)-1]
 		}
 	}
@@ -980,11 +989,6 @@ func detectionSVGHasAnimation(svg string) bool {
 	// after stripping a label, or a transparent ancestor, cannot do so.
 	for i := range elements {
 		element := &elements[i]
-		if element.parent >= 0 {
-			parent := elements[element.parent]
-			element.hidden = parent.hidden
-			element.moving = element.moving || parent.moving
-		}
 		declarations := detectionElementCSS(element.node, rules)
 		opacity := detectionElementAttributes(element.node)["opacity"]
 		for _, declaration := range declarations {
@@ -995,15 +999,33 @@ func detectionSVGHasAnimation(svg string) bool {
 		cssMoving, cssOpacityMoving := detectionCSSAnimationChanges(element.node, declarations, keyframes)
 		element.moving = element.moving || cssMoving
 		element.opacityMoving = element.opacityMoving || cssOpacityMoving
-		element.hidden = element.hidden || (opacity != "" && detectionSVGOpacity(opacity) == 0 && !element.opacityMoving)
-		if element.hidden || element.node.Name.Local == "svg" {
-			continue
+		element.hidden = opacity != "" && detectionSVGOpacity(opacity) == 0 && !element.opacityMoving
+	}
+	// Sanitization already bounded the expanded reference graph. Inherit
+	// motion per instance so a hidden copy cannot affect a visible one.
+	var visibleMotion func(int, bool) bool
+	visibleMotion = func(index int, moving bool) bool {
+		e := &elements[index]
+		if e.hidden {
+			return false
 		}
-		if element.moving && element.node.Name.Local != "g" {
-			return true
+		moving = moving || e.moving
+		switch e.node.Name.Local {
+		case "use":
+			id, ok := ids[e.ref]
+			return ok && visibleMotion(id, moving)
+		case "svg", "g", "symbol":
+			for _, child := range e.children {
+				if visibleMotion(child, moving) {
+					return true
+				}
+			}
+			return false
+		default:
+			return moving
 		}
 	}
-	return false
+	return len(elements) > 0 && visibleMotion(0, false)
 }
 
 // A missing endpoint is animated from the underlying computed value.

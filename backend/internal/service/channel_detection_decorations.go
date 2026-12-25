@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/xml"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -20,8 +21,7 @@ func detectionRejectedElement(tag string) string {
 	}
 }
 
-// Labels and simple shadows are omitted from both preview and review. Check
-// even the omitted nodes and references before accepting the rest of the SVG.
+// Labels are omitted. Retained filters must resolve within this drawing.
 type detectionSVGDecorations struct {
 	label      bool
 	filters    map[string]bool
@@ -55,13 +55,25 @@ func (d *detectionSVGDecorations) reference(value string) bool {
 
 func (d *detectionSVGDecorations) addFilter(node xml.StartElement) bool {
 	var id string
+	userSpace := detectionElementAttributes(node)["filterUnits"] == "userSpaceOnUse"
 	if !validDetectionDecorationAttrs(node, func(key, value string) bool {
 		switch key {
 		case "id":
 			id = value
 			return detectionSVGID.MatchString(value)
 		case "x", "y", "width", "height":
-			return validDetectionSVGAttribute(key, value)
+			limit := 4.0 // Default filter units are fractions of the bounding box.
+			if strings.HasSuffix(value, "%") {
+				limit = 400
+			} else if userSpace {
+				limit = 4096
+			}
+			n, err := strconv.ParseFloat(strings.TrimSuffix(value, "%"), 64)
+			return err == nil && n >= -limit && n <= limit && validDetectionSVGAttribute(key, value)
+		case "filterUnits", "primitiveUnits":
+			return value == "userSpaceOnUse" || value == "objectBoundingBox"
+		case "color-interpolation-filters":
+			return value == "auto" || value == "sRGB" || value == "linearRGB"
 		}
 		return false
 	}) || id == "" || d.filters[id] {
@@ -72,27 +84,6 @@ func (d *detectionSVGDecorations) addFilter(node xml.StartElement) bool {
 	}
 	d.filters[id] = true
 	return true
-}
-
-func validDetectionShadowPrimitive(node xml.StartElement) bool {
-	if node.Name.Local != "feDropShadow" && node.Name.Local != "feGaussianBlur" {
-		return false
-	}
-	return validDetectionDecorationAttrs(node, func(key, value string) bool {
-		switch key {
-		case "dx", "dy":
-			return validDetectionSVGAttribute("x", value)
-		case "stdDeviation":
-			return validDetectionSVGAttribute("r", value)
-		case "flood-color":
-			return validDetectionSVGAttribute("fill", value) && !strings.HasPrefix(value, "url(")
-		case "flood-opacity":
-			return validDetectionSVGAttribute("opacity", value)
-		case "in":
-			return value == "SourceGraphic" || value == "SourceAlpha"
-		}
-		return false
-	})
 }
 
 var detectionLabelFont = regexp.MustCompile(`^[a-zA-Z0-9 ,'"_-]{1,128}$`)

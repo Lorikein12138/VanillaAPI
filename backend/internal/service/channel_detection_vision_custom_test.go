@@ -207,11 +207,11 @@ func TestChannelDetectionVisionRequestBudgets(t *testing.T) {
 		maxTokens                                 int
 		thinkingLevel                             string
 	}{
-		{"gemini 4 scoring", detectionVisionGemini, "gemini-4-neon", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, "LOW"},
+		{"gemini 4 scoring", detectionVisionGemini, "gemini-4-neon", detectionVisionPrompt, "generationConfig.maxOutputTokens", 8192, "LOW"},
 		{"gemini 4 self-test", detectionVisionGemini, "gemini-4-neon", "color challenge", "generationConfig.maxOutputTokens", 1024, ""},
-		{"older gemini scoring", detectionVisionGemini, "gemini-3-pro", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, ""},
-		{"alias pelican", detectionVisionGemini, "gemini-helium", detectionVisionPrompt, "generationConfig.maxOutputTokens", 4096, ""},
-		{"alias crocodile", detectionVisionGemini, "gemini-helium", detectionCrocodileVisionPrompt, "generationConfig.maxOutputTokens", 4096, ""},
+		{"older gemini scoring", detectionVisionGemini, "gemini-3-pro", detectionVisionPrompt, "generationConfig.maxOutputTokens", 8192, ""},
+		{"alias pelican", detectionVisionGemini, "gemini-helium", detectionVisionPrompt, "generationConfig.maxOutputTokens", 8192, ""},
+		{"alias crocodile", detectionVisionGemini, "gemini-helium", detectionCrocodileVisionPrompt, "generationConfig.maxOutputTokens", 8192, ""},
 		{"alias self-test", detectionVisionGemini, "gemini-helium", detectionVisionChallengePrompt, "generationConfig.maxOutputTokens", 1024, ""},
 		{"openai compatible scoring", detectionVisionOpenAI, "gemini-4-neon", detectionVisionPrompt, "max_completion_tokens", 256, ""},
 		{"anthropic scoring", detectionVisionAnthropic, "gemini-4-neon", detectionVisionPrompt, "max_tokens", 256, ""},
@@ -222,7 +222,7 @@ func TestChannelDetectionVisionRequestBudgets(t *testing.T) {
 			require.EqualValues(t, test.maxTokens, gjson.GetBytes(body, test.tokenField).Int())
 			thinking := gjson.GetBytes(body, "generationConfig.thinkingConfig.thinkingLevel")
 			if test.thinkingLevel == "" {
-				require.False(t, thinking.Exists())
+				require.False(t, gjson.GetBytes(body, "generationConfig.thinkingConfig").Exists())
 			} else {
 				require.Equal(t, test.thinkingLevel, thinking.String())
 			}
