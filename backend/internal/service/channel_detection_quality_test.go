@@ -461,6 +461,8 @@ func TestChannelDetectionQualityWorkerPublishesReviewAndPreservesPreview(t *test
 	}{
 		{"static crocodile", detectionWheelSVG, fullyObserved, "complete", "suspected", "vision", 1, ""},
 		{"animated crocodile HTML", animatedHTML, fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"simple wheel selectors", detectionSelectorHTML, fullyObserved, "complete", "normal", "vision", 1, ""},
+		{"inert SVG anchor", detectionInertAnchorSVG, fullyObserved, "complete", "normal", "vision", 1, ""},
 		{"single nonwhite pixel", `<svg><rect x="479" y="359" width="1" height="1" fill="#fefefe"/></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
 		{"inherited fill overridden", `<svg><g fill-opacity="0"><rect width="80" height="80" fill-opacity="1"/></g></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},
 		{"inherited stroke overridden", `<svg><g stroke-opacity="0" stroke="red"><line x2="80" y2="80" stroke-opacity="1"/></g></svg>`, fullyObserved, "complete", "suspected", "vision", 1, ""},

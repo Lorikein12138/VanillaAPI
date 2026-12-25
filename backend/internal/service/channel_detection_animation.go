@@ -12,6 +12,40 @@ import (
 	"golang.org/x/net/html"
 )
 
+var detectionCSSSelector = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9-]*|[.#][a-zA-Z_][a-zA-Z0-9_-]{0,63})$`)
+
+func detectionCSSSelectorParts(value string) (string, int, bool) {
+	if !detectionCSSSelector.MatchString(value) || strings.Contains(value, ":") {
+		return "", 0, false
+	}
+	parts := strings.Fields(strings.ReplaceAll(value, ">", " > "))
+	var simple []string
+	for _, part := range parts {
+		if part == ">" {
+			continue
+		}
+		simple = append(simple, part)
+	}
+	if len(simple) == 0 {
+		return "", 0, false
+	}
+	specificity := 0
+	for _, char := range value {
+		switch char {
+		case '#':
+			specificity += 100
+		case '.':
+			specificity += 10
+		}
+	}
+	for _, part := range simple {
+		if part != "*" && !strings.HasPrefix(part, ".") && !strings.HasPrefix(part, "#") {
+			specificity++
+		}
+	}
+	return simple[len(simple)-1], specificity, true
+}
+
 // Extract a single complete SVG from HTML or a Markdown answer. Preserve its
 // original XML spelling and collect document styles for the standalone image.
 func extractDetectionSVG(input string) (string, string, map[string]bool, bool) {
@@ -76,7 +110,6 @@ func extractDetectionSVG(input string) (string, string, map[string]bool, bool) {
 }
 
 var (
-	detectionCSSSelector  = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9-]*|[.#][a-zA-Z_][a-zA-Z0-9_-]{0,63})$`)
 	detectionCSSFrame     = regexp.MustCompile(`^(?:from|to|[0-9]{1,3}(?:\.[0-9]+)?%)$`)
 	detectionCSSTransform = regexp.MustCompile(`^(?:\s*(?:matrix|translate|translateX|translateY|scale|scaleX|scaleY|rotate|skewX|skewY)\([0-9.,+\- \t%pxdeg]+\)\s*)+$`)
 	detectionCSSAnimation = regexp.MustCompile(`^[a-zA-Z0-9_.,%+() \t\-]+$`)
@@ -94,6 +127,21 @@ type detectionCSSDeclaration struct {
 type detectionCSSRule struct {
 	selector     string
 	declarations []detectionCSSDeclaration
+	specificity  int
+}
+
+func detectionCSSRuleMatches(selector string, node xml.StartElement) bool {
+	target, _, valid := detectionCSSSelectorParts(selector)
+	if !valid {
+		return false
+	}
+	if strings.HasPrefix(target, ".") {
+		return strings.Contains(" "+strings.Join(strings.Fields(detectionElementAttributes(node)["class"]), " ")+" ", " "+target[1:]+" ")
+	}
+	if strings.HasPrefix(target, "#") {
+		return detectionElementAttributes(node)["id"] == target[1:]
+	}
+	return node.Name.Local == target
 }
 
 func detectionCSSValue(key, value string) bool {
@@ -157,6 +205,7 @@ func parseDetectionCSS(input string, selectors map[string]bool) (string, []detec
 	}
 	var output strings.Builder
 	var rules []detectionCSSRule
+	documentSelectorCount := 0
 	for input != "" {
 		header, rest, ok := strings.Cut(input, "{")
 		header = strings.TrimSpace(header)
@@ -199,13 +248,19 @@ func parseDetectionCSS(input string, selectors map[string]bool) (string, []detec
 			return "", nil, "svg_document_css"
 		}
 		input = strings.TrimSpace(next)
-		// A page-only class or tag cannot affect the standalone image. Keep
-		// complex selectors conservative: only discard pure layout rules.
+		if documentStyles {
+			documentSelectorCount += len(strings.Split(header, ","))
+			if documentSelectorCount > 100 {
+				return "", nil, "svg_document_selector"
+			}
+		}
+		// Keep only supported simple selectors present in the extracted SVG.
+		// Wrapper styles and selectors requiring page ancestry are irrelevant.
 		if documentStyles {
 			var matched []string
 			for _, selector := range strings.Split(header, ",") {
 				selector = strings.TrimSpace(selector)
-				if selector != ":root" && (!detectionCSSSelector.MatchString(selector) || selectors[selector]) {
+				if selector != ":root" && detectionDocumentSelectorMatches(selector, selectors) {
 					matched = append(matched, selector)
 				}
 			}
@@ -223,10 +278,11 @@ func parseDetectionCSS(input string, selectors map[string]bool) (string, []detec
 		}
 		for _, selector := range strings.Split(header, ",") {
 			selector = strings.TrimSpace(selector)
-			if !detectionCSSSelector.MatchString(selector) || len(rules) >= 100 {
+			_, specificity, valid := detectionCSSSelectorParts(selector)
+			if !valid || len(rules) >= 100 {
 				return "", nil, "svg_document_selector"
 			}
-			rules = append(rules, detectionCSSRule{selector, declarations})
+			rules = append(rules, detectionCSSRule{selector: selector, declarations: declarations, specificity: specificity})
 		}
 		_, _ = output.WriteString(header + "{")
 		for _, declaration := range declarations {
@@ -238,6 +294,11 @@ func parseDetectionCSS(input string, selectors map[string]bool) (string, []detec
 		return "", nil, "svg_document_css"
 	}
 	return output.String(), rules, ""
+}
+
+func detectionDocumentSelectorMatches(selector string, known map[string]bool) bool {
+	_, _, valid := detectionCSSSelectorParts(selector)
+	return valid && known[selector]
 }
 
 func validDetectionSVGTiming(value string) bool {
@@ -400,6 +461,7 @@ func detectionStaticSVG(input string) string {
 			rules = append(rules, parsed...)
 		}
 	}
+	sort.SliceStable(rules, func(i, j int) bool { return rules[i].specificity < rules[j].specificity })
 	decoder = xml.NewDecoder(strings.NewReader(input))
 	var output strings.Builder
 	encoder := xml.NewEncoder(&output)
@@ -430,14 +492,12 @@ func detectionStaticSVG(input string) string {
 				continue
 			}
 			attrs := make(map[string]string)
-			var id, class, inline string
+			var id, inline string
 			var cssTransform, origin, box string
 			for _, attr := range node.Attr {
 				switch attr.Name.Local {
 				case "id":
 					id = attr.Value
-				case "class":
-					class = attr.Value
 				case "style":
 					inline = attr.Value
 				default:
@@ -462,26 +522,9 @@ func detectionStaticSVG(input string) string {
 					}
 				}
 			}
-			for _, kind := range []byte{'t', '.', '#'} {
-				for _, rule := range rules {
-					switch kind {
-					case 't':
-						if rule.selector == node.Name.Local {
-							apply(rule.declarations)
-						}
-					case '.':
-						if strings.HasPrefix(rule.selector, ".") {
-							for _, name := range strings.Fields(class) {
-								if rule.selector == "."+name {
-									apply(rule.declarations)
-								}
-							}
-						}
-					case '#':
-						if rule.selector == "#"+id {
-							apply(rule.declarations)
-						}
-					}
+			for _, rule := range rules {
+				if detectionCSSRuleMatches(rule.selector, node) {
+					apply(rule.declarations)
 				}
 			}
 			if inline != "" {
@@ -830,24 +873,16 @@ func detectionChangedKeyframes(css string) map[string]detectionKeyframeEvidence 
 }
 
 func detectionElementCSS(node xml.StartElement, rules []detectionCSSRule) []detectionCSSDeclaration {
+	rules = append([]detectionCSSRule(nil), rules...)
+	sort.SliceStable(rules, func(i, j int) bool {
+		a, b := rules[i], rules[j]
+		return a.specificity < b.specificity
+	})
 	attrs := detectionElementAttributes(node)
 	var matched []detectionCSSDeclaration
-	for _, kind := range []byte{'t', '.', '#'} {
-		for _, rule := range rules {
-			match := false
-			switch kind {
-			case 't':
-				match = rule.selector == node.Name.Local
-			case '.':
-				for _, class := range strings.Fields(attrs["class"]) {
-					match = match || rule.selector == "."+class
-				}
-			case '#':
-				match = rule.selector == "#"+attrs["id"]
-			}
-			if match {
-				matched = append(matched, rule.declarations...)
-			}
+	for _, rule := range rules {
+		if detectionCSSRuleMatches(rule.selector, node) {
+			matched = append(matched, rule.declarations...)
 		}
 	}
 	if inline := attrs["style"]; inline != "" {

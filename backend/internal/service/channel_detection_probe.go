@@ -399,7 +399,7 @@ func detectionResponseText(body []byte) (string, error) {
 const (
 	detectionPelicanOutputLimit = 4096
 	detectionPelicanTimeout     = 5 * time.Minute
-	detectionPelicanPrompt      = "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制"
+	detectionPelicanPrompt      = "请只生成单个、自包含的 SVG 文档，绘制一幅鳄鱼骑自行车的 2D 动画。首帧须有可见的完整鳄鱼和自行车，后续帧可平滑循环运动。只输出 SVG；可以用简单 HTML 包裹，但 SVG 内须完整包含所有绘图和动画。优先使用 SVG 元素的内联绘图属性和 SMIL animate/animateTransform；如需样式，仅用简单标签、class 或 id 选择器。不要依赖 HTML 外层样式，不要使用脚本、事件处理器、外部资源、外链、外部图片、iframe 或 foreignObject。"
 )
 
 func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, selection ChannelDetectionSelection, isCurrent func(context.Context) bool, budget *detectionRoundBudget) *ChannelDetectionSample {

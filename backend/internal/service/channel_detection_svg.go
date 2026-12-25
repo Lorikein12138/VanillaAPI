@@ -154,6 +154,10 @@ func parseDetectionSVG(input string) (string, string) {
 				}
 				continue
 			}
+			originalTag := tag
+			if tag == "a" {
+				tag = "g"
+			}
 			if !detectionSVGTags[tag] {
 				return "", detectionRejectedElement(tag)
 			}
@@ -162,7 +166,9 @@ func parseDetectionSVG(input string) (string, string) {
 			}
 			depth++
 			parents = append(parents, tag)
-			attributes, ok := detectionResourceAttributes(elem, &decorations, parent)
+			attributeElement := elem
+			attributeElement.Name.Local = tag
+			attributes, ok := detectionResourceAttributes(attributeElement, &decorations, parent)
 			if detectionSVGAnimationTag(tag) {
 				if depth < 2 || !validDetectionSVGAnimation(tag, elem.Attr) {
 					return "", "svg_animation"
@@ -173,6 +179,9 @@ func parseDetectionSVG(input string) (string, string) {
 				return "", "svg_filter"
 			}
 			if !ok || out.EncodeToken(xml.StartElement{Name: xml.Name{Local: tag}, Attr: attributes}) != nil {
+				if originalTag == "a" {
+					return "", "svg_active_content"
+				}
 				return "", "svg_attribute"
 			}
 			if depth == 1 && documentCSS != "" {
@@ -184,7 +193,11 @@ func parseDetectionSVG(input string) (string, string) {
 		case xml.EndElement:
 			parents = parents[:len(parents)-1]
 			depth--
-			if out.EncodeToken(xml.EndElement{Name: xml.Name{Local: elem.Name.Local}}) != nil {
+			tag := elem.Name.Local
+			if tag == "a" {
+				tag = "g"
+			}
+			if out.EncodeToken(xml.EndElement{Name: xml.Name{Local: tag}}) != nil {
 				return "", "svg_policy"
 			}
 		case xml.CharData:

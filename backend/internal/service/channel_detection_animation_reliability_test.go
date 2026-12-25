@@ -154,7 +154,10 @@ func TestChannelDetectionAnimationRequestAndPartialResponse(t *testing.T) {
 						Limit               int `json:"max_output_tokens"`
 					}
 					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-					require.Equal(t, detectionPelicanPrompt, request.Input)
+					for _, instruction := range []string{"鳄鱼骑自行车", "单个", "自包含", "SVG", "首帧", "animateTransform", "脚本", "外部资源"} {
+						require.Contains(t, request.Input, instruction)
+					}
+					require.NotContains(t, request.Input, "不要有任何限制")
 					require.Equal(t, 4096, request.Limit)
 					require.Empty(t, request.Instructions)
 					<-r.Context().Done()
@@ -163,10 +166,88 @@ func TestChannelDetectionAnimationRequestAndPartialResponse(t *testing.T) {
 				sample := s.runSample(t.Context(), gateway, s.cfg.Groups[0], detectionTestCurrent, &detectionRoundBudget{})
 				require.Equal(t, 1, calls)
 				require.Equal(t, "error", sample.Pelican)
+				require.Equal(t, "invalid_response", sample.GenerationFailure)
 				require.Empty(t, sample.SVG)
 				require.False(t, sample.generationTimedOut)
 				require.False(t, sample.completedMissingSVG)
 			})
 		})
+	}
+}
+
+const detectionSelectorHTML = `<html><head><style>
+.panel .caption,footer > span {color:purple}
+rect {fill:red}
+.wheel {animation:spin 1s linear infinite}
+@keyframes spin {to{transform:rotate(360deg)}}
+</style></head><body><svg viewBox="0 0 100 100"><g id="bike"><g class="wheels">
+<rect x="10" y="10" width="30" height="30" class="wheel front"/>
+</g></g></svg></body></html>`
+
+const detectionInertAnchorSVG = `<svg viewBox="0 0 100 100"><a><rect x="10" y="10" width="30" height="30" fill="red">
+<animateTransform attributeName="transform" type="translate" values="0 0;10 0;0 0" dur="1s" repeatCount="indefinite"/>
+</rect></a></svg>`
+
+func TestChannelDetectionStandaloneDrawing(t *testing.T) {
+	for _, tc := range []struct {
+		name, input string
+		moving      bool
+	}{
+		{"HTML cascade", detectionSelectorHTML, true},
+		{"ignored wrapper pseudo", `<html><style>svg > circle:hover{fill:red}</style><svg><circle fill="red" r="10"/></svg></html>`, false},
+		{"inert grouping", detectionInertAnchorSVG, true},
+		{"inline wins", strings.Replace(detectionSelectorHTML, `<rect `, `<rect style="animation-play-state:paused" `, 1), false},
+		{"page ancestry", strings.Replace(detectionSelectorHTML, "rect {fill:red}", "body {fill:red}", 1), true},
+		{"equal specificity", strings.Replace(detectionSelectorHTML, ".wheel {animation:spin 1s linear infinite}", ".wheel {animation:spin 1s linear infinite}.wheel {fill:blue;animation-play-state:paused}", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svg, category := parseDetectionSVG(tc.input)
+			require.Empty(t, category)
+			require.NotEmpty(t, svg)
+			require.Equal(t, svg, sanitizeDetectionSVG(svg))
+			require.NotContains(t, svg, ".caption")
+			require.NotContains(t, svg, "<a>")
+			require.Equal(t, tc.moving, detectionSVGHasAnimation(svg))
+			data, uniform, err := renderDetectionPNG(t.Context(), svg)
+			require.NoError(t, err)
+			require.False(t, uniform)
+			frame, err := png.Decode(bytes.NewReader(data))
+			require.NoError(t, err)
+			r, _, b, _ := frame.At(96, 96).RGBA()
+			switch tc.name {
+			case "equal specificity":
+				require.Greater(t, b, r)
+			case "HTML cascade", "inert grouping":
+				require.Greater(t, r, b)
+			}
+		})
+	}
+}
+
+func TestChannelDetectionStandaloneDrawingRejections(t *testing.T) {
+	for _, input := range []string{
+		`<svg><a href="#bike"><circle id="bike" r="10"/></a></svg>`,
+		`<svg><a href="https://example.invalid/"><circle r="10"/></a></svg>`,
+		`<svg><a><script/></a><circle r="10"/></svg>`,
+		`<svg><image href="https://example.invalid/image.png"/><circle r="10"/></svg>`,
+		`<svg><foreignObject/><circle r="10"/></svg>`,
+		`<html><style>` + strings.Repeat("svg > circle{fill:red}", 101) + `</style><svg><circle r="10"/></svg></html>`,
+		`<html><style>.panel .caption{fill:url(https://example.invalid/)}</style><svg><circle r="10"/></svg></html>`,
+		strings.TrimSuffix(detectionInertAnchorSVG, "</svg>"),
+		detectionInertAnchorSVG + detectionInertAnchorSVG,
+	} {
+		s := newDetectionFixture(t)
+		handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			answer, err := json.Marshal(input)
+			require.NoError(t, err)
+			_, _ = io.WriteString(w, `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":`+string(answer)+`}]}]}`)
+		})
+		sample := s.runSample(t.Context(), handler, s.cfg.Groups[0], detectionTestCurrent, &detectionRoundBudget{})
+		require.Empty(t, sample.SVG, input)
+		require.Equal(t, "svg_rejected", sample.GenerationFailure)
+		require.True(t, sample.localDrawingRejected)
+		require.False(t, sample.generationTimedOut)
+		require.False(t, sample.completedMissingSVG)
+		require.Nil(t, sample.VisionEvidence)
 	}
 }
