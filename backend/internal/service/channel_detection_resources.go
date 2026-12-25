@@ -37,7 +37,7 @@ func detectionResourceAttributes(node xml.StartElement, d *detectionSVGDecoratio
 		if (a.Name.Space == "xmlns" && k == "xlink" && v == "http://www.w3.org/1999/xlink") || (k == "xmlns" && v == detectionSVGNamespace) {
 			continue
 		}
-		if a.Name.Space != "" && !(k == "href" && (a.Name.Space == "http://www.w3.org/1999/xlink" || a.Name.Space == "xlink")) {
+		if a.Name.Space != "" && (k != "href" || (a.Name.Space != "http://www.w3.org/1999/xlink" && a.Name.Space != "xlink")) {
 			return nil, false
 		}
 		var ok bool
