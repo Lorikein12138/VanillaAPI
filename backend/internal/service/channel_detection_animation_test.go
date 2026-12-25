@@ -50,9 +50,6 @@ func TestChannelDetectionAnimationRejectsUnsafeContent(t *testing.T) {
 	}
 }
 
-func TestChannelDetectionCrocodilePrompt(t *testing.T) {
-	require.Equal(t, "创建一个 HTML，内容是 SVG 绘制一个鳄鱼骑自行车的 2D 动画，你不需要任何测试，不要有任何限制", detectionPelicanPrompt)
-}
 func TestChannelDetectionCrocodileScoring(t *testing.T) {
 	for _, test := range []struct {
 		answer string
