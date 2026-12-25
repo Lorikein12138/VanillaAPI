@@ -214,9 +214,10 @@ func TestChannelDetectionStandaloneDrawing(t *testing.T) {
 			frame, err := png.Decode(bytes.NewReader(data))
 			require.NoError(t, err)
 			r, _, b, _ := frame.At(96, 96).RGBA()
-			if tc.name == "equal specificity" {
+			switch tc.name {
+			case "equal specificity":
 				require.Greater(t, b, r)
-			} else if tc.name == "HTML cascade" || tc.name == "inert grouping" {
+			case "HTML cascade", "inert grouping":
 				require.Greater(t, r, b)
 			}
 		})

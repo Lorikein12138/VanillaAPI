@@ -31,9 +31,10 @@ func detectionCSSSelectorParts(value string) (string, int, bool) {
 	}
 	specificity := 0
 	for _, char := range value {
-		if char == '#' {
+		switch char {
+		case '#':
 			specificity += 100
-		} else if char == '.' {
+		case '.':
 			specificity += 10
 		}
 	}
