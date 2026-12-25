@@ -1083,10 +1083,10 @@ watch([isAdmin, () => adminSettingsStore.generation], ([admin, owner]) => {
 }, { immediate: true })
 
 async function refreshTicketUnread() {
-  if (appStore.cachedPublicSettings?.support_tickets_enabled !== true) { ticketUnread.value = 0; return }
+  if (!authStore.isAuthenticated || appStore.cachedPublicSettings?.support_tickets_enabled !== true) { ticketUnread.value = 0; return }
   try { ticketUnread.value = (await ticketApi.unreadCount()).count } catch { ticketUnread.value = 0 }
 }
-watch(() => appStore.cachedPublicSettings?.support_tickets_enabled, () => void refreshTicketUnread())
+watch([() => authStore.isAuthenticated, () => appStore.cachedPublicSettings?.support_tickets_enabled], () => void refreshTicketUnread())
 watch(() => route.path, () => void refreshTicketUnread())
 onMounted(() => {
   window.addEventListener('ticket-read-changed', refreshTicketUnread)
