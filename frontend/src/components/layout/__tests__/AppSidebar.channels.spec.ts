@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import AppSidebar from '../AppSidebar.vue'
 
@@ -10,9 +10,13 @@ const app = reactive({
   publicSettingsLoaded: true,
   cachedPublicSettings: {
     available_channels_enabled: true,
-    channel_monitor_enabled: true
+    channel_monitor_enabled: true,
+    support_tickets_enabled: true
   }
 })
+
+const unreadCount = vi.fn().mockResolvedValue({ count: 4 })
+vi.mock('@/api/tickets', () => ({ useTicketApi: () => ({ unreadCount }) }))
 
 vi.mock('@/stores/channelDetection', () => ({ useChannelDetectionStore: () => ({ ready: true, publicEnabled: false }) }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
@@ -42,8 +46,10 @@ function renderLinks() {
 describe('channel navigation', () => {
   beforeEach(() => {
     auth.isAdmin = true
+    auth.isAuthenticated = true
+    unreadCount.mockClear()
     auth.isSimpleMode = true
-    app.cachedPublicSettings = { available_channels_enabled: true, channel_monitor_enabled: true }
+    app.cachedPublicSettings = { available_channels_enabled: true, channel_monitor_enabled: true, support_tickets_enabled: true }
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   })
 
@@ -66,7 +72,7 @@ describe('channel navigation', () => {
     expect(links()).not.toContain('/monitor')
     expect(links()).not.toContain('/admin/channels/monitor')
 
-    app.cachedPublicSettings = { available_channels_enabled: false, channel_monitor_enabled: true }
+    app.cachedPublicSettings = { available_channels_enabled: false, channel_monitor_enabled: true, support_tickets_enabled: true }
     await nextTick()
     expect(links()).not.toContain('/available-channels')
     expect(links()).toContain('/monitor')
@@ -79,5 +85,30 @@ describe('channel navigation', () => {
     for (const path of ['/available-channels', '/monitor', '/admin/channels/monitor', '/admin/channels/pricing']) {
       expect(links().filter((link) => link === path)).toHaveLength(1)
     }
+  })
+
+  it('does not request private ticket counts for anonymous public-page visitors', async () => {
+    auth.isAuthenticated = false
+    renderLinks()
+    await flushPromises()
+    window.dispatchEvent(new Event('ticket-read-changed'))
+    await flushPromises()
+    expect(unreadCount).not.toHaveBeenCalled()
+  })
+
+  it('loads ticket counts after login and stops requests after logout', async () => {
+    auth.isAuthenticated = false
+    renderLinks()
+    await flushPromises()
+    unreadCount.mockClear()
+    auth.isAuthenticated = true
+    await flushPromises()
+    expect(unreadCount).toHaveBeenCalledTimes(1)
+    unreadCount.mockClear()
+    auth.isAuthenticated = false
+    await flushPromises()
+    window.dispatchEvent(new Event('ticket-read-changed'))
+    await flushPromises()
+    expect(unreadCount).not.toHaveBeenCalled()
   })
 })
