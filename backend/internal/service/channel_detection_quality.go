@@ -95,7 +95,9 @@ func (latest channelDetectionSnapshot) groupReview(id int64, preview *ChannelDet
 			return &ChannelDetectionReview{CheckedAt: *run.ReviewStartedAt, Status: detectionReviewFailed}, detectionVisionInterrupted
 		case held:
 			return &ChannelDetectionReview{CheckedAt: started, Status: detectionReviewRunning}, ""
-		case !started.IsZero():
+		default:
+			// A lost generation lease carries no verdict, even for legacy
+			// markers with no start time. Never reuse the previous verdict.
 			return &ChannelDetectionReview{CheckedAt: started, Status: detectionReviewDetectionFailed}, ""
 		}
 	}
@@ -130,10 +132,6 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, unifo
 	if strings.Contains(svg, "<style>") || animated || strings.Contains(svg, " style=") {
 		svg = detectionStaticSVG(svg)
 	}
-	svg, steps, pathCount, err := prepareDetectionRasterInput(svg)
-	if err != nil {
-		return nil, false, errDetectionRaster
-	}
 	// The rendering library uses fixed-point arithmetic. Treat an unexpected
 	// parser or drawing panic as a failed review while keeping the SVG preview.
 	defer func() {
@@ -141,6 +139,17 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, unifo
 			result, uniform, err = nil, false, errDetectionRaster
 		}
 	}()
+	if strings.Contains(svg, "<use ") || strings.Contains(svg, "url(#") || strings.Contains(svg, "<linearGradient") || strings.Contains(svg, "<radialGradient") {
+		img, err := renderDetectionResources(svg)
+		if err != nil {
+			return nil, false, errDetectionRaster
+		}
+		return encodeDetectionReview(ctx, img, animated)
+	}
+	svg, steps, pathCount, err := prepareDetectionRasterInput(svg)
+	if err != nil {
+		return nil, false, errDetectionRaster
+	}
 	icon, err := oksvg.ReadIconStream(strings.NewReader(svg), oksvg.StrictErrorMode)
 	if err != nil || pathCount == 0 || len(icon.SVGPaths) != pathCount {
 		return nil, false, errDetectionRaster
@@ -194,9 +203,13 @@ func renderDetectionPNG(ctx context.Context, input string) (result []byte, unifo
 			path.DrawTransformed(layers[len(layers)-1].raster, 1, icon.Transform)
 		}
 	}
+	return encodeDetectionReview(ctx, img, animated)
+}
+
+func encodeDetectionReview(ctx context.Context, img *image.RGBA, animated bool) ([]byte, bool, error) {
 	// The root is a tightly packed, non-empty RGBA image on a white base.
 	// Compare adjacent pixels across every row, including the last pixel.
-	uniform = bytes.Equal(img.Pix[4:], img.Pix[:len(img.Pix)-4])
+	uniform := bytes.Equal(img.Pix[4:], img.Pix[:len(img.Pix)-4])
 	if animated && uniform {
 		// A blank base pose cannot establish that an animation is empty.
 		return nil, false, errDetectionRaster

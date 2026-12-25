@@ -633,8 +633,8 @@ func TestChannelDetectionOpenAIAndAnthropicWireForwarding(t *testing.T) {
 				if got := gjson.GetBytes(body, "model").String(); got != "upstream-model" {
 					t.Errorf("mapped model = %q", got)
 				}
-				if !bytes.Contains(body, []byte("animateTransform")) || !bytes.Contains(body, []byte(detectionPelicanPrompt)) {
-					t.Error("missing drawing question or separate output instructions")
+				if bytes.Contains(body, []byte(`"instructions"`)) || !bytes.Contains(body, []byte(detectionPelicanPrompt)) {
+					t.Error("expected only the drawing question without additional instructions")
 				}
 				if platform == PlatformOpenAI {
 					if r.URL.Path != "/v1/responses" || gjson.GetBytes(body, "max_output_tokens").Int() != 4096 {

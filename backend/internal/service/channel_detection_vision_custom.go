@@ -279,7 +279,7 @@ func (r channelDetectionVisionReviewer) runCustom(ctx context.Context, target de
 	case errors.Is(err, errDetectionVisionTransient):
 		return "", detectionVisionTransient
 	case errors.Is(err, errDetectionVisionResponse):
-		return "", detectionVisionResponse
+		return "", detectionVisionResponseFailure(err)
 	case err != nil:
 		return "", detectionVisionRequest
 	case !current(ctx):

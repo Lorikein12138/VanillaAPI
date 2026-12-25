@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -124,6 +125,72 @@ func TestChannelDetectionVisionRequestDeadline(t *testing.T) {
 		require.Equal(t, detectionReviewComplete, groups[0].LatestReview.Status)
 		require.Equal(t, detectionQualitySuspected, groups[0].LatestReview.Final)
 	})
+}
+
+func TestChannelDetectionGeminiQueue(t *testing.T) {
+	const limited = `{"candidates":[{"finishReason":"MAX_TOKENS"}]}`
+	const invalid = `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"private-answer"}]}}]}`
+	const valid = `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}]}}]}`
+	for _, tc := range []struct {
+		name    string
+		replies []string
+		failure channelDetectionVisionFailure
+	}{
+		{"limit", []string{limited, limited, limited}, "token_limit"},
+		{"verdict", []string{invalid, invalid, invalid}, "invalid_verdict"},
+		{"recovery", []string{limited, invalid, valid}, ""},
+		{"blocked", []string{`{"promptFeedback":{"blockReason":"SAFETY"}}`}, "invalid_response"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				s := newDetectionFixture(t)
+				s.cfg.Groups = s.cfg.Groups[:1]
+				s.cfg.VisionReviewer = &ChannelDetectionVisionConfig{BaseURL: "https://8.8.8.8", Protocol: detectionVisionGemini, Model: "gemini-helium"}
+				s.cfg.VisionAPIKey = "test-only-key"
+				var generations, calls, acquired, released int
+				s.vision = channelDetectionVisionReviewer{
+					accounts: detectionTestVisionAccounts{}, encryptor: detectionTestVisionEncryptor{},
+					customBudget: detectionTestVisionBudget(func(context.Context) (func(), error) {
+						acquired++
+						return func() { released++ }, nil
+					}),
+					upstream: detectionRoundTripFunc(func(*http.Request) (*http.Response, error) {
+						calls++
+						if calls > len(tc.replies) {
+							return nil, errDetectionVisionRequest
+						}
+						return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.replies[calls-1]))}, nil
+					}),
+				}
+				require.NoError(t, s.Save(ctx, s.cfg))
+				s.tickAndWait(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					generations++
+					writeDetectionSVG(t, w)
+				}))
+				require.Equal(t, 1, generations)
+				require.Equal(t, len(tc.replies), calls)
+				require.Equal(t, calls, acquired)
+				require.Equal(t, calls, released)
+				admin, err := s.AdminGroups(ctx)
+				require.NoError(t, err)
+				require.Equal(t, tc.failure, admin[0].VisionFailure)
+				public, err := s.PublicGroups(ctx)
+				require.NoError(t, err)
+				if tc.failure == "" {
+					require.Equal(t, detectionReviewComplete, public[0].LatestReview.Status)
+				} else {
+					require.Equal(t, detectionReviewFailed, public[0].LatestReview.Status)
+					require.Empty(t, public[0].LatestReview.Final)
+				}
+				body, err := json.Marshal(public)
+				require.NoError(t, err)
+				for _, private := range []string{"vision_failure", "token_limit", "invalid_verdict", "private-answer"} {
+					require.NotContains(t, string(body), private)
+				}
+			})
+		})
+	}
 }
 
 func TestChannelDetectionVisionRetryLimit(t *testing.T) {

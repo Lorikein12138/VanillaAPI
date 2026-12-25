@@ -128,11 +128,38 @@ func (r channelDetectionVisionReviewer) request(ctx context.Context, target dete
 	return score(ctx, target.protocol, answer)
 }
 
+const (
+	detectionVisionTokenLimit     channelDetectionVisionFailure = "token_limit"
+	detectionVisionInvalidVerdict channelDetectionVisionFailure = "invalid_verdict"
+)
+
+type detectionVisionResponseError struct {
+	failure channelDetectionVisionFailure
+}
+
+func (e detectionVisionResponseError) Error() string { return errDetectionVisionResponse.Error() }
+func (e detectionVisionResponseError) Unwrap() error { return errDetectionVisionResponse }
+
+func detectionVisionResponseFailure(err error) channelDetectionVisionFailure {
+	if detail, ok := errors.AsType[detectionVisionResponseError](err); ok {
+		return detail.failure
+	}
+	return detectionVisionResponse
+}
+
 func invalidDetectionVisionResponse(ctx context.Context, protocol, stage string) error {
 	if protocol == "" {
 		protocol = detectionVisionOpenAI
 	}
 	slog.WarnContext(ctx, "channel_detection.invalid_vision_response", "protocol", protocol, "stage", stage)
+	if protocol == detectionVisionGemini {
+		switch stage {
+		case "max_tokens_no_text":
+			return detectionVisionResponseError{failure: detectionVisionTokenLimit}
+		case "unexpected_verdict":
+			return detectionVisionResponseError{failure: detectionVisionInvalidVerdict}
+		}
+	}
 	return errDetectionVisionResponse
 }
 
@@ -367,7 +394,7 @@ func (r channelDetectionVisionReviewer) reviewImage(ctx context.Context, selecti
 		}
 		score, err := scoreAnswer(ctx, target.protocol, answer)
 		if err != nil {
-			return detectionVisionScore{}, detectionVisionResponse
+			return detectionVisionScore{}, detectionVisionResponseFailure(err)
 		}
 		return score, ""
 	}
@@ -422,7 +449,7 @@ func (r channelDetectionVisionReviewer) reviewImage(ctx context.Context, selecti
 	case errors.Is(err, errDetectionVisionTransient):
 		return detectionVisionScore{}, detectionVisionTransient
 	case errors.Is(err, errDetectionVisionResponse):
-		return detectionVisionScore{}, detectionVisionResponse
+		return detectionVisionScore{}, detectionVisionResponseFailure(err)
 	case err != nil:
 		return detectionVisionScore{}, detectionVisionRequest
 	}

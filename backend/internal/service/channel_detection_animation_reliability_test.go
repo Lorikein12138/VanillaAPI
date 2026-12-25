@@ -40,7 +40,10 @@ func TestChannelDetectionDecorationsKeepReviewableMotion(t *testing.T) {
 			svg, category := parseDetectionSVG(tc.input)
 			require.Empty(t, category)
 			require.NotEmpty(t, svg)
-			for _, dropped := range []string{"private", "filter", "feDropShadow", "feGaussianBlur", "<text", ".caption", "--page-bg"} {
+			if strings.Contains(tc.input, "<filter") {
+				require.Contains(t, svg, `filter="url(#shadow)"`)
+			}
+			for _, dropped := range []string{"private", "<text", ".caption", "--page-bg"} {
 				require.NotContains(t, svg, dropped)
 			}
 			require.Equal(t, svg, sanitizeDetectionSVG(svg))
@@ -153,7 +156,7 @@ func TestChannelDetectionAnimationRequestAndPartialResponse(t *testing.T) {
 					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
 					require.Equal(t, detectionPelicanPrompt, request.Input)
 					require.Equal(t, 4096, request.Limit)
-					require.Contains(t, request.Instructions, "animateTransform")
+					require.Empty(t, request.Instructions)
 					<-r.Context().Done()
 					_, _ = io.WriteString(w, `{"status":"completed",`+tc.fields+`"output":[{"type":"message","role":"assistant","status":"`+tc.status+`","content":[{"type":"output_text","text":"<svg><circle r='1'/></svg>"}]}]}`)
 				})

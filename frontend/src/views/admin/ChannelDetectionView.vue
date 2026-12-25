@@ -470,7 +470,10 @@ function describeResult(result: AdminDetectionGroup) {
   }
   if (result.latest?.pelican_status !== 'untested' && result.trigger_state !== 'no_send') {
     if (review?.status === 'detection_failed') {
-      return { label: t('channelDetection.reviewResult.detection_failed') }
+      return {
+        label: t('channelDetection.reviewResult.detection_failed'),
+        detail: result.generation_failure ? t('channelDetection.generationFailure.' + result.generation_failure) : undefined,
+      }
     }
     return
   }

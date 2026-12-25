@@ -91,6 +91,8 @@ type DetectionVisionFailure =
   | 'raster_failed'
   | 'upstream_failed'
   | 'invalid_response'
+  | 'token_limit'
+  | 'invalid_verdict'
   | 'timeout'
   | 'interrupted'
 
@@ -110,6 +112,7 @@ export interface AdminDetectionGroup extends PublicDetectionGroup {
   trigger_state: 'idle' | 'running' | 'busy' | 'no_send'
   latest?: { checked_at?: string; pelican_status: DetectionSample['pelican_status'] }
   vision_failure?: DetectionVisionFailure
+  generation_failure?: 'timeout' | 'svg_rejected' | 'upstream' | 'interrupted' | 'invalid_response'
 }
 
 const adminPath = '/admin/channel-detection'

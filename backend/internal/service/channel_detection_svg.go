@@ -20,6 +20,12 @@ var (
 		"ellipse": true, "line": true, "polyline": true, "polygon": true,
 		"defs": true, "linearGradient": true, "radialGradient": true, "stop": true,
 		"style": true, "animate": true, "animateTransform": true, "animateMotion": true,
+		"use": true, "symbol": true, "pattern": true, "marker": true, "clipPath": true, "mask": true, "filter": true,
+		"feBlend": true, "feColorMatrix": true, "feComponentTransfer": true, "feComposite": true, "feConvolveMatrix": true,
+		"feDiffuseLighting": true, "feDisplacementMap": true, "feDistantLight": true, "feDropShadow": true, "feFlood": true,
+		"feFuncA": true, "feFuncB": true, "feFuncG": true, "feFuncR": true, "feGaussianBlur": true, "feMerge": true,
+		"feMergeNode": true, "feMorphology": true, "feOffset": true, "fePointLight": true, "feSpecularLighting": true,
+		"feSpotLight": true, "feTile": true, "feTurbulence": true,
 	}
 	detectionSVGPaints      = regexp.MustCompile(`^(?:[a-zA-Z]{1,24}|#[0-9a-fA-F]{3,8}|url\(#[a-zA-Z_][a-zA-Z_0-9-]{0,63}\)|(?:rgb|rgba|hsl|hsla)\([0-9.,% +\-]+\))$`)
 	detectionSVGID          = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9-]{0,63}$`)
@@ -102,22 +108,16 @@ func parseDetectionSVG(input string) (string, string) {
 			if detectionSVGAnimationTag(parent) {
 				return "", "svg_policy"
 			}
-			if parent == "filter" {
-				if !validDetectionShadowPrimitive(elem) {
-					return "", "svg_filter"
-				}
-				if content, err := readDetectionElementText(in); err != nil || strings.TrimSpace(content) != "" {
-					return "", "svg_filter"
-				}
-				continue
+			if strings.HasPrefix(tag, "fe") && !validDetectionFilterPlacement(tag, parent) {
+				return "", "svg_filter"
+			}
+			if tag == "stop" && parent != "linearGradient" && parent != "radialGradient" {
+				return "", "svg_gradient"
 			}
 			if tag == "filter" {
 				if parent != "defs" || !decorations.addFilter(elem) {
 					return "", "svg_filter"
 				}
-				parents = append(parents, tag)
-				depth++
-				continue
 			}
 			if tag == "text" {
 				if !validDetectionLabel(elem) {
@@ -162,12 +162,15 @@ func parseDetectionSVG(input string) (string, string) {
 			}
 			depth++
 			parents = append(parents, tag)
-			attributes, ok := detectionSVGAttributes(elem.Attr, depth == 1, &decorations)
+			attributes, ok := detectionResourceAttributes(elem, &decorations, parent)
 			if detectionSVGAnimationTag(tag) {
 				if depth < 2 || !validDetectionSVGAnimation(tag, elem.Attr) {
 					return "", "svg_animation"
 				}
 				attributes, ok = elem.Attr, true
+			}
+			if !ok && strings.HasPrefix(tag, "fe") {
+				return "", "svg_filter"
 			}
 			if !ok || out.EncodeToken(xml.StartElement{Name: xml.Name{Local: tag}, Attr: attributes}) != nil {
 				return "", "svg_attribute"
@@ -181,9 +184,6 @@ func parseDetectionSVG(input string) (string, string) {
 		case xml.EndElement:
 			parents = parents[:len(parents)-1]
 			depth--
-			if elem.Name.Local == "filter" {
-				continue
-			}
 			if out.EncodeToken(xml.EndElement{Name: xml.Name{Local: elem.Name.Local}}) != nil {
 				return "", "svg_policy"
 			}
@@ -206,6 +206,9 @@ func parseDetectionSVG(input string) (string, string) {
 	}
 	if nodes-metadataNodes < 2 || depth != 0 || out.Flush() != nil || output.Len() > detectionSVGMaxBytes {
 		return "", "svg_policy"
+	}
+	if reason := validateDetectionResources(output.String()); reason != "" {
+		return "", reason
 	}
 	return output.String(), ""
 }
@@ -230,6 +233,7 @@ func detectionSVGAttributes(input []xml.Attr, root bool, decorations *detectionS
 			if decorations == nil || !decorations.reference(value) {
 				return nil, false
 			}
+			out = append(out, attr)
 			continue
 		case "role", "aria-label", "aria-labelledby", "aria-describedby", "aria-hidden", "focusable":
 			// Accessibility is supplied by the embedding image.

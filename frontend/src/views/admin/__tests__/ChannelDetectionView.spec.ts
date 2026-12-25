@@ -494,12 +494,13 @@ it('keeps a review locked and polls until the reviewer finishes', async () => {
 it('shows detection failure next to the group name without a second status line', async () => {
   setupDetectionRows()
   mocks.adminResults.mockResolvedValue([
-    { ...idle(7), latest_review: { status: 'detection_failed' } },
+    { ...idle(7), latest_review: { status: 'detection_failed' }, generation_failure: 'svg_rejected' },
     idle(8),
   ])
   const wrapper = await openView()
   const result = wrapper.get('#detection-result-7')
   expect(result.text()).toContain('channelDetection.reviewResult.detection_failed')
+  expect(result.text()).toContain('channelDetection.generationFailure.svg_rejected')
   expect(result.element.parentElement).toBe(wrapper.get('#detection-group-7').element.parentElement)
   expect(runStatus(wrapper, 7).text()).toBe('')
   expect(runButton(wrapper, 7).attributes('aria-describedby')).toContain('detection-result-7')
