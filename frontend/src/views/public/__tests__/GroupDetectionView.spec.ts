@@ -1,8 +1,11 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import enChannelDetection from '@/i18n/locales/en/channelDetection'
+import zhChannelDetection from '@/i18n/locales/zh/channelDetection'
 import { advanceStoredLogin } from '@/api/sessionSignal'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import { DOMWrapper, enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import GroupDetectionView from '../GroupDetectionView.vue'
 
@@ -15,13 +18,26 @@ const mocks = vi.hoisted(() => ({
   setPublicEnabled: vi.fn(),
 }))
 
+const coverURL = 'data:image/png;base64,first-frame'
+let imageURLs: Map<string, Blob>
+const NativeURL = URL
+let nextImageURL = 0
+class TestURL extends NativeURL {
+  static createObjectURL(blob: Blob) {
+    const url = `blob:http://localhost/svg-${++nextImageURL}`
+    imageURLs.set(url, blob)
+    return url
+  }
+  static revokeObjectURL(url: string) { imageURLs.delete(url) }
+}
+
 vi.mock('@/api/channelDetection', () => ({ channelDetectionAPI: mocks }))
 vi.mock('@/stores/channelDetection', () => ({
   useChannelDetectionStore: () => ({ setPublicEnabled: mocks.setPublicEnabled }),
 }))
 vi.mock('vue-i18n', async importOriginal => ({
   ...await importOriginal<typeof import('vue-i18n')>(),
-  useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }),
+  useI18n: () => ({ t: (key: string) => key === 'channelDetection.markDowngrade' ? 'Degraded' : key, locale: { value: 'en' } }),
 }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
@@ -31,11 +47,23 @@ beforeEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
   setActivePinia(createPinia())
+  imageURLs = new Map()
+  nextImageURL = 0
+  vi.stubGlobal('URL', TestURL)
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  Object.defineProperty(HTMLImageElement.prototype, 'decode', { configurable: true, writable: true, value: vi.fn().mockResolvedValue(undefined) })
+  vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue()
+  Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', { configurable: true, get: () => 300 })
+  Object.defineProperty(HTMLImageElement.prototype, 'naturalHeight', { configurable: true, get: () => 150 })
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(coverURL)
 })
 
 afterEach(() => {
   localStorage.clear()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.stubGlobal('URL', TestURL)
   vi.useRealTimers()
 })
 
@@ -43,6 +71,13 @@ const checkedAt = '2026-11-27T02:00:30Z'
 const previewAt = '2026-11-27T02:00:00Z'
 const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>'
 const sample = { checked_at: previewAt, pelican_status: 'generated', svg }
+const previewButton = 'button[aria-haspopup="dialog"]'
+const dialog = () => new DOMWrapper(document.body).get('[role="dialog"]')
+const openPreview = async (wrapper: ReturnType<typeof mount>) => {
+  const opener = wrapper.get<HTMLButtonElement>(previewButton)
+  await opener.trigger('click')
+  return opener.element
+}
 
 it('uses only public data even for administrators and never shows management actions or failure details', async () => {
   const auth = useAuthStore()
@@ -61,13 +96,18 @@ it('uses only public data even for administrators and never shows management act
   const card = wrapper.get('article')
   expect(card.get('h2').text()).toBe(name)
   expect(card.get('header p').text()).toBe(model)
-  expect(card.find('[tabindex], button, [role="dialog"]').exists()).toBe(false)
+  expect(card.findAll('button')).toHaveLength(1)
+  expect(card.get('button.detection-sample').attributes()).toMatchObject({
+    type: 'button',
+    'aria-haspopup': 'dialog',
+    'aria-label': 'channelDetection.viewAnimationForGroup',
+  })
+  expect(card.find('button:not(.detection-sample)').exists()).toBe(false)
   expect(card.text()).not.toMatch(/Private account|visionFailure|confirm|trigger/)
   expect(card.get('[aria-live="polite"]').text()).toContain('channelDetection.reviewResult.review_failed')
   expect(card.get('img').attributes()).toMatchObject({
-    src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
+    src: coverURL,
     alt: 'channelDetection.pelicanAlt',
-    loading: 'lazy',
   })
   expect(card.get('img').classes()).toContain('object-contain')
   expect(card.find('figcaption').exists()).toBe(false)
@@ -91,7 +131,7 @@ it('shows the unavailable sample and never invents a quality conclusion', async 
   const [noSample, noImage, sampleOnly] = wrapper.findAll('article')
   expect(noSample.text()).toContain('channelDetection.noSample')
   expect(noSample.get('.badge').text()).toContain('channelDetection.reviewResult.unreviewed')
-  expect(noSample.find('img, time, footer').exists()).toBe(false)
+  expect(noSample.find('img, time, footer, button').exists()).toBe(false)
   expect(noImage.get('footer time').attributes('datetime')).toBe(checkedAt)
   expect(noImage.get('.badge').text()).toContain('channelDetection.reviewResult.detection_failed')
   expect(noImage.get('p.grid').text()).toBe('channelDetection.reviewResult.detection_failed')
@@ -110,10 +150,10 @@ it('hides a previous image while the current generation is running or has failed
   await flushPromises()
 
   const [running, failed, reviewFailed] = wrapper.findAll('article')
-  expect(running.find('img').exists()).toBe(false)
+  expect(running.find('img, button').exists()).toBe(false)
   expect(running.get('p.grid').text()).toBe('channelDetection.reviewResult.running')
   expect(running.get('footer time').attributes('datetime')).toBe(checkedAt)
-  expect(failed.find('img').exists()).toBe(false)
+  expect(failed.find('img, button').exists()).toBe(false)
   expect(failed.get('p.grid').text()).toBe('channelDetection.reviewResult.detection_failed')
   expect(failed.get('footer time').attributes('datetime')).toBe(checkedAt)
   expect(reviewFailed.find('img').exists()).toBe(true)
@@ -293,7 +333,7 @@ it('triggers only exposed cards, suppresses duplicate posts per card and replace
   await button.trigger('click')
   expect(mocks.triggerPublic.mock.calls.map(([id]) => id)).toEqual([7])
   expect(button.element.disabled).toBe(true)
-  expect(second.get<HTMLButtonElement>('button').element.disabled).toBe(false)
+  expect(second.get<HTMLButtonElement>('footer button').element.disabled).toBe(false)
 
   finishPost({ sample_id: 'sample-7' })
   await flushPromises()
@@ -356,7 +396,8 @@ it('shows results without trigger controls for signed-out visitors even when a g
   await flushPromises()
   expect(wrapper.get('article').text()).toContain('Public result')
   expect(wrapper.get('article img').exists()).toBe(true)
-  expect(wrapper.find('article button').exists()).toBe(false)
+  expect(wrapper.get('article button.detection-sample').attributes('aria-haspopup')).toBe('dialog')
+  expect(wrapper.get('article').findAll('button')).toHaveLength(1)
   expect(mocks.triggerPublic).not.toHaveBeenCalled()
 })
 
@@ -372,13 +413,36 @@ it('shows the manual downgrade action only to administrators with a current samp
   const wrapper = mount(GroupDetectionView)
   await flushPromises()
   const [ready, empty, failed] = wrapper.findAll('article')
-  expect(ready.findAll('button').map(button => button.text())).toContain('channelDetection.markDowngrade')
-  expect(empty.findAll('button').map(button => button.text())).not.toContain('channelDetection.markDowngrade')
-  expect(failed.findAll('button').map(button => button.text())).not.toContain('channelDetection.markDowngrade')
+  expect(ready.findAll('button').map(button => button.text())).toContain('Degraded')
+  expect(empty.findAll('button').map(button => button.text())).not.toContain('Degraded')
+  expect(failed.findAll('button').map(button => button.text())).not.toContain('Degraded')
 
   admin.user = { id: 2, role: 'user' } as NonNullable<typeof admin.user>
   await flushPromises()
-  expect(wrapper.findAll('article')[0].findAll('button').map(button => button.text())).not.toContain('channelDetection.markDowngrade')
+  expect(wrapper.findAll('article')[0].findAll('button').map(button => button.text())).not.toContain('Degraded')
+})
+
+it('uses the concise completed downgrade label in both locales and keeps card actions grouped', async () => {
+  const admin = useAuthStore()
+  admin.user = { id: 1, role: 'admin' } as NonNullable<typeof admin.user>
+  admin.token = 'admin'
+  mocks.results.mockResolvedValue([{
+    name: 'Ready', group_id: 7, model: 'fixture-model', sample_id: 'sample-7', sample,
+  }])
+
+  expect(zhChannelDetection.markDowngrade).toBe('已降智')
+  expect(enChannelDetection.markDowngrade).toBe('Degraded')
+
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+
+  const card = wrapper.get('article')
+  const footer = card.get('footer')
+  expect(footer.findAll('button')).toHaveLength(2)
+  expect(footer.text()).toContain('Degraded')
+  expect(footer.find('time').exists()).toBe(true)
+  expect(footer.classes()).toContain('mt-auto')
+  expect(footer.classes()).not.toContain('my-auto')
 })
 
 it('requires confirmation, suppresses duplicate marking, refreshes after success, and handles stale or generic errors', async () => {
@@ -391,7 +455,7 @@ it('requires confirmation, suppresses duplicate marking, refreshes after success
   const confirm = vi.spyOn(window, 'confirm')
   const wrapper = mount(GroupDetectionView)
   await flushPromises()
-  const mark = () => wrapper.get('article').findAll('button')[1]
+  const mark = () => wrapper.get('article footer').findAll('button')[1]
 
   confirm.mockReturnValueOnce(false).mockReturnValue(true)
   await mark().trigger('click')
@@ -419,31 +483,216 @@ it('requires confirmation, suppresses duplicate marking, refreshes after success
   await flushPromises()
   expect(toast).toHaveBeenCalledWith('channelDetection.markDowngradeError')
 })
-it('keeps new animation declarations in the inert SVG image URL', async () => {
+it('opens the original SVG as an image and uses a fresh source on replay without running detection', async () => {
   const animated = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"><animate attributeName="r" from="1" to="2" dur="1s" repeatCount="indefinite"/></circle></svg>'
   mocks.results.mockResolvedValue([{ name: 'New', sample: { ...sample, subject: 'crocodile', svg: animated } }])
-  const wrapper = mount(GroupDetectionView)
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
   await flushPromises()
-  const image = wrapper.get('img')
-  expect(image.attributes('src')).toBe('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(animated))
-  expect(image.attributes('alt')).toBe('channelDetection.crocodileAlt')
-  expect(wrapper.find('svg, iframe, object').exists()).toBe(false)
+  expect(wrapper.get('button.detection-sample img').attributes('src')).toBe(coverURL)
+  const opener = await openPreview(wrapper)
+  await dialog().get('.modal-footer button').trigger('click')
+  const firstImage = dialog().get('img')
+  const firstURL = firstImage.attributes('src')
+  expect(firstURL).toMatch(/^blob:/)
+  expect(firstImage.attributes('alt')).toBe('channelDetection.crocodileAlt')
+  expect(dialog().find('iframe, object, embed, svg:not([aria-hidden="true"]) animate').exists()).toBe(false)
+  await dialog().get('.modal-footer button').trigger('click')
+  const replay = dialog().get('img')
+  expect(replay.attributes('src')).not.toBe(firstURL)
+  expect(replay.attributes('src')).toMatch(/^blob:/)
+  expect(imageURLs.has(firstURL)).toBe(false)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await new Promise(resolve => setTimeout(resolve, 250))
+  await flushPromises()
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(document.activeElement).toBe(opener)
+  expect(imageURLs.size).toBe(0)
+  expect(mocks.results).toHaveBeenCalledOnce()
+  expect(mocks.triggerPublic).not.toHaveBeenCalled()
+  expect(mocks.trigger).not.toHaveBeenCalled()
+  expect(mocks.markObvious).not.toHaveBeenCalled()
+})
+
+it('opens the animation by activating the static preview control', async () => {
+  mocks.results.mockResolvedValue([{ name: 'Preview', sample }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  const previewControl = wrapper.get('button.detection-sample')
+
+  expect(previewControl.text()).toBe('')
+  expect(previewControl.element.tagName).toBe('BUTTON')
+  expect(previewControl.attributes('tabindex')).toBeUndefined()
+  expect(wrapper.get('article').findAll('button')).toHaveLength(1)
+  await previewControl.trigger('click')
+  expect(dialog().exists()).toBe(true)
+  expect(dialog().element.contains(document.activeElement)).toBe(true)
 })
 
 it.each([
-  ['wide', '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300"/>', '1200 / 300'],
-  ['tall', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="1200" viewBox="0 0 300 1200"/>', '300 / 1200'],
-])('keeps the %s sample at its intrinsic ratio without a fixed aspect frame', async (_name, ratioSvg, ratio) => {
+  ['wide', '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300"/>'],
+  ['tall', '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="1200" viewBox="0 0 300 1200"/>'],
+])('contains the %s sample in a fixed 16:10 frame', async (_name, ratioSvg) => {
   mocks.results.mockResolvedValue([{ name: 'Ratio', sample: { ...sample, svg: ratioSvg } }])
 
   const wrapper = mount(GroupDetectionView)
   await flushPromises()
 
-  const figure = wrapper.get('figure.detection-sample')
-  const image = figure.get('img')
-  expect(figure.classes()).toEqual(expect.arrayContaining(['min-w-0', 'overflow-hidden']))
-  expect(image.classes()).toEqual(expect.arrayContaining(['h-auto', 'max-h-96', 'w-auto', 'max-w-full', 'object-contain']))
-  expect(image.classes()).not.toContain('aspect-[4/3]')
-  expect(image.classes()).not.toContain('w-full')
-  expect(image.attributes('style')).toContain(`aspect-ratio: ${ratio}`)
+  const previewControl = wrapper.get('button.detection-sample')
+  const image = previewControl.get('img')
+  expect(previewControl.classes()).toEqual(expect.arrayContaining(['aspect-[16/10]', 'overflow-hidden', 'focus-visible:ring-2']))
+  expect(image.classes()).toContain('object-contain')
+})
+
+it('waits for Play in reduced-motion mode and keeps Replay focused after activation', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  mocks.results.mockResolvedValue([{ name: 'Preview', sample }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  await openPreview(wrapper)
+  await flushPromises()
+  expect(dialog().get('img').attributes('src')).toBe(coverURL)
+  expect(imageURLs.size).toBe(0)
+  const play = dialog().get<HTMLButtonElement>('.modal-footer button')
+  expect(play.text()).toBe('channelDetection.playAnimation')
+  play.element.focus()
+  await play.trigger('click')
+  expect(play.text()).toBe('channelDetection.replayAnimation')
+  expect(document.activeElement).toBe(play.element)
+  expect(dialog().get('img').attributes('src')).toMatch(/^blob:/)
+})
+
+it('keeps the text entry usable if a static cover cannot be decoded', async () => {
+  vi.mocked(HTMLImageElement.prototype.decode).mockRejectedValue(new Error('Unsupported image'))
+  mocks.results.mockResolvedValue([{ name: 'Preview', sample }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  expect(wrapper.find('button.detection-sample img').exists()).toBe(false)
+  expect(wrapper.get('button.detection-sample').text()).toBe('channelDetection.coverUnavailable')
+  expect(imageURLs.size).toBe(0)
+  await openPreview(wrapper)
+  await dialog().get('.modal-footer button').trigger('click')
+  expect(dialog().get('img').attributes('src')).toMatch(/^blob:/)
+})
+
+it('keeps the active image on an identical sample refresh even if its review changes', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  mocks.results.mockResolvedValueOnce([{ name: 'Guest preview', sample }])
+    .mockResolvedValueOnce([{ name: 'Guest preview', sample: { ...sample }, latest_review: { status: 'review_failed', checked_at: checkedAt } }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  await openPreview(wrapper)
+  const image = dialog().get('img')
+  const url = image.attributes('src')
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  expect(mocks.results).toHaveBeenCalledTimes(2)
+  expect(dialog().get('img').element).toBe(image.element)
+  expect(image.attributes('src')).toBe(url)
+})
+
+it.each([
+  ['sample ID', { sample_id: 'sample-2' }, true],
+  ['sample timestamp', { sample: { ...sample, checked_at: checkedAt } }, true],
+  ['SVG content', { sample: { ...sample, svg: svg.replace('r="1"', 'r="2"') } }, true],
+  ['group ID', { group_id: 2 }, true],
+  ['group name', { name: 'Other' }, false],
+  ['a running detection', { latest_review: { status: 'running', checked_at: checkedAt } }, false],
+  ['failed detection', { latest_review: { status: 'detection_failed', checked_at: checkedAt } }, false],
+  ['missing sample', { sample: undefined }, false],
+])('closes the preview on refresh for %s and focuses the results', async (_reason, change, keepsOpener) => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const group = { name: 'Preview', sample, group_id: 1, sample_id: 'sample-1' }
+  mocks.results.mockResolvedValueOnce([group]).mockResolvedValueOnce([{ ...group, ...change }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  const opener = await openPreview(wrapper)
+  expect(dialog().exists()).toBe(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  await new Promise(resolve => setTimeout(resolve, 250))
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(opener.isConnected).toBe(keepsOpener)
+  expect(document.activeElement).toBe(wrapper.get('section').element)
+})
+
+it.each(['public closure', 'identity switch', 'another tab login'])('closes and releases the image on %s', async reason => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const auth = signIn()
+  mocks.results.mockResolvedValueOnce([{ name: 'Preview', sample }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  await openPreview(wrapper)
+  const url = dialog().get('img').attributes('src')
+  if (reason === 'identity switch') {
+    mocks.results.mockResolvedValueOnce([{ name: 'Preview', sample }])
+    auth.user = { ...auth.user!, id: 42 }
+  } else if (reason === 'another tab login') {
+    advanceStoredLogin()
+    window.dispatchEvent(new StorageEvent('storage', { key: 'auth_login_generation' }))
+  } else {
+    mocks.results.mockRejectedValueOnce({ status: 404 })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  await flushPromises()
+  await new Promise(resolve => setTimeout(resolve, 250))
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(document.activeElement).toBe(wrapper.get('section').element)
+  expect(imageURLs.has(url)).toBe(false)
+})
+
+it('hands an invalidated preview focus to the results after an upper dialog closes', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const originalGroup = { name: 'Stacked preview', group_id: 1, sample_id: 'sample-1', sample }
+  mocks.results.mockResolvedValueOnce([originalGroup]).mockResolvedValueOnce([{
+    ...originalGroup,
+    sample: { ...sample, checked_at: checkedAt },
+  }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  const opener = await openPreview(wrapper)
+  const lowerPanel = dialog().element
+  const upperDialog = mount(BaseDialog, {
+    attachTo: document.body,
+    props: { show: true, title: 'Compliance' },
+    slots: { default: '<button>Confirm</button>' },
+  })
+  await flushPromises()
+  const upperPanel = document.querySelector('[role="dialog"]:last-child')
+  const upperFocused = document.activeElement
+  expect(upperPanel?.contains(upperFocused)).toBe(true)
+
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect(lowerPanel.isConnected).toBe(false))
+  expect(document.activeElement).toBe(upperFocused)
+
+  await upperDialog.setProps({ show: false })
+  expect(document.activeElement).toBe(wrapper.get('section').element)
+  expect(opener.isConnected).toBe(true)
+  await vi.waitFor(() => expect(upperPanel?.isConnected).toBe(false))
+})
+
+it('returns to the original preview button when the lower dialog is manually closed', async () => {
+  mocks.results.mockResolvedValue([{ name: 'Stacked preview', sample }])
+  const wrapper = mount(GroupDetectionView, { attachTo: document.body })
+  await flushPromises()
+  const opener = await openPreview(wrapper)
+  const lowerPanel = dialog()
+  const lowerCloseButton = lowerPanel.get('[aria-label="common.closeDialog"]')
+  const upperDialog = mount(BaseDialog, {
+    attachTo: document.body,
+    props: { show: true, title: 'Compliance' },
+    slots: { default: '<button>Confirm</button>' },
+  })
+  await flushPromises()
+  const upperFocused = document.activeElement
+  const upperPanel = new DOMWrapper(document.body).get('[role="dialog"]:last-child')
+  expect(upperPanel.get('h3').text()).toBe('Compliance')
+  expect(upperPanel.element.contains(upperFocused)).toBe(true)
+
+  await lowerCloseButton.trigger('click')
+  await vi.waitFor(() => expect(lowerPanel.element.isConnected).toBe(false))
+  expect(document.activeElement).toBe(upperFocused)
+  await upperDialog.setProps({ show: false })
+  expect(document.activeElement).toBe(opener)
+  await vi.waitFor(() => expect(upperPanel.element.isConnected).toBe(false))
 })

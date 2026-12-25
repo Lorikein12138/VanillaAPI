@@ -68,6 +68,10 @@ function topDialog() {
   }
   return top
 }
+
+export function hasOpenDialog() {
+  return Boolean(topDialog())
+}
 </script>
 
 <script setup lang="ts">
@@ -89,6 +93,7 @@ type DialogWidth = 'narrow' | 'normal' | 'wide' | 'extra-wide' | 'full'
 interface Props {
   show: boolean
   title: string
+  focusTargetOnClose?: HTMLElement | null
   descriptionId?: string
   width?: DialogWidth
   closeOnEscape?: boolean
@@ -158,7 +163,7 @@ const updateScrollLock = (isOpen: boolean) => {
 
 function closeDialog() {
   const wasTop = isTopDialog()
-  const opener = dialog.opener
+  const opener = props.focusTargetOnClose?.isConnected ? props.focusTargetOnClose : dialog.opener
   const closingPanel = dialog.panel()
   dialog.opener = null
   updateScrollLock(false)
