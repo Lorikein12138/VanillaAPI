@@ -56,6 +56,8 @@ func TestChannelDetectionCrocodileScoring(t *testing.T) {
 		want   channelDetectionQuality
 	}{
 		{"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip", detectionQualityNormal},
+		{"coherent,long,tail,pair,joined,pedal,seen,mounted,both,free", detectionQualityNormal},
+		{"coherent,long,tail,pair,joined,pedal,seen,mounted,dangle,grip", detectionQualitySuspected},
 		{"missing,long,tail,pair,joined,pedal,seen,mounted,both,grip", detectionQualityObvious},
 		{"coherent,long,unclear,pair,joined,pedal,seen,mounted,both,grip", detectionQualitySuspected},
 	} {
@@ -68,6 +70,8 @@ func TestChannelDetectionCrocodileScoring(t *testing.T) {
 		require.NotNil(t, score.Subscores.Crocodile)
 	}
 	_, err := detectionCrocodileVisionQuality(t.Context(), detectionVisionOpenAI, "coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip")
+	require.ErrorIs(t, err, errDetectionVisionResponse)
+	_, err = detectionCrocodileVisionQuality(t.Context(), detectionVisionOpenAI, "coherent,long,tail,pair,joined,pedal,seen,mounted,unsupported,grip")
 	require.ErrorIs(t, err, errDetectionVisionResponse)
 }
 
