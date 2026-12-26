@@ -59,13 +59,22 @@ func TestChannelDetectionMarkObviousUsesCurrentSampleCAS(t *testing.T) {
 		latest.Samples = make(map[int64]*ChannelDetectionSample)
 	}
 	latest.Proofs = make(map[int64]ChannelDetectionProof)
-	latest.Samples[1] = &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "generated", SVG: testDetectionSVG,
+	const historicalSVG = `<svg><circle r="12"><animate attributeName="r" from="12" to="20" dur="1s"/></circle></svg>`
+	latest.Samples[1] = &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "generated", Subject: detectionCrocodileSubject, SVG: historicalSVG,
 		Review:         &ChannelDetectionReview{CheckedAt: time.Now().UTC(), Status: detectionReviewReviewing},
 		VisionEvidence: &detectionVisionEvidence{}, VisionFailure: detectionVisionTimeout}
 	latest.Proofs[1] = ChannelDetectionProof{SampleID: sampleID}
+	latest.Images = map[int64]channelDetectionImage{1: {Model: "gpt-6.2-sol", ChannelDetectionSample: *latest.Samples[1]}}
 	encoded, err := json.Marshal(latest)
 	require.NoError(t, err)
 	require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(encoded)))
+
+	groups, err := s.PublicGroups(ctx)
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.NotNil(t, groups[0].Sample)
+	require.Equal(t, detectionCrocodileSubject, groups[0].Sample.Subject)
+	require.True(t, detectionSVGHasAnimation(groups[0].Sample.SVG))
 
 	review, err := s.MarkObvious(ctx, 1, "gpt-6.2-sol", sampleID)
 	require.NoError(t, err)

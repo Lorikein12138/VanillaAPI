@@ -61,7 +61,7 @@ func testChannelDetectionVisionQueueRecovery(t *testing.T, firstReply func() (*h
 			if calls.Add(1) == 1 {
 				return firstReply()
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(t.Context(), s.cfg))
 	s.tickAndWait(t.Context(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) }))
@@ -80,7 +80,7 @@ func testChannelDetectionVisionQueueRecovery(t *testing.T, firstReply func() (*h
 	groups, err = next.PublicGroups(ctx)
 	require.NoError(t, err)
 	require.Equal(t, detectionReviewComplete, groups[0].LatestReview.Status)
-	require.Equal(t, detectionQualitySuspected, groups[0].LatestReview.Final)
+	require.Equal(t, detectionQualityNormal, groups[0].LatestReview.Final)
 }
 
 func TestChannelDetectionVisionRequestDeadline(t *testing.T) {
@@ -109,7 +109,7 @@ func TestChannelDetectionVisionRequestDeadline(t *testing.T) {
 				if err := req.Context().Err(); err != nil {
 					return nil, err
 				}
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
 			}),
 		}
 		require.NoError(t, s.Save(ctx, s.cfg))
@@ -123,14 +123,14 @@ func TestChannelDetectionVisionRequestDeadline(t *testing.T) {
 		require.Len(t, groups, 1)
 		require.NotNil(t, groups[0].LatestReview)
 		require.Equal(t, detectionReviewComplete, groups[0].LatestReview.Status)
-		require.Equal(t, detectionQualitySuspected, groups[0].LatestReview.Final)
+		require.Equal(t, detectionQualityNormal, groups[0].LatestReview.Final)
 	})
 }
 
 func TestChannelDetectionGeminiQueue(t *testing.T) {
 	const limited = `{"candidates":[{"finishReason":"MAX_TOKENS"}]}`
 	const invalid = `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"private-answer"}]}}]}`
-	const valid = `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}]}}]}`
+	const valid = `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}]}}]}`
 	for _, tc := range []struct {
 		name    string
 		replies []string
@@ -270,7 +270,7 @@ func TestChannelDetectionVisionSharedSlot(t *testing.T) {
 			case <-request.Context().Done():
 				return nil, request.Context().Err()
 			}
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,tail,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"choices":[{"finish_reason":"stop","message":{"content":"coherent,long,sag,pair,joined,pedal,seen,mounted,both,grip"}}]}`))}, nil
 		})}
 	require.NoError(t, s.Save(ctx, s.cfg))
 	s.worker, s.gateway = ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeDetectionSVG(t, w) })

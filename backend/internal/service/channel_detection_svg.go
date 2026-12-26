@@ -47,6 +47,14 @@ func sanitizeDetectionSVG(input string) string {
 }
 
 func parseDetectionSVG(input string) (string, string) {
+	return parseDetectionDrawing(input, false)
+}
+
+func parseStaticDetectionSVG(input string) (string, string) {
+	return parseDetectionDrawing(input, true)
+}
+
+func parseDetectionDrawing(input string, staticOnly bool) (string, string) {
 	input = strings.TrimSpace(input)
 	if len(input) > detectionSVGMaxBytes {
 		return "", "svg_policy"
@@ -59,6 +67,9 @@ func parseDetectionSVG(input string) (string, string) {
 	}
 	var documentCSS string
 	if !strings.HasPrefix(input, "<svg") && !strings.HasPrefix(input, "<?xml") && !strings.HasPrefix(input, "<!DOCTYPE svg") {
+		if staticOnly {
+			return "", "svg_xml"
+		}
 		drawing, styles, selectors, ok := extractDetectionSVG(input)
 		if !ok {
 			return "", "svg_xml"
@@ -73,7 +84,7 @@ func parseDetectionSVG(input string) (string, string) {
 	in := xml.NewDecoder(strings.NewReader(input))
 	var output strings.Builder
 	out := xml.NewEncoder(&output)
-	depth, nodes, metadataNodes := 0, 0, 0
+	depth, nodes, omittedNodes := 0, 0, 0
 	var decorations detectionSVGDecorations
 	hasShape := false
 
@@ -104,6 +115,29 @@ func parseDetectionSVG(input string) (string, string) {
 			parent := ""
 			if depth > 0 {
 				parent = parents[depth-1]
+			}
+			if staticOnly {
+				switch tag {
+				case "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+					"defs", "linearGradient", "radialGradient", "stop", "title", "desc":
+				case "animate", "animateTransform", "animateMotion", "set":
+					// Drop motion before interpreting its attributes. The base
+					// drawing still goes through the normal SVG safety checks.
+					text, err := readDetectionElementText(in)
+					if err != nil || strings.TrimSpace(text) != "" {
+						return "", "svg_policy"
+					}
+					omittedNodes++
+					continue
+				default:
+					return "", detectionRejectedElement(tag)
+				}
+				for _, attr := range elem.Attr {
+					switch attr.Name.Local {
+					case "style", "class", "filter":
+						return "", "svg_attribute"
+					}
+				}
 			}
 			if detectionSVGAnimationTag(parent) {
 				return "", "svg_policy"
@@ -137,7 +171,7 @@ func parseDetectionSVG(input string) (string, string) {
 				if _, err := readDetectionElementText(in); err != nil {
 					return "", "svg_metadata"
 				}
-				metadataNodes++
+				omittedNodes++
 				continue
 			}
 			if tag == "style" {
@@ -214,10 +248,13 @@ func parseDetectionSVG(input string) (string, string) {
 			return "", "svg_policy"
 		}
 	}
+	if staticOnly && !hasShape {
+		return "", "svg_policy"
+	}
 	if !decorations.valid(hasShape) {
 		return "", "svg_decoration"
 	}
-	if nodes-metadataNodes < 2 || depth != 0 || out.Flush() != nil || output.Len() > detectionSVGMaxBytes {
+	if nodes-omittedNodes < 2 || depth != 0 || out.Flush() != nil || output.Len() > detectionSVGMaxBytes {
 		return "", "svg_policy"
 	}
 	if reason := validateDetectionResources(output.String()); reason != "" {

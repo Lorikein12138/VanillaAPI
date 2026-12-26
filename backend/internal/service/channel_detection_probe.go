@@ -399,11 +399,11 @@ func detectionResponseText(body []byte) (string, error) {
 const (
 	detectionPelicanOutputLimit = 4096
 	detectionPelicanTimeout     = 5 * time.Minute
-	detectionPelicanPrompt      = "请只生成单个、自包含的 SVG 文档，绘制一幅鳄鱼骑自行车的 2D 动画。首帧须有可见的完整鳄鱼和自行车，后续帧可平滑循环运动。只输出 SVG；可以用简单 HTML 包裹，但 SVG 内须完整包含所有绘图和动画。优先使用 SVG 元素的内联绘图属性和 SMIL animate/animateTransform；如需样式，仅用简单标签、class 或 id 选择器。不要依赖 HTML 外层样式，不要使用脚本、事件处理器、外部资源、外链、外部图片、iframe 或 foreignObject。"
+	detectionPelicanPrompt      = "Draw a recognizable pelican riding a bicycle. Return only one complete SVG with root <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 360'>. Use under 40 shapes, only g/path/rect/circle/ellipse/line/polyline/polygon. Use numeric coordinates, d, points, solid hex/none fill and stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity. Close every tag. No prose, Markdown, style/class, text, filters, references, embedded assets or animation."
 )
 
 func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, selection ChannelDetectionSelection, isCurrent func(context.Context) bool, budget *detectionRoundBudget) *ChannelDetectionSample {
-	result := &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "untested", Subject: detectionCrocodileSubject}
+	result := &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "untested"}
 	if ctx.Err() != nil {
 		return result
 	}
@@ -411,7 +411,7 @@ func (s *ChannelDetection) runSample(ctx context.Context, gateway http.Handler, 
 	var category string
 	result.localDrawingRejected = detectionDrawingPresent(answer)
 	if err == nil || (errors.Is(err, errDetectionTimeout) && answer != "") {
-		result.SVG, category = parseDetectionSVG(answer)
+		result.SVG, category = parseStaticDetectionSVG(answer)
 		if result.SVG != "" {
 			result.Pelican = "generated"
 			result.localDrawingRejected = false
