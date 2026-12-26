@@ -350,18 +350,18 @@ func TestDuplicateAccountReturnsExistingCopyForSameOperationKey(t *testing.T) {
 	require.NotEmpty(t, first.Extra[duplicateAccountOperationIDExtraKey])
 }
 
-func TestNewAccountVideoUpstreamDiscoveryDisabled(t *testing.T) {
-	for _, raw := range []string{"https://www.cctq.ai/v1", "https://api.fluxtoken.ai/v1"} {
-		input := &CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": raw}, ProbeEnabled: new(true), GroupSyncEnabled: new(true)}
+func TestNewAccountVideoUpstreamDiscoveryUsesAccountSettings(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		input := &CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://video-relay.example.invalid/v1"}, ProbeEnabled: &enabled, GroupSyncEnabled: &enabled}
 		account, err := buildAccountForCreate(input, map[string]any{OpenAIVideoGenerationsEnabledKey: true})
 		require.NoError(t, err)
 		require.Equal(t, true, account.Extra[OpenAIVideoGenerationsEnabledKey])
-		require.NotContains(t, account.Extra, UpstreamBillingProbeEnabledExtraKey)
-		require.NotContains(t, account.Extra, UpstreamBillingGroupSyncEnabledExtraKey)
+		if enabled {
+			require.Equal(t, true, account.Extra[UpstreamBillingProbeEnabledExtraKey])
+			require.Equal(t, true, account.Extra[UpstreamBillingGroupSyncEnabledExtraKey])
+		} else {
+			require.NotContains(t, account.Extra, UpstreamBillingProbeEnabledExtraKey)
+			require.NotContains(t, account.Extra, UpstreamBillingGroupSyncEnabledExtraKey)
+		}
 	}
-	input := &CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://sub2api.example.invalid"}, ProbeEnabled: new(true), GroupSyncEnabled: new(true)}
-	account, err := buildAccountForCreate(input, nil)
-	require.NoError(t, err)
-	require.Equal(t, true, account.Extra[UpstreamBillingProbeEnabledExtraKey])
-	require.Equal(t, true, account.Extra[UpstreamBillingGroupSyncEnabledExtraKey])
 }
