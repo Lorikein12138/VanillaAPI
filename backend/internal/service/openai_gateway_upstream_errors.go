@@ -269,6 +269,27 @@ func (s *OpenAIGatewayService) shouldFailoverUpstreamError(statusCode int) bool 
 	}
 }
 
+func isChannelDetectionResponsesTransient400(status int, body []byte) bool {
+	if status != http.StatusBadRequest || !gjson.ValidBytes(body) {
+		return false
+	}
+	upstreamErr := gjson.GetBytes(body, "error")
+	message := strings.TrimSpace(upstreamErr.Get("message").String())
+	if !strings.EqualFold(strings.TrimSpace(upstreamErr.Get("type").String()), "upstream_error") ||
+		!strings.HasPrefix(strings.ToLower(message), "upstream service temporarily unavailable, please retry") ||
+		strings.TrimSpace(upstreamErr.Get("code").String()) != "" ||
+		strings.TrimSpace(upstreamErr.Get("param").String()) != "" {
+		return false
+	}
+	if hit, _, _ := detectOpenAICyberPolicy(body); hit {
+		return false
+	}
+	if hit, _, _, _, _ := DetectOpenAIUpstreamSafetyRefusal(status, body); hit {
+		return false
+	}
+	return !isOpenAIContextWindowError(message, body)
+}
+
 func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Account, statusCode int, upstreamMsg string, upstreamBody []byte) bool {
 	// cyber_policy is request-scoped even when an intermediary wraps the
 	// provider response in a retryable 5xx status. Never punish or rotate the

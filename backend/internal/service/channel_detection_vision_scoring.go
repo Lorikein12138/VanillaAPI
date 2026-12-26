@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	detectionVisionRulesVersion = "pelican-riding-v5"
+	detectionVisionRulesVersion = "pelican-riding-v6"
 	detectionVisionMaxScore     = 30
 	detectionVisionSuspectedMin = 14 // All ten observations unclear.
 	detectionVisionNormalMin    = 25 // A staggered riding pose and reach with indistinct drive.
@@ -23,7 +23,7 @@ Report these ten observations in order:
 6. drive: Locate the crank centre between the wheels independently of the feet. pedal = a distinct offset foot support or an identifiable crank end under a sole; crank = visible centre disc or crank mechanism without clear offset support; absent = clearly no drive; unclear otherwise. A frame junction, fork, polygon foot or line crossing a foot is not enough. The offset support must be identifiable independently of the foot and frame.
 7. bar: seen = recognizable steering stem and handlebar, even a short stroke; absent = clearly missing; unclear otherwise. A frame corner alone is not a handlebar.
 8. mount: mounted = supported in the rider area by saddle, seatpost, frame or credible standing pedal support; apart = clearly off the bike or floating; unclear = uncertain support or projected overlap alone.
-9. legs: Trace each leg from the torso to its own foot. both = two soles supported on offset pedals; one = exactly one sole supported there while the other is visibly unsupported; one_hidden = one sole supported there while the other is hidden, simplified or cannot be verified. A foot crossing or resting on a frame rail, disc or hub alone is not pedal contact. Do not award one, one_hidden or both unless the required sole or soles and separate pedals can be traced to the same contact points. cycling = contact is indistinct but two articulated legs end in staggered positions around the crank, e.g. one foot forward and down, the other back and up. Mere proximity is insufficient. dangle = unsupported feet, including legs trailing together toward the front fork or ending in midair above the crank; perch = both feet visibly supported high on the frame or saddle; hidden = neither foot can be verified because of occlusion; unclear = ambiguous endpoints or omitted feet.
+9. legs: Trace each leg from the torso to its own foot and trace each pedal outward from the crank. both = two distinct soles visibly supported by separate, offset pedals; one = exactly one such contact and the other foot visibly unsupported; one_hidden = exactly one such contact and the other foot obscured or unverifiable. A foot crossing a frame rail or ending at the crank disc is not pedal contact. When neither contact can be confirmed, use cycling first if two articulated legs end clearly staggered around the crank, such as one foot forward and down and the other back and up. Otherwise use dangle if at least one visible foot ends in the crank or pedal area with indistinct contact; the other foot may be obscured. unsupported requires both feet to be visibly away from the pedal area, such as trailing together toward the front fork or hanging well above the crank. perch = both feet visibly supported high on the frame or saddle; hidden = neither foot can be verified because of occlusion; unclear = ambiguous endpoints or omitted feet.
 10. wing: Trace from torso toward the top of the steering stem. grip = a continuous wing or forelimb touches the handlebar, even just a wing tip; reach = continuous extension to the steering area with indistinct contact, including a partly covered grip; free = visibly folded against the body, hanging or well short of the bar; unclear = hidden, projected overlap alone or ambiguous. Check for a second steering limb even if one wing is folded. If the handlebar is visibly separated from every limb and the bird is hunched over the middle of the frame, report free. Before returning, re-check the torso, pedal contact and wing independently; avoid interpreting a static bird on a frame as riding.
 
 Return exactly ten lowercase values in bird,bill,pouch,wheels,frame,drive,bar,mount,legs,wing order, separated by ASCII commas. No labels, scores, grades, markup or explanation.`
@@ -82,11 +82,15 @@ var detectionVisionPoints = [...]map[string]int{
 	{"pedal": 3, "crank": 2, "unclear": 1, "absent": 0},
 	{"seen": 2, "unclear": 1, "absent": 0},
 	{"mounted": 4, "unclear": 2, "apart": 0},
-	{"both": 5, "one": 4, "one_hidden": 4, "cycling": 3, "hidden": 2, "unclear": 2, "dangle": 0, "perch": 0},
+	{"both": 5, "one": 4, "one_hidden": 4, "cycling": 3, "hidden": 2, "unclear": 2, "dangle": 0, "perch": 0, "unsupported": 0},
 	{"grip": 4, "reach": 3, "unclear": 2, "free": 0},
 }
 
 func detectionVisionQuality(ctx context.Context, protocol, answer string) (detectionVisionScore, error) {
+	return scoreDetectionRidingPose(ctx, protocol, answer, detectionVisionRulesVersion)
+}
+
+func scoreDetectionRidingPose(ctx context.Context, protocol, answer, rulesVersion string) (detectionVisionScore, error) {
 	fields := strings.SplitN(answer, ",", len(detectionVisionPoints)+1)
 	if len(fields) != len(detectionVisionPoints) {
 		return detectionVisionScore{}, invalidDetectionVisionResponse(ctx, protocol, "unexpected_verdict")
@@ -95,7 +99,7 @@ func detectionVisionQuality(ctx context.Context, protocol, answer string) (detec
 	for i := range fields {
 		fields[i] = strings.TrimSpace(fields[i])
 		value, ok := detectionVisionPoints[i][fields[i]]
-		if !ok {
+		if !ok || (rulesVersion == detectionCrocodileRulesVersion && fields[i] == "unsupported") {
 			return detectionVisionScore{}, invalidDetectionVisionResponse(ctx, protocol, "unexpected_verdict")
 		}
 		points[i] = value
@@ -112,14 +116,14 @@ func detectionVisionQuality(ctx context.Context, protocol, answer string) (detec
 		Action:   points[5] + points[8],
 	}
 	raw := scores.Pelican + scores.Bicycle + scores.Controls + scores.Support + scores.Action
-	cap, reason := detectionVisionScoreCap(observed)
+	cap, reason := detectionVisionScoreCap(observed, rulesVersion == detectionVisionRulesVersion)
 	return detectionVisionScore{
-		RulesVersion: detectionVisionRulesVersion, Observations: observed, Subscores: scores,
+		RulesVersion: rulesVersion, Observations: observed, Subscores: scores,
 		RawScore: raw, ScoreCap: cap, CapReason: reason, FinalScore: min(raw, cap),
 	}, nil
 }
 
-func detectionVisionScoreCap(o detectionVisionObservations) (int, string) {
+func detectionVisionScoreCap(o detectionVisionObservations, pelican bool) (int, string) {
 	footContact := o.Legs == "one" || o.Legs == "one_hidden" || o.Legs == "both"
 	pedaling := o.Drive == "pedal" && footContact
 	// Hard contradictions take priority over ambiguous evidence elsewhere.
@@ -129,6 +133,8 @@ func detectionVisionScoreCap(o detectionVisionObservations) (int, string) {
 		return detectionVisionSuspectedMin - 1, "missing_core_evidence"
 	case o.Legs == "perch":
 		return detectionVisionSuspectedMin - 1, "perching"
+	case o.Legs == "unsupported":
+		return detectionVisionSuspectedMin - 1, "unsupported_feet"
 	case o.Legs == "dangle" && (o.Bar == "absent" || o.Wing == "free"):
 		return detectionVisionSuspectedMin - 1, "unsupported_feet_without_steering"
 	case (o.Bill == "short" || o.Pouch == "flat") && !pedaling && o.Wing == "free":
@@ -144,12 +150,16 @@ func detectionVisionScoreCap(o detectionVisionObservations) (int, string) {
 		return detectionVisionNormalMin - 1, "single_foot_unconfirmed_steering"
 	case o.Bar != "seen":
 		return detectionVisionNormalMin - 1, "unconfirmed_handlebar"
+	case pelican && o.Legs == "both" && o.Wing == "free":
+		return detectionVisionNormalMin - 1, "unconfirmed_steering"
 	}
 
 	// When pedal contact is obscured, look for independent steering evidence.
 	steering := o.Wing == "grip" || o.Wing == "reach"
 	ridingPose := steering && ((o.Legs == "cycling" && o.Drive != "absent") || (footContact && o.Drive == "crank"))
-	coasting := o.Legs == "hidden" && o.Drive == "pedal" && o.Wing == "grip"
+	// A firm grip and distinct pedal can support a static pelican pose when
+	// a foot is visible near the drive but its contact is not traceable.
+	coasting := (o.Legs == "hidden" || (pelican && o.Legs == "dangle")) && o.Drive == "pedal" && o.Wing == "grip"
 	if !pedaling && !ridingPose && !coasting {
 		return detectionVisionNormalMin - 1, "unconfirmed_pedaling"
 	}
@@ -216,11 +226,10 @@ func detectionCrocodileVisionQuality(ctx context.Context, protocol, answer strin
 	}
 	// The shared riding geometry and evidence thresholds have identical point
 	// weights. Map just the species-specific traits for scoring.
-	score, err := detectionVisionQuality(ctx, protocol, strings.Join(fields, ","))
+	score, err := scoreDetectionRidingPose(ctx, protocol, strings.Join(fields, ","), detectionCrocodileRulesVersion)
 	if err != nil {
 		return score, err
 	}
-	score.RulesVersion = detectionCrocodileRulesVersion
 	o := &score.Observations
 	o.Crocodile, o.Snout, o.Tail, o.Forelimb = o.Bird, o.Bill, tail, o.Wing
 	o.Bird, o.Bill, o.Pouch, o.Wing = "", "", "", ""

@@ -726,6 +726,127 @@ func TestChannelDetectionOpenAIAndAnthropicWireForwarding(t *testing.T) {
 	}
 }
 
+func TestChannelDetectionNativeResponsesTransient400Failover(t *testing.T) {
+	const transient = `{"error":{"message":"Upstream service temporarily unavailable, please retry. Other lines were tried automatically and also failed; not related to your account.","type":"upstream_error"}}`
+	for _, tc := range []struct {
+		name, response string
+		ordinary       bool
+		failover       bool
+		secondSucceeds bool
+		safetyMark     bool
+	}{
+		{name: "switch and complete", response: transient, failover: true, secondSucceeds: true},
+		{name: "two failures exhaust budget", response: transient, failover: true},
+		{name: "ordinary request", response: transient, ordinary: true},
+		{name: "wrong error type", response: `{"error":{"type":"invalid_request_error","message":"Upstream service temporarily unavailable, please retry"}}`},
+		{name: "invalid parameter", response: `{"error":{"type":"upstream_error","message":"Invalid parameter max_output_tokens"}}`},
+		{name: "echoed phrase", response: `{"error":{"type":"upstream_error","message":"Invalid input: Upstream service temporarily unavailable, please retry"}}`},
+		{name: "cyber policy takes precedence", response: `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable, please retry","code":"cyber_policy"}}`},
+		{name: "moderation rejection takes precedence", response: `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable, please retry","code":"moderation_blocked"}}`, safetyMark: true},
+		{name: "nested safety refusal takes precedence", response: `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable, please retry"},"response":{"incomplete_details":{"reason":"content_filter"}}}`, safetyMark: true},
+		{name: "context overflow takes precedence", response: `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable, please retry","code":"context_length_exceeded"}}`},
+		{name: "nested context overflow takes precedence", response: `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable, please retry"},"response":{"error":{"code":"context_length_exceeded"}}}`},
+		{name: "parameter error takes precedence", response: `{"error":{"type":"upstream_error","message":"Upstream service temporarily unavailable, please retry","param":"max_output_tokens"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newDetectionFixture(t)
+			s.groupRows[1].Platform = PlatformOpenAI
+			var physical atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				attempt := physical.Add(1)
+				if attempt == 2 && req.Header.Get("Authorization") != "Bearer second-fixture-key" {
+					t.Error("fallback must use the second account")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if attempt == 2 && tc.secondSucceeds {
+					_, _ = io.WriteString(w, `{"id":"resp_probe","status":"completed","model":"gpt-6.2-sol","usage":{"input_tokens":10,"output_tokens":5},"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}`)
+					return
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer server.Close()
+
+			upstream := &detectionLoopbackUpstream{client: server.Client(), url: server.URL}
+			repo := &detectionAccountRepo{}
+			svc := &OpenAIGatewayService{cfg: &config.Config{}, httpUpstream: upstream, accountRepo: repo}
+			gateway := gin.New()
+			gateway.POST("/v1/responses", func(c *gin.Context) {
+				if !tc.ordinary {
+					_, ok := ChannelDetectionIngress(c.Request)
+					require.True(t, ok)
+				}
+				body, err := io.ReadAll(c.Request.Body)
+				require.NoError(t, err)
+				requestmodel.ResetRequestBody(c.Request, body)
+				keys := []string{"first-fixture-key", "second-fixture-key", "third-fixture-key"}
+				for i, key := range keys {
+					account := detectionTestAccount(PlatformOpenAI)
+					account.ID += int64(i)
+					account.Credentials = map[string]any{
+						"api_key": key, "pool_mode": true,
+						"pool_mode_retry_status_codes": []any{float64(http.StatusBadRequest)},
+					}
+					account.Extra = map[string]any{openai_compat.ExtraKeyResponsesSupported: true}
+					repo.fresh = account
+					result, err := svc.Forward(c.Request.Context(), c, account, body)
+					if tc.secondSucceeds && i == 1 {
+						require.NoError(t, err)
+						require.NotNil(t, result)
+						return
+					}
+					require.Nil(t, result)
+					if i == 2 {
+						require.ErrorIs(t, err, errDetectionBudget)
+						c.Status(http.StatusBadGateway)
+						return
+					}
+					var failover *UpstreamFailoverError
+					if !tc.failover {
+						require.Error(t, err)
+						require.False(t, errors.As(err, &failover))
+						require.True(t, c.Writer.Written())
+						if tc.name == "cyber policy takes precedence" {
+							require.NotNil(t, GetOpsCyberPolicy(c))
+						}
+						if tc.safetyMark {
+							require.NotNil(t, GetOpsOpenAISafety(c))
+						}
+						return
+					}
+					require.ErrorAs(t, err, &failover)
+					require.Equal(t, http.StatusBadRequest, failover.StatusCode)
+					require.True(t, failover.ShouldRetryNextAccount())
+					require.False(t, failover.RetryableOnSameAccount)
+					require.False(t, failover.ShouldReportAccountScheduleFailure())
+					require.False(t, c.Writer.Written())
+				}
+			})
+			if tc.ordinary {
+				rec := httptest.NewRecorder()
+				gateway.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/responses",
+					strings.NewReader(`{"model":"gpt-6.2-sol","input":"hi","max_output_tokens":4096,"stream":false}`)))
+				require.EqualValues(t, 1, physical.Load())
+				return
+			}
+			budget := &detectionRoundBudget{reserve: func(context.Context, *Group) (bool, error) { return true, nil }}
+			answer, err := s.probe(t.Context(), gateway, s.cfg.Groups[0], detectionPelicanPrompt, detectionPelicanOutputLimit, detectionTestCurrent, budget)
+			if tc.secondSucceeds {
+				require.NoError(t, err)
+				require.Equal(t, "ok", answer)
+			} else {
+				require.ErrorIs(t, err, errDetectionHTTP)
+			}
+			wantSends := 1
+			if tc.failover {
+				wantSends = 2
+			}
+			require.Equal(t, wantSends, budget.sends)
+			require.EqualValues(t, wantSends, physical.Load())
+		})
+	}
+}
+
 func TestChannelDetectionSingleRequestBoundsPhysicalRetries(t *testing.T) {
 	for _, retries := range []int{0, 1, 2} {
 		t.Run(fmt.Sprintf("%d_upstream_failures", retries), func(t *testing.T) {
