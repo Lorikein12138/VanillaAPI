@@ -137,7 +137,7 @@ func TestChannelDetectionRejectionDetails(t *testing.T) {
 	}
 }
 
-func TestChannelDetectionAnimationRequestAndPartialResponse(t *testing.T) {
+func TestChannelDetectionStaticRequestAndPartialResponse(t *testing.T) {
 	for _, tc := range []struct{ name, fields, status string }{
 		{"token limit", `"incomplete_details":{"reason":"max_output_tokens"},`, "completed"},
 		{"item incomplete", "", "incomplete"},
@@ -154,10 +154,8 @@ func TestChannelDetectionAnimationRequestAndPartialResponse(t *testing.T) {
 						Limit               int `json:"max_output_tokens"`
 					}
 					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
-					for _, instruction := range []string{"鳄鱼骑自行车", "单个", "自包含", "SVG", "首帧", "animateTransform", "脚本", "外部资源"} {
-						require.Contains(t, request.Input, instruction)
-					}
-					require.NotContains(t, request.Input, "不要有任何限制")
+					require.Contains(t, request.Input, "Draw a recognizable pelican riding a bicycle.")
+					require.Contains(t, request.Input, "embedded assets or animation.")
 					require.Equal(t, 4096, request.Limit)
 					require.Empty(t, request.Instructions)
 					<-r.Context().Done()
@@ -235,6 +233,11 @@ func TestChannelDetectionStandaloneDrawingRejections(t *testing.T) {
 		`<html><style>.panel .caption{fill:url(https://example.invalid/)}</style><svg><circle r="10"/></svg></html>`,
 		strings.TrimSuffix(detectionInertAnchorSVG, "</svg>"),
 		detectionInertAnchorSVG + detectionInertAnchorSVG,
+		`<svg><g/></svg>`,
+		`<svg><g><animateTransform attributeName="transform" type="translate" from="0 0" to="10 10" dur="1s"/></g></svg>`,
+		`<svg><circle r="10"><animate attributeName="r"><script/></animate></circle></svg>`,
+		`<svg><style>.wheel{animation:spin 1s infinite}@keyframes spin{to{transform:rotate(360deg)}}</style><rect class="wheel" width="50" height="10"/></svg>`,
+		`<svg><rect width="50" height="10" style="animation:spin 1s infinite"/></svg>`,
 	} {
 		s := newDetectionFixture(t)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

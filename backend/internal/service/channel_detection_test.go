@@ -339,8 +339,10 @@ func TestChannelDetectionTickPersistsOnlyPublicEvidence(t *testing.T) {
 		require.NoError(t, c.ShouldBindJSON(&body))
 		require.Equal(t, "gpt-6.2-sol", body.Model)
 		require.Equal(t, 4096, body.Limit)
-		require.Equal(t, detectionPelicanPrompt, body.Input)
-		writeDetectionSVG(t, c.Writer)
+		require.Equal(t, "Draw a recognizable pelican riding a bicycle. Return only one complete SVG with root <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 360'>. Use under 40 shapes, only g/path/rect/circle/ellipse/line/polyline/polygon. Use numeric coordinates, d, points, solid hex/none fill and stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity. Close every tag. No prose, Markdown, style/class, text, filters, references, embedded assets or animation.", body.Input)
+		// The static drawing remains usable even if the model emits unsupported motion.
+		_, err := fmt.Fprint(c.Writer, `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"<svg><circle r='12'><animate attributeName='r' begin='unsupported.click' from='12' to='20' dur='1s'/></circle></svg>"}]}]}`)
+		require.NoError(t, err)
 	})
 
 	s.tickAndWait(ctx, r)
@@ -351,6 +353,9 @@ func TestChannelDetectionTickPersistsOnlyPublicEvidence(t *testing.T) {
 	require.Len(t, groups, 1)
 	require.NotNil(t, groups[0].Sample)
 	require.Equal(t, "generated", groups[0].Sample.Pelican)
+	require.Empty(t, groups[0].Sample.Subject)
+	require.False(t, detectionSVGHasAnimation(groups[0].Sample.SVG))
+	require.NotContains(t, groups[0].Sample.SVG, "<animate")
 	require.Contains(t, groups[0].Sample.SVG, "<circle")
 	public, err := json.Marshal(groups)
 	require.NoError(t, err)
@@ -633,7 +638,15 @@ func TestChannelDetectionOpenAIAndAnthropicWireForwarding(t *testing.T) {
 				if got := gjson.GetBytes(body, "model").String(); got != "upstream-model" {
 					t.Errorf("mapped model = %q", got)
 				}
-				if bytes.Contains(body, []byte(`"instructions"`)) || !bytes.Contains(body, []byte(detectionPelicanPrompt)) {
+				prompt := gjson.GetBytes(body, "input").String()
+				if platform == PlatformAnthropic {
+					content := gjson.GetBytes(body, "messages.0.content")
+					prompt = content.String()
+					if content.IsArray() {
+						prompt = content.Get("0.text").String()
+					}
+				}
+				if gjson.GetBytes(body, "instructions").Exists() || prompt != detectionPelicanPrompt {
 					t.Error("expected only the drawing question without additional instructions")
 				}
 				if platform == PlatformOpenAI {

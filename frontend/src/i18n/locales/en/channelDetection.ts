@@ -43,7 +43,7 @@ export default {
   publicOff: 'Group Detection is currently unavailable.',
   empty: 'No eligible groups.',
   noSample: "No sample yet.",
-  pelican: 'Crocodile animation test',
+  pelican: 'Pelican test',
   crocodileAlt: 'Model-generated SVG animation of a crocodile riding a bicycle',
   pelicanAlt: 'Model-generated SVG of a pelican riding a bicycle',
   visionReviewer: 'Visual review',
@@ -100,11 +100,11 @@ export default {
     manual: 'Administrator decision',
   },
   generationFailure: {
-    timeout: 'Animation generation timed out.',
+    timeout: 'SVG generation timed out.',
     svg_rejected: 'The returned SVG failed drawing validation.',
     upstream: 'The upstream generation request failed.',
     interrupted: 'Generation was interrupted. Run detection again manually.',
-    invalid_response: 'No complete, recognizable animation was returned.',
+    invalid_response: 'No complete, recognizable SVG was returned.',
   },
   visionFailure: {
     token_limit: 'The review model reached its output limit without returning a score.',

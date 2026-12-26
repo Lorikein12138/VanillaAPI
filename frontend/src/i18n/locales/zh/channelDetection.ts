@@ -41,7 +41,7 @@ export default {
   publicOff: '分组检测当前未开放。',
   empty: '暂无符合条件的分组。',
   noSample: "暂无样本。",
-  pelican: '鳄鱼动画测试',
+  pelican: '鹈鹕测试',
   crocodileAlt: '模型生成的鳄鱼骑自行车 SVG 动画',
   pelicanAlt: '模型生成的鹈鹕骑自行车 SVG',
   visionReviewer: '视觉复核',
@@ -100,11 +100,11 @@ export default {
     manual: '管理员人工标记',
   },
   generationFailure: {
-    timeout: '生成动画超时。',
+    timeout: '生成 SVG 超时。',
     svg_rejected: '返回的 SVG 未通过绘图校验。',
     upstream: '上游生成请求失败。',
     interrupted: '生成任务中断，可手动重新检测。',
-    invalid_response: '未收到完整、可识别的动画。',
+    invalid_response: '未收到完整、可识别的 SVG。',
   },
   visionFailure: {
     token_limit: '复核模型已达到输出上限，未返回评分。',
