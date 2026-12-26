@@ -1,48 +1,110 @@
 <template>
-  <div class="auth-shell min-h-screen bg-[#faf9f5] text-[#141413] dark:bg-[#1f1e1b] dark:text-[#faf9f5]">
-    <EntryHeader :name="appStore.siteName">
-      <button
-        type="button"
-        class="flex h-10 w-10 items-center justify-center rounded-full hover:bg-gray-500/10"
-        :aria-label="t(isDark ? 'home.switchToLight' : 'home.switchToDark')"
-        @click="toggleTheme"
-      >
-        <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
-      </button>
-    </EntryHeader>
-    <main class="mx-auto grid w-[88%] max-w-7xl items-center gap-4 py-4 lg:gap-10 lg:py-8 lg:min-h-[calc(100svh-84px)] lg:grid-cols-2 lg:pb-16">
-      <div class="flex flex-col items-center gap-4 max-lg:order-last max-lg:mt-4">
-        <VanillaVine class="hidden w-full max-w-[30rem] lg:block" />
-        <ClubSignature :logo="logo" class="max-w-44 lg:max-w-60" />
-      </div>
-      <div class="mx-auto w-full min-w-0 max-w-[26rem]">
+  <div class="auth-shell">
+    <div class="auth-column">
+      <EntryHeader :name="appStore.siteName" auth>
+        <button
+          type="button"
+          class="theme-toggle flex h-11 w-11 items-center justify-center rounded-full"
+          :aria-label="t(isDark ? 'home.switchToLight' : 'home.switchToDark')"
+          @click="toggleTheme"
+        >
+          <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
+        </button>
+      </EntryHeader>
+      <main class="auth-content">
         <slot />
-      </div>
-    </main>
+      </main>
+    </div>
+    <AuthModelShowcase />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, provide } from 'vue'
+import { onMounted, provide } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores'
 import { useThemeToggle } from '@/composables/useThemeToggle'
 import { AUTH_SHELL_KEY } from './authShellKey'
-import ClubSignature from '@/components/home/ClubSignature.vue'
-import VanillaVine from '@/components/home/VanillaVine.vue'
-import { sanitizeUrl } from '@/utils/url'
+import AuthModelShowcase from '@/components/auth/AuthModelShowcase.vue'
 import EntryHeader from './EntryHeader.vue'
 
 provide(AUTH_SHELL_KEY, true)
 const { t } = useI18n()
 const appStore = useAppStore()
-const logo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', {
-  allowRelative: true, allowDataUrl: true
-}) || '/logo.svg')
 const { isDark, toggleTheme } = useThemeToggle()
 
 onMounted(() => {
   if (!appStore.publicSettingsLoaded) void appStore.fetchPublicSettings()
 })
 </script>
+
+<style scoped>
+.auth-shell {
+  --apricot: #f4eee3;
+  --wheat: #f0f2e7;
+  --center: #fcfbf7;
+  --ink: #252d27;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse 52% 82% at left bottom, var(--apricot), transparent),
+    radial-gradient(ellipse 52% 82% at right bottom, var(--wheat), transparent),
+    var(--center);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+}
+.auth-column {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  min-height: 100svh;
+  padding: 56px clamp(10px, (100vw - 300px) / 2, 24px) calc(88px + env(safe-area-inset-bottom, 0px));
+}
+.auth-shell:where(.dark *) {
+  --apricot: #332d26;
+  --wheat: #283129;
+  --center: #1f201d;
+  --ink: #faf9f5;
+}
+.theme-toggle {
+  background: var(--center);
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.theme-toggle:hover {
+  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+.auth-content {
+  width: min(100%, 396px);
+  overflow-wrap: anywhere;
+}
+@media (min-width: 960px) {
+  .auth-shell {
+    --apricot: #f5ddca;
+    --wheat: #dce9dc;
+    grid-template-columns: max(428px, 40%) minmax(0, 1fr);
+    padding-inline: max(0px, (100% - 1560px) / 2);
+    background:
+      radial-gradient(ellipse 42% 55% at 70% 38%, var(--wheat), transparent),
+      radial-gradient(ellipse 46% 57% at 84% 68%, var(--apricot), transparent),
+      var(--center);
+  }
+  .auth-shell:where(.dark *) {
+    --apricot: #754b3499;
+    --wheat: #395447;
+    --center: #191d1b;
+  }
+  .auth-content { max-width: 368px; }
+}
+@media (max-width: 600px) {
+  .auth-column {
+    justify-content: flex-start;
+    gap: 14px;
+    padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+}
+</style>

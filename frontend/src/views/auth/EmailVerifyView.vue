@@ -1,12 +1,12 @@
 <template>
-  <AuthLayout>
+  <AuthLayout form-page>
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <h2 class="text-2xl font-serif font-normal text-gray-950 dark:text-white">
+        <h1 class="auth-title font-serif font-normal">
           {{ t('auth.verifyYourEmail') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        </h1>
+        <p class="mt-2 text-sm leading-[21px] text-gray-600 dark:text-dark-300">
           {{ t('auth.sendCodeDesc') }}
           <span class="font-medium text-gray-700 dark:text-gray-300">{{ email }}</span>
         </p>

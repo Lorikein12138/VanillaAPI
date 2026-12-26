@@ -1,9 +1,9 @@
 <template>
-  <AuthLayout>
+  <AuthLayout form-page>
     <div class="space-y-6">
       <!-- Title -->
-      <div class="pb-2">
-        <h1 class="font-serif text-4xl font-normal tracking-tight text-gray-950 dark:text-white">
+      <div class="text-center">
+        <h1 class="auth-title font-serif font-normal">
           {{ t('auth.createAccount') }}
         </h1>
       </div>
@@ -72,6 +72,8 @@
             <button
               type="button"
               :disabled="registrationActionDisabled"
+              :aria-label="t(showPassword ? 'auth.hidePassword' : 'auth.showPassword')"
+              aria-controls="password"
               @click="showPassword = !showPassword"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
@@ -107,6 +109,8 @@
             <button
               type="button"
               :disabled="registrationActionDisabled"
+              :aria-label="t(showConfirmPassword ? 'auth.hidePassword' : 'auth.showPassword')"
+              aria-controls="confirmPassword"
               @click="showConfirmPassword = !showConfirmPassword"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
