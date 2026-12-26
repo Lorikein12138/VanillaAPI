@@ -78,6 +78,39 @@ function section(id: string) {
 }
 
 describe('PlazaModelCards', () => {
+  it('combines equal fixed video prices across resolutions and uses the official default', async () => {
+    const model = tokenModel({ name: 'fixed-video', platform: 'openai', original_currency: 'CNY' })
+    const fixed = { min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 9.625 }
+    model.pricing = { ...model.pricing!, billing_mode: 'video', video_request_price_tiers:
+      ['480p', '720p', '768p', '960p', '1080p', '1440p'].map(resolution => ({ ...fixed, resolution })) }
+    model.original_pricing = { ...model.pricing, video_request_price_tiers:
+      [{ ...fixed, resolution: '720p' }, { ...fixed, resolution: '' }] }
+
+    const table = (await openDetails(mountCards([model], 1))).get(section('paid'))
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    expect(table.get('tbody th').text()).toBe('480p / 720p / 768p / 960p / 1080p / 1440p')
+    expect(table.get('[data-original-field]').text()).toContain('¥9.625')
+    expect(table.get('[data-price-field]').text()).toContain('$9.625')
+  })
+
+  it('aligns different duration boundaries and prioritizes explicit official prices over the default', async () => {
+    const model = tokenModel({ name: 'fixed-video', platform: 'openai', original_currency: 'CNY' })
+    model.pricing = { ...model.pricing!, billing_mode: 'video', video_request_price_tiers: [
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 10, per_request_price: 2 }
+    ] }
+    model.original_pricing = { ...model.pricing, video_request_price_tiers: [
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 3 },
+      { resolution: '', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 4 }
+    ] }
+
+    const table = (await openDetails(mountCards([model], 1))).get(section('paid'))
+    expect(table.get('[data-original-field="video-720p-0-5"]').text()).toContain('¥3.00')
+    expect(table.get('[data-original-field="video-720p-5-10"]').text()).toContain('¥4.00')
+    expect(table.get(price('video-720p-5-10')).text()).toContain('$2.00')
+    expect(table.get('[data-original-field="video--10-"]').text()).toContain('¥4.00')
+    expect(table.get(price('video--10-')).text()).toBe('-')
+  })
+
   it('compares fixed duration rules independently of per-second fallback and applies video rate once', async () => {
     const model = tokenModel({ name: 'video-test', platform: 'openai' })
     model.pricing = { ...model.pricing!, billing_mode: 'video', per_request_price: 0.05,
@@ -104,6 +137,23 @@ describe('PlazaModelCards', () => {
     expect(dialog.get(price('video-720p-0-5')).text()).toContain('high 2×')
     expect(dialog.get(price('video-720p-5-10')).text()).toContain('high 3×')
     expect(dialog.find(section('reasoning')).exists()).toBe(false)
+  })
+
+  it('keeps equal compatible video prices separate when their reasoning surcharges differ', async () => {
+    const model = tokenModel()
+    model.compatible_video_pricing = { ...model.pricing!, billing_mode: 'video', video_request_price_tiers: [
+      { resolution: '480p', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 1 },
+      { resolution: '720p', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 1 },
+      { resolution: '1080p', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: 1 }
+    ] }
+    model.compatible_video_price_reasoning = {
+      'video-480p-0-': { high: 2 }, 'video-720p-0-': { high: 2 }, 'video-1080p-0-': { high: 3 }
+    }
+    const dialog = await openDetails(mountCards([model], 1))
+    const table = dialog.get(section('compatible-video'))
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    expect(table.get(price('video-480p / 720p-0-')).text()).toContain('high 2×')
+    expect(table.get(price('video-1080p-0-')).text()).toContain('high 3×')
   })
 
   it('keeps ordinary request pricing and adds separately scoped compatible video pricing', async () => {

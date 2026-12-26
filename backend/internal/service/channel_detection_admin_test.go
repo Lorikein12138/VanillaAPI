@@ -47,6 +47,24 @@ func TestChannelDetectionAlternativeAccountEligibility(t *testing.T) {
 	require.True(t, available("claude-sonnet-4-5", ""))
 }
 
+func TestChannelDetectionRecheckCompositeAlias(t *testing.T) {
+	ctx := t.Context()
+	group := &Group{ID: 1, Platform: PlatformComposite, ModelAllowlist: GroupModelAllowlist{Models: []string{"fixture-alias"}}}
+	route := CompositeModelRoute{GroupID: 1, Enabled: true, MatchType: CompositeRouteMatchExact, PublicModel: "fixture-alias", UpstreamModel: "deepseek-chat", TargetPlatform: PlatformDeepseek, Endpoint: CompositeRouteEndpointResponses}
+	repo := compositeRouteRepoStub{routes: []CompositeModelRoute{route}}
+	model, err := DetectionRecheckModel(ctx, repo, group.ID, route.PublicModel, PlatformDeepseek)
+	require.NoError(t, err)
+	require.Equal(t, route.UpstreamModel, model)
+	for _, id := range []int64{1, 2} {
+		candidate := &Account{ID: id, Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Credentials: map[string]any{"model_mapping": map[string]any{"deepseek-chat": "deepseek-chat"}}}
+		require.False(t, DetectionAlternativeAccountAvailable(ctx, candidate, route.PublicModel, group, PlatformDeepseek, 1, ""))
+		require.True(t, DetectionAlternativeAccountAvailable(ctx, candidate, model, group, PlatformDeepseek, 1, ""))
+	}
+	model, err = DetectionRecheckModel(ctx, repo, group.ID, route.PublicModel, PlatformOpenAI)
+	require.NoError(t, err)
+	require.Empty(t, model, "a route to a different platform is not interchangeable")
+}
+
 func TestChannelDetectionMarkObviousUsesCurrentSampleCAS(t *testing.T) {
 	ctx := context.Background()
 	s := newDetectionFixture(t)
@@ -65,6 +83,8 @@ func TestChannelDetectionMarkObviousUsesCurrentSampleCAS(t *testing.T) {
 		VisionEvidence: &detectionVisionEvidence{}, VisionFailure: detectionVisionTimeout}
 	latest.Proofs[1] = ChannelDetectionProof{SampleID: sampleID}
 	latest.Images = map[int64]channelDetectionImage{1: {Model: "gpt-6.2-sol", ChannelDetectionSample: *latest.Samples[1]}}
+	// Normal publication stores the drawing only in Images.
+	latest.Samples[1].SVG = ""
 	encoded, err := json.Marshal(latest)
 	require.NoError(t, err)
 	require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(encoded)))
@@ -106,6 +126,7 @@ func TestChannelDetectionMarkObviousRejectsMissingFailedStaleAndBusySamples(t *t
 	}{
 		{name: "missing", wantError: ErrDetectionChanged},
 		{name: "failed", pelican: "error", sampleID: "sample", wantError: ErrDetectionChanged},
+		{name: "stale drawing", pelican: "generated", sampleID: "sample", wantError: ErrDetectionChanged},
 		{name: "stale sample", pelican: "generated", sampleID: "new", wantError: ErrDetectionChanged},
 		{name: "stale model", pelican: "generated", sampleID: "sample", model: "other", wantError: ErrDetectionChanged},
 		{name: "busy", pelican: "generated", sampleID: "sample", busy: true, wantError: ErrDetectionBusy},
@@ -124,6 +145,11 @@ func TestChannelDetectionMarkObviousRejectsMissingFailedStaleAndBusySamples(t *t
 			if tc.pelican != "" {
 				latest.Samples[1] = &ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: tc.pelican, SVG: testDetectionSVG}
 				latest.Proofs[1] = ChannelDetectionProof{SampleID: "sample"}
+				if tc.name == "stale drawing" {
+					latest.rememberImage(s.cfg.Groups[0], latest.Samples[1])
+					latest.Samples[1].SVG = ""
+					latest.Samples[1].CheckedAt = latest.Samples[1].CheckedAt.Add(time.Minute)
+				}
 			}
 			encoded, err := json.Marshal(latest)
 			require.NoError(t, err)

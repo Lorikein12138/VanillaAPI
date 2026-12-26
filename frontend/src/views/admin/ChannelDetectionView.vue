@@ -182,23 +182,8 @@
             <span role="status" class="shrink-0 rounded-full bg-primary-50 px-2.5 py-1 text-xs font-medium tabular-nums text-primary-700 dark:bg-primary-900/30 dark:text-primary-300">
               {{ t('channelDetection.groupLimit') }} {{ config.groups.length }} / {{ maxGroups }}
             </span>
-            <button
-              id="detection-trigger-all"
-              type="button"
-              class="btn btn-secondary ml-auto max-sm:w-full"
-              :disabled="!canTriggerAll"
-              aria-describedby="detection-batch-status"
-              @click="trigger()"
-            >
-              <Icon name="play" size="sm" aria-hidden="true" />
-              {{ t(batchStarting ? 'channelDetection.triggering' : 'channelDetection.triggerAll') }}
-            </button>
           </div>
           <p class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.groupModelsHint') }}</p>
-          <p id="detection-batch-status" role="status" class="text-sm text-gray-600 empty:hidden dark:text-dark-300">
-            <template v-if="batchNeedsSave">{{ t('channelDetection.batchNeedsSave') }}</template>
-            <template v-else-if="batchSummary">{{ t('channelDetection.batchSummary', batchSummary) }}</template>
-          </p>
         </header>
         <p v-if="directoryLoading" role="status" class="px-4 pb-4 text-sm text-gray-600 dark:text-dark-300 sm:px-5">{{ t('common.loading') }}</p>
         <div v-else-if="directoryError" class="flex flex-wrap items-center gap-2 px-4 pb-4 sm:px-5">
@@ -260,28 +245,14 @@
                     @update:model-value="setModel(group.selection, $event)"
                   />
                 </div>
-                <button
-                  :id="'detection-trigger-' + group.id"
-                  type="button"
-                  class="btn btn-secondary shrink-0 gap-1.5"
-                  :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
-                  :aria-describedby="group.triggerDescription"
-                  :disabled="batchStarting || Boolean(group.triggerBlock)"
-                  @click="trigger(group.id)"
-                >
-                  <Icon name="play" size="sm" aria-hidden="true" />
-                  {{ t('channelDetection.trigger') }}
-                </button>
               </div>
-              <div :id="'detection-trigger-status-' + group.id" role="status" class="col-span-2 -mt-1.5 space-y-1 text-xs leading-5 text-gray-600 empty:hidden dark:text-dark-300 xl:col-span-1 xl:col-start-2">
+              <div :id="'detection-model-status-' + group.id" role="status" class="col-span-2 -mt-1.5 space-y-1 text-xs leading-5 text-gray-600 empty:hidden dark:text-dark-300 xl:col-span-1 xl:col-start-2">
                 <p v-if="modelLoading.has(group.id)">{{ t('common.loading') }}</p>
                 <div v-else-if="modelErrors.has(group.id) && group.selectable" class="flex flex-wrap items-center gap-2">
                   <p role="alert">{{ t('channelDetection.modelLoadError') }}</p>
                   <button type="button" class="btn btn-secondary" @click="loadModels(group.id)">{{ t('channelDetection.retry') }}</button>
                 </div>
                 <p v-else-if="group.selectable && models[group.id]?.length === 0">{{ t('channelDetection.noModels') }}</p>
-                <p v-if="group.triggerBlock && !group.progress">{{ t(group.triggerBlock) }}</p>
-                <p v-if="triggerErrors[group.id]" class="text-red-600 dark:text-red-400">{{ t(triggerErrors[group.id]) }}</p>
               </div>
             </template>
           </li>
@@ -291,7 +262,7 @@
       <div class="flex flex-wrap items-center justify-end gap-3">
         <p v-if="saveError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t(saveError) }}</p>
         <p v-if="saved" role="status" class="text-sm text-gray-600 dark:text-dark-300">{{ t('channelDetection.saved') }}</p>
-        <button type="submit" class="btn btn-primary" :disabled="saving || batchStarting">{{ t(saving ? 'common.loading' : 'common.save') }}</button>
+        <button type="submit" class="btn btn-primary" :disabled="saving">{{ t(saving ? 'common.loading' : 'common.save') }}</button>
       </div>
     </form>
   </AppLayout>
@@ -303,7 +274,6 @@ import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
-import Icon from '@/components/icons/Icon.vue'
 import {
   channelDetectionAPI,
   type AdminDetectionGroup,
@@ -367,17 +337,8 @@ const directoryLoading = ref(false)
 const saving = ref(false)
 const saved = ref(false)
 const saveError = ref('')
-const savedGroups = ref<DetectionSelection[]>([])
-const savedEnabled = ref(false)
-const batchStarting = ref(false)
-const batchSummary = ref<{ started: number; skipped: number; failed: number } | null>(null)
 const results = ref(new Map<number, AdminDetectionGroup>())
-const resultsLoading = ref(false)
 const resultsError = ref(false)
-const startingGroups = reactive(new Set<number>())
-const awaitingResults = reactive(new Set<number>())
-const triggerErrors = reactive<Record<number, string>>({})
-const busyGroups = reactive(new Set<number>())
 let resultsRequest: AbortController | undefined
 let resultsTimer: number | undefined
 let pageRequest: AbortController | undefined
@@ -409,54 +370,20 @@ const groupRows = computed(() => {
   return result
 })
 
-const progressLabels = new Set([
-  'channelDetection.triggering',
-  'channelDetection.running',
-  'channelDetection.reviewResult.pending',
-  'channelDetection.reviewResult.reviewing',
-  'common.loading',
-])
-
 const rows = computed(() => groupRows.value.map(row => {
   const result = results.value.get(row.id)
-  const triggerBlock = triggerBlockReason(row, result)
-  const progress = progressLabels.has(triggerBlock) ? triggerBlock : ''
-  const outcome = !progress && result && result.model === row.selection?.model && !resultsError.value
-    ? describeResult(result)
-    : undefined
-  const descriptions = ['detection-trigger-status-' + row.id]
-  if (progress) descriptions.unshift('detection-progress-' + row.id)
-  if (outcome) descriptions.unshift('detection-result-' + row.id)
-  return { ...row, triggerBlock, progress, result: outcome, triggerDescription: descriptions.join(' ') }
+  if (!result || result.model !== row.selection?.model || resultsError.value) {
+    return { ...row, progress: '', result: undefined }
+  }
+  const progress = describeProgress(result)
+  return { ...row, progress, result: progress ? undefined : describeResult(result) }
 }))
 
-const batchNeedsSave = computed(() => {
-  const current = config.value
-  return current && (current.enabled !== savedEnabled.value ||
-    current.groups.length !== savedGroups.value.length ||
-    current.groups.some(group => !savedGroups.value.some(saved =>
-      saved.group_id === group.group_id && saved.model === group.model)))
-})
-const canTriggerAll = computed(() => savedEnabled.value && !batchNeedsSave.value &&
-  !batchStarting.value && !saving.value && rows.value.some(row => row.selection && !row.triggerBlock))
-
-function triggerBlockReason(
-  row: (typeof groupRows.value)[number],
-  result: AdminDetectionGroup | undefined,
-) {
-  if (startingGroups.has(row.id)) return 'channelDetection.triggering'
-  if (!row.selectable) return 'channelDetection.triggerUnavailable'
-  const savedModel = savedGroups.value.find(group => group.group_id === row.id)?.model
-  if (!savedModel || row.selection?.model !== savedModel) return 'channelDetection.triggerRequiresSave'
-  if (result?.latest_review?.status === 'pending') return 'channelDetection.reviewResult.pending'
-  if (result?.latest_review?.status === 'reviewing') return 'channelDetection.reviewResult.reviewing'
-  if (result?.trigger_state === 'running' || result?.latest_review?.status === 'running') return 'channelDetection.running'
-  if (!savedEnabled.value) return 'channelDetection.triggerUnavailable'
-  if (result?.trigger_state === 'busy' || busyGroups.has(row.id)) return 'channelDetection.busy'
-  if (saving.value || (resultsLoading.value && (!result || awaitingResults.has(row.id)))) return 'common.loading'
-  if (resultsError.value || result?.model !== savedModel || (models[row.id] && !models[row.id].includes(savedModel))) {
-    return 'channelDetection.triggerUnavailable'
-  }
+function describeProgress(result: AdminDetectionGroup) {
+  if (result.latest_review?.status === 'pending') return 'channelDetection.reviewResult.pending'
+  if (result.latest_review?.status === 'reviewing') return 'channelDetection.reviewResult.reviewing'
+  if (result.trigger_state === 'running' || result.latest_review?.status === 'running') return 'channelDetection.running'
+  if (result.trigger_state === 'busy') return 'channelDetection.busy'
   return ''
 }
 
@@ -525,8 +452,6 @@ async function load() {
       public_manual_cooldown_enabled: data.public_manual_cooldown_enabled ?? false,
       public_manual_cooldown_minutes: data.public_manual_cooldown_minutes ?? 60,
     }
-    savedGroups.value = data.groups.map(group => ({ ...group }))
-    savedEnabled.value = data.enabled
     populateReviewerDraft()
     // Keep a usable pausing control even if the group directory is unavailable.
     void loadGroups()
@@ -588,7 +513,7 @@ async function loadGroups() {
 function scheduleResults() {
   window.clearTimeout(resultsTimer)
   if (document.hidden || !pageRequest) return
-  const active = busyGroups.size > 0 || awaitingResults.size > 0 || [...results.value.values()].some(result =>
+  const active = [...results.value.values()].some(result =>
     result.trigger_state === 'running' || result.trigger_state === 'busy' ||
     result.latest_review?.status === 'running' || result.latest_review?.status === 'pending' ||
     result.latest_review?.status === 'reviewing',
@@ -603,71 +528,21 @@ async function loadResults(replace = false) {
   window.clearTimeout(resultsTimer)
   const request = new AbortController()
   resultsRequest = request
-  resultsLoading.value = true
   try {
     const data = await channelDetectionAPI.adminResults(request.signal)
     if (request.signal.aborted || !isActivePage(page)) return
     results.value = new Map(data.map(result => [result.group_id, result]))
-    busyGroups.clear()
-    awaitingResults.clear()
     resultsError.value = false
   } catch (error) {
     if (request.signal.aborted || !isActivePage(page)) return
     const status = (error as { status?: number } | null)?.status
     resultsError.value = status !== 404
-    if (status === 404) {
-      results.value.clear()
-      busyGroups.clear()
-      awaitingResults.clear()
-    }
+    if (status === 404) results.value.clear()
   } finally {
     if (resultsRequest === request) {
       resultsRequest = undefined
-      resultsLoading.value = false
       scheduleResults()
     }
-  }
-}
-
-async function trigger(id?: number) {
-  const page = activePage()
-  const batch = id === undefined
-  if (!page || batchStarting.value || (batch && !canTriggerAll.value)) return
-  const targets = rows.value.filter(row => (batch || row.id === id) && row.selection && !row.triggerBlock)
-  if (!targets.length) return
-  batchStarting.value = batch
-  batchSummary.value = null
-  const skipped = savedGroups.value.length - targets.length
-  for (const row of targets) startingGroups.add(row.id)
-  const outcomes = await Promise.all(targets.map(row => startGroup(row.id, page)))
-  if (!isActivePage(page)) return
-  for (const row of targets) {
-    awaitingResults.add(row.id)
-    startingGroups.delete(row.id)
-  }
-  if (batch) {
-    const started = outcomes.filter(Boolean).length
-    batchSummary.value = { started, skipped, failed: targets.length - started }
-    batchStarting.value = false
-  }
-  void loadResults(true)
-}
-
-async function startGroup(id: number, page: AbortController) {
-  delete triggerErrors[id]
-  try {
-    await channelDetectionAPI.trigger(id, page.signal)
-    return true
-  } catch (error) {
-    if (!isActivePage(page)) return false
-    const reason = (error as { reason?: string } | null)?.reason
-    if (reason === 'CHANNEL_DETECTION_BUSY') {
-      busyGroups.add(id)
-      triggerErrors[id] = 'channelDetection.busyRetry'
-    } else {
-      triggerErrors[id] = 'channelDetection.triggerError'
-    }
-    return false
   }
 }
 
@@ -791,7 +666,7 @@ async function refreshSavedReviewer(settings: DetectionConfig, page: AbortContro
 
 async function save() {
   const page = activePage()
-  if (!page || !config.value || saving.value || batchStarting.value) return
+  if (!page || !config.value || saving.value) return
   const current = config.value
   saved.value = false
   saveError.value = ''
@@ -818,9 +693,6 @@ async function save() {
   try {
     await channelDetectionAPI.save(settings, page.signal)
     if (!isActivePage(page)) return
-    savedGroups.value = settings.groups
-    savedEnabled.value = settings.enabled
-    batchSummary.value = null
     results.value.clear()
     void loadResults(true)
     reviewerKey.value = ''
@@ -891,10 +763,6 @@ function clearPage() {
   saved.value = false
   saveError.value = ''
   saving.value = false
-  savedGroups.value = []
-  savedEnabled.value = false
-  batchStarting.value = false
-  batchSummary.value = null
   groups.value = []
   directoryLoading.value = false
   directoryError.value = false
@@ -902,12 +770,7 @@ function clearPage() {
   modelLoading.clear()
   modelErrors.clear()
   results.value.clear()
-  resultsLoading.value = false
   resultsError.value = false
-  startingGroups.clear()
-  busyGroups.clear()
-  awaitingResults.clear()
-  for (const key of Object.keys(triggerErrors)) delete triggerErrors[Number(key)]
 }
 
 function handleStorageChange() {

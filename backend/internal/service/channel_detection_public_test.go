@@ -389,3 +389,205 @@ func TestChannelDetectionCancelFirstScheduledAttemptIgnoresPublicSample(t *testi
 	require.Empty(t, latest.RunningByGroup)
 	require.Empty(t, latest.AttemptedAt)
 }
+
+func TestChannelDetectionAdminCardTrigger(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		s := newDetectionFixture(t)
+		s.cfg.Groups = s.cfg.Groups[:1]
+		s.cfg.PublicManualCooldownEnabled = new(true)
+		require.NoError(t, s.Save(ctx, s.cfg))
+		_, _, latest, err := s.state(ctx, true)
+		require.NoError(t, err)
+		latest.AttemptedAt[1] = time.Now().UTC()
+		latest.recordPublicCompletion(1, time.Now().Add(-time.Minute))
+		raw, err := json.Marshal(latest)
+		require.NoError(t, err)
+		require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(raw)))
+		cards, err := s.PublicGroups(ctx)
+		require.NoError(t, err)
+		require.Zero(t, cards[0].GroupID)
+		cards, err = s.AdminCards(ctx)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), cards[0].GroupID)
+		s.Start(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			_, settle := observeDetectionAttempt(req, detectionBindingFromContext(req.Context()).budget, &Account{ID: 456})
+			settle(&http.Response{StatusCode: http.StatusOK})
+			writeDetectionSVG(t, w)
+		}))
+		defer func() { require.NoError(t, s.Stop(context.Background())) }()
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicManualDisabled)
+		_, err = s.TriggerAdminCard(ctx, 1)
+		require.NoError(t, err)
+		synctest.Wait()
+		_, _, after, err := s.state(ctx, true)
+		require.NoError(t, err)
+		require.Equal(t, time.Now().UTC(), after.PublicManualCompletedAt[1])
+		s.cfg.PublicManualEnabled = new(true)
+		require.NoError(t, s.Save(ctx, s.cfg))
+		time.Sleep(time.Minute)
+		_, err = s.TriggerAdminCard(ctx, 1)
+		require.NoError(t, err)
+		synctest.Wait()
+		_, _, after, err = s.state(ctx, true)
+		require.NoError(t, err)
+		require.Equal(t, time.Now().UTC(), after.PublicManualCompletedAt[1])
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicCooldown)
+		require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionFeature, ""))
+		_, err = s.TriggerAdminCard(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicManualDisabled)
+	})
+}
+
+func TestChannelDetectionRecheckRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		s := newDetectionFixture(t)
+		s.cfg.Groups = s.cfg.Groups[:1]
+		s.cfg.PublicManualEnabled, s.cfg.PublicManualCooldownEnabled, s.cfg.SuspensionEnabled = new(true), new(true), new(true)
+		require.NoError(t, s.Save(ctx, s.cfg))
+		_, _, latest, err := s.state(ctx, true)
+		require.NoError(t, err)
+		now := time.Now().UTC()
+		latest.recordPublicCompletion(1, now)
+		latest.AttemptedAt[1] = now
+		latest.Samples[1] = &ChannelDetectionSample{CheckedAt: now, Pelican: "generated", SVG: testDetectionSVG}
+		proof := ChannelDetectionProof{Version: 2, SampleID: "abc", AccountID: 123, Sends: 1, CompletedAt: &now, RouteFingerprint: strings.Repeat("a", 64)}
+		latest.Proofs = map[int64]ChannelDetectionProof{1: proof}
+		save := func() {
+			raw, err := json.Marshal(latest)
+			require.NoError(t, err)
+			require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(raw)))
+		}
+		save()
+		_, err = s.MarkObvious(ctx, 1, s.cfg.Groups[0].Model, proof.SampleID)
+		require.NoError(t, err)
+		require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionFeature, "rotated"))
+		_, err = s.MarkObvious(ctx, 1, s.cfg.Groups[0].Model, proof.SampleID)
+		require.NoError(t, err)
+		_, _, latest, err = s.state(ctx, true)
+		require.NoError(t, err)
+		var stored channelDetectionSnapshot
+		require.NoError(t, json.Unmarshal([]byte(latest.stored), &stored))
+		require.Equal(t, "rotated", stored.Feature)
+		proof.RecheckUntil = new(now.Add(time.Minute))
+		latest.Proofs[1] = proof
+		save()
+		s.Start(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if ChannelDetectionExcludedAccount(req.Context()) != 0 {
+				t.Error("recovered account must not be excluded")
+			}
+			writeDetectionSVG(t, w)
+		}))
+		defer func() { require.NoError(t, s.Stop(context.Background())) }()
+		synctest.Wait()
+		held, err := s.storage.TryAcquire(ctx, 1, "busy", time.Minute)
+		require.NoError(t, err)
+		require.True(t, held)
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicCooldown)
+		require.NoError(t, s.storage.Release(ctx, 1, "busy"))
+		s.storage.recoverAtReservation = true
+		s.storage.suspensions = map[int64]time.Time{123: *proof.RecheckUntil}
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicCooldown)
+		s.storage.suspensions = map[int64]time.Time{123: *proof.RecheckUntil}
+		_, err = s.TriggerAdminCard(ctx, 1)
+		require.NoError(t, err)
+		synctest.Wait()
+		_, _, after, err := s.state(ctx, true)
+		require.NoError(t, err)
+		require.Equal(t, channelDetectionAdminCardSource, after.Proofs[1].Source)
+	})
+}
+
+func TestChannelDetectionPublicRecheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		s := newDetectionFixture(t)
+		s.cfg.Groups = s.cfg.Groups[:1]
+		s.cfg.PublicManualEnabled, s.cfg.PublicManualCooldownEnabled, s.cfg.SuspensionEnabled = new(true), new(true), new(true)
+		require.NoError(t, s.Save(ctx, s.cfg))
+		_, _, latest, err := s.state(ctx, true)
+		require.NoError(t, err)
+		now := time.Now().UTC()
+		latest.recordPublicCompletion(1, now)
+		latest.AttemptedAt[1] = now
+		latest.Samples[1] = &ChannelDetectionSample{CheckedAt: now, Pelican: "generated", SVG: testDetectionSVG}
+		latest.rememberImage(s.cfg.Groups[0], latest.Samples[1])
+		latest.Samples[1].SVG = ""
+		proof := ChannelDetectionProof{Version: 2, SampleID: "original", AccountID: 123, Sends: 1, CompletedAt: &now, RouteFingerprint: strings.Repeat("a", 64)}
+		latest.Proofs = map[int64]ChannelDetectionProof{1: proof}
+		save := func() {
+			raw, err := json.Marshal(latest)
+			require.NoError(t, err)
+			require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionLatest, string(raw)))
+		}
+		save()
+		_, err = s.MarkObvious(ctx, 1, s.cfg.Groups[0].Model, proof.SampleID)
+		require.NoError(t, err)
+		_, _, latest, err = s.state(ctx, true)
+		require.NoError(t, err)
+		require.Empty(t, latest.Samples[1].SVG)
+		resume := make(chan struct{})
+		s.Start(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if ChannelDetectionExcludedAccount(req.Context()) != 123 {
+				t.Error("suspended account was not excluded")
+			}
+			req.Header.Set("X-Api-Key", "fixture")
+			_, settle := observeDetectionAttempt(req, detectionBindingFromContext(req.Context()).budget, &Account{ID: 456, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fixture"}})
+			<-resume
+			settle(&http.Response{StatusCode: http.StatusOK})
+			writeDetectionSVG(t, w)
+		}))
+		defer func() { require.NoError(t, s.Stop(context.Background())) }()
+		synctest.Wait()
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicCooldown, "mark alone")
+		proof.RecheckUntil = new(now.Add(time.Minute))
+		latest.Proofs[1] = proof
+		save()
+		cards, err := s.PublicGroups(ctx)
+		require.NoError(t, err)
+		require.False(t, cards[0].CanRecheck, "early manual recovery")
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicCooldown)
+		s.storage.suspensions = map[int64]time.Time{123: *proof.RecheckUntil}
+		cards, err = s.PublicGroups(ctx)
+		require.NoError(t, err)
+		require.True(t, cards[0].CanRecheck)
+		require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionFeature, "enable-two"))
+		_, _, rotated, err := s.state(ctx, true)
+		require.NoError(t, err)
+		require.Nil(t, rotated.Proofs[1].RecheckUntil)
+		require.NoError(t, s.storage.Set(ctx, SettingKeyChannelDetectionFeature, "enable-one"))
+		held, err := s.storage.TryAcquire(ctx, 1, "busy", time.Minute)
+		require.NoError(t, err)
+		require.True(t, held)
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, ErrDetectionBusy)
+		require.NoError(t, s.storage.Release(ctx, 1, "busy"))
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { _, err := s.TriggerPublic(ctx, 1); results <- err }()
+		}
+		a, b := <-results, <-results
+		if a != nil {
+			a, b = b, a
+		}
+		_, contended := s.TriggerPublic(ctx, 1)
+		close(resume)
+		require.NoError(t, a)
+		require.ErrorIs(t, b, ErrDetectionBusy)
+		require.ErrorIs(t, contended, ErrDetectionBusy)
+		synctest.Wait()
+		_, _, after, err := s.state(ctx, true)
+		require.NoError(t, err)
+		require.Nil(t, after.Proofs[1].RecheckUntil)
+		require.Equal(t, int64(456), after.Proofs[1].AccountID)
+		_, err = s.TriggerPublic(ctx, 1)
+		require.ErrorIs(t, err, errDetectionPublicCooldown)
+	})
+}

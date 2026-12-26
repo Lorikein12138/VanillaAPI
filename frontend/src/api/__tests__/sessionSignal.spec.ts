@@ -34,6 +34,25 @@ function login(id: number, token: string, storageOnly = false) {
   }
 }
 
+it('requests administrator card IDs only for an administrator session and sends no role override', async () => {
+  const sent: InternalAxiosRequestConfig[] = []
+  apiClient.defaults.adapter = async config => {
+    sent.push(config)
+    return { data: [], status: 200, statusText: '', headers: {}, config }
+  }
+  await channelDetectionAPI.results()
+  login(1, 'admin')
+  await channelDetectionAPI.results()
+  await channelDetectionAPI.triggerPublic(7)
+  await channelDetectionAPI.confirm(7, 'sample', 'scope')
+  expect(sent.map(request => request.url)).toEqual([
+    '/channel-detection', '/channel-detection/admin-cards',
+    '/channel-detection/groups/7/trigger', '/admin/channel-detection/groups/7/samples/sample/confirm',
+  ])
+  expect(sent[2].data).toBeUndefined()
+  expect(JSON.parse(sent[3].data)).toEqual({ scope_version: 'scope' })
+})
+
 function delayed401() {
   const sent: InternalAxiosRequestConfig[] = []
   let release!: () => void

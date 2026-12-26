@@ -139,7 +139,7 @@ func (s *ChannelDetection) visionAttempt(parent context.Context, selection Chann
 	}
 	finish := func(result detectionReviewResult, failure channelDetectionVisionFailure) bool {
 		var publicCompletedAt time.Time
-		if job.Source == channelDetectionPublicManualSource && job.PublicSent {
+		if isDetectionCardRun(job.Source) && job.PublicSent {
 			active, err := s.coordinator.ActiveLeases(ctx)
 			if err != nil {
 				slog.Warn("channel_detection.public_completion_clock_failed", "group_id", id, "error", err)

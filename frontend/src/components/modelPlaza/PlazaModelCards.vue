@@ -170,7 +170,7 @@ import {
   type BillingMode
 } from '@/constants/channel'
 import type { PlazaModel, PlazaTimePricingPeriod } from '@/api/modelPlaza'
-import type { UserPricingInterval } from '@/api/channels'
+import type { UserPricingInterval, UserSupportedModelPricing } from '@/api/channels'
 
 function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
   const multipliers = model.pricing?.reasoning_effort_multipliers
@@ -430,6 +430,25 @@ function hasVideoRequestTiers(model: PlazaModel): boolean {
   return billingMode(model) === BILLING_MODE_VIDEO && Boolean(model.video_pricing_endpoint || model.video_price_reasoning || model.pricing?.video_request_price_tiers?.length || model.original_pricing?.video_request_price_tiers?.length)
 }
 
+type VideoRequestTier = NonNullable<UserSupportedModelPricing['video_request_price_tiers']>[number]
+
+function fixedVideoTiers(pricing: UserSupportedModelPricing | null | undefined): VideoRequestTier[] {
+  return pricing?.billing_mode === BILLING_MODE_VIDEO
+    ? (pricing.video_request_price_tiers ?? []).filter(tier => tier.per_request_price != null)
+    : []
+}
+
+function videoTierKey(resolution: string, min: number, max: number | null | undefined): string {
+  return ['video', resolution, min, max].join('-')
+}
+
+function videoTierLabel(resolution: string, min: number, max: number | null | undefined): string {
+  const label = resolution || t('admin.channels.form.videoAnyResolution')
+  if (min === 0 && max == null) return label
+  const duration = max == null ? `>${min} s` : min === 0 ? `≤${max} s` : `>${min} s · ≤${max} s`
+  return `${label} · ${duration}`
+}
+
 function videoPriceFields(model: PlazaModel, original = false, includeCommonReasoning = false): PriceField[] {
   const pricing = original ? model.original_pricing : model.pricing
   if (!pricing || pricing.billing_mode !== BILLING_MODE_VIDEO) return []
@@ -437,9 +456,9 @@ function videoPriceFields(model: PlazaModel, original = false, includeCommonReas
     value == null ? '-' : (original
       ? formatScaled(value, 1, currencySymbol(model.original_currency), MIN_DECIMALS)
       : paidRequestPrice(model, value)) + ' ' + unit
-  const tiers = (pricing.video_request_price_tiers ?? []).map(tier => ({
-    key: ['video', tier.resolution, tier.min_duration_seconds, tier.max_duration_seconds].join('-'),
-    label: (tier.resolution || t('admin.channels.form.videoAnyResolution')) + ' (' + tier.min_duration_seconds + ', ' + (tier.max_duration_seconds ?? '∞') + '] s',
+  const tiers = fixedVideoTiers(pricing).map(tier => ({
+    key: videoTierKey(tier.resolution, tier.min_duration_seconds, tier.max_duration_seconds),
+    label: videoTierLabel(tier.resolution, tier.min_duration_seconds, tier.max_duration_seconds),
     value: format(tier.per_request_price, t('modelPlaza.table.perUnitRequest'))
   }))
   const seconds = pricing.intervals.filter(tier => tier.per_request_price != null).map(tier => ({
@@ -462,6 +481,81 @@ function videoPriceFields(model: PlazaModel, original = false, includeCommonReas
     })
     return labels.length ? { ...field, value: field.value + ' (' + labels.join(', ') + ')' } : field
   })
+}
+
+function videoComparisonFields(model: PlazaModel, includeCommonReasoning = false) {
+  const paidTiers = fixedVideoTiers(model.pricing)
+  const originalTiers = fixedVideoTiers(model.original_pricing)
+  const allTiers = [...paidTiers, ...originalTiers]
+  const prices = videoPriceFields(model, false, includeCommonReasoning)
+  const original = videoPriceFields(model, true)
+  const value = (fields: PriceField[], tier?: VideoRequestTier) => tier &&
+    fields.find(field => field.key === videoTierKey(tier.resolution, tier.min_duration_seconds, tier.max_duration_seconds))?.value
+  const resolutions = [...new Set(allTiers.map(tier => tier.resolution).filter(Boolean))]
+  const edges = [...new Set(allTiers.flatMap(tier => [tier.min_duration_seconds, tier.max_duration_seconds ?? Infinity]))]
+    .sort((a, b) => a - b)
+
+  type ComparisonRow = {
+    resolutions: string[]
+    min: number
+    max: number
+    paidValue: string
+    originalValue: string
+  }
+  const rows: ComparisonRow[] = []
+  const latest = new Map<string, ComparisonRow>()
+  for (const [i, max] of edges.slice(1).entries()) {
+    const min = edges[i]
+    const covers = (tier: VideoRequestTier) => tier.min_duration_seconds <= min && (tier.max_duration_seconds ?? Infinity) >= max
+    const payable = paidTiers.filter(covers)
+    const official = originalTiers.filter(covers)
+    const paidDefault = payable.find(tier => !tier.resolution)
+    const originalDefault = official.find(tier => !tier.resolution)
+    const groups = new Map<string, ComparisonRow>()
+    const add = (resolution: string, paid?: VideoRequestTier, base?: VideoRequestTier) => {
+      if (!paid && !base) return
+      const paidValue = value(prices, paid) ?? '-'
+      const originalValue = value(original, base) ?? '-'
+      const key = JSON.stringify([!resolution, paid?.per_request_price, base?.per_request_price, paidValue, originalValue])
+      const existing = groups.get(key)
+      if (existing) existing.resolutions.push(resolution)
+      else groups.set(key, { resolutions: [resolution], min, max, paidValue, originalValue })
+    }
+
+    let usedOfficialDefault = false
+    for (const resolution of resolutions) {
+      const paidSpecific = payable.find(tier => tier.resolution === resolution)
+      const originalSpecific = official.find(tier => tier.resolution === resolution)
+      if (!paidSpecific && !originalSpecific) continue
+      const paid = paidSpecific ?? paidDefault
+      if (paid && !originalSpecific && originalDefault) usedOfficialDefault = true
+      add(resolution, paid, originalSpecific ?? originalDefault)
+    }
+    if (paidDefault || !usedOfficialDefault) add('', paidDefault, originalDefault)
+
+    for (const [key, row] of groups) {
+      const signature = JSON.stringify([key, row.resolutions])
+      const previous = latest.get(signature)
+      if (previous?.max === min) previous.max = max
+      else {
+        rows.push(row)
+        latest.set(signature, row)
+      }
+    }
+  }
+
+  const groups = { prices: [] as PriceField[], original: [] as PriceField[] }
+  for (const row of rows) {
+    const resolution = row.resolutions.join(' / ')
+    const max = row.max === Infinity ? null : row.max
+    const key = videoTierKey(resolution, row.min, max)
+    const label = videoTierLabel(resolution, row.min, max)
+    groups.prices.push({ key, label, value: row.paidValue })
+    groups.original.push({ key, label, value: row.originalValue })
+  }
+  groups.prices.push(...prices.filter(field => field.key.startsWith('second-')))
+  groups.original.push(...original.filter(field => field.key.startsWith('second-')))
+  return groups
 }
 
 function mediaPriceField(model: PlazaModel, value: number | null | undefined): PriceField {
@@ -571,7 +665,6 @@ function originalFields(model: PlazaModel): PriceField[] {
   const pricing = model.original_pricing
   if (!pricing || pricing.billing_mode !== billingMode(model)) return []
   if (pricing.billing_mode === BILLING_MODE_AUDIO) return audioPriceFields(model, true)
-  if (hasVideoRequestTiers(model)) return videoPriceFields(model, true)
   if (pricing.billing_mode === BILLING_MODE_TOKEN) return originalTokenFields(model, pricing)
   return [originalRequestField(model, model.original_price_source === 'catalog' ? undefined : requestIntervals(model)[0])]
 }
@@ -613,6 +706,7 @@ const detailSections = computed(() => {
 
   const token = billingMode(model) === BILLING_MODE_TOKEN
   const video = hasVideoRequestTiers(model)
+  const videoComparison = video ? videoComparisonFields(model) : null
   const tiers = token ? tokenIntervals(model) : requestIntervals(model)
   const context = token ? contextGroups(model, tiers) : []
   const paidCurrency = getSiteDisplayCurrency()
@@ -635,20 +729,20 @@ const detailSections = computed(() => {
     paidUnit: catalogImageWithPaidTier ? paidCurrency + ' · ' + tierLabel(tiers[0]) : comparisonUnits.paidUnit,
     unit: model.video_pricing_endpoint || context[0]?.label,
     hint: [missingCatalog ? t('modelPlaza.detail.catalogPriceUnavailable') : '', video && model.pricing?.video_request_price_tiers?.length ? t('admin.channels.form.videoRequestTierHint') : '', originalCurrency !== paidCurrency ? t('modelPlaza.detail.currencyHint') : ''].filter(Boolean).join(' '),
-    groups: (!model.pricing && !model.original_pricing) || (video && !videoPriceFields(model).length && !originalFields(model).length) ? [] : [{
+    groups: (!model.pricing && !model.original_pricing) || (videoComparison && !videoComparison.prices.length && !videoComparison.original.length) ? [] : [{
       label: t('modelPlaza.detail.paidPrice'),
-      original: context[0]?.original ?? originalFields(model),
+      original: videoComparison?.original ?? context[0]?.original ?? originalFields(model),
       prices: token
         ? context[0]?.prices ?? tokenPriceFields(model.pricing, paidPerMillion, true)
         : billingMode(model) === BILLING_MODE_AUDIO
           ? audioPriceFields(model)
-          : video ? videoPriceFields(model) : [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing?.per_request_price)]
+          : videoComparison?.prices ?? [mediaPriceField(model, tiers[0]?.per_request_price ?? model.pricing?.per_request_price)]
     }]
   }]
 
   if (model.compatible_video_pricing) {
-    const scopedModel = { ...model, pricing: model.compatible_video_pricing, video_price_reasoning: model.compatible_video_price_reasoning }
-    const prices = videoPriceFields(scopedModel, false, true)
+    const scopedModel = { ...model, pricing: model.compatible_video_pricing, original_pricing: null, video_price_reasoning: model.compatible_video_price_reasoning }
+    const { prices } = videoComparisonFields(scopedModel, true)
     sections.push({
       id: 'compatible-video',
       title: t('modelPlaza.detail.compatibleVideoPrice'),

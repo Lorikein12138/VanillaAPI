@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// DetectionRecheckModel follows explicit Responses aliases only on the
+// proven platform. An empty result means the route has changed platforms.
+func DetectionRecheckModel(ctx context.Context, repo CompositeModelRouteRepository, groupID int64, model, targetPlatform string) (string, error) {
+	decision, err := NewCompositeRouteResolver(repo).Resolve(ctx, groupID, model, CompositeRouteEndpointResponses)
+	if err != nil {
+		return "", err
+	}
+	if decision.Source != CompositeRouteSourceExplicit {
+		return model, nil
+	}
+	if decision.TargetPlatform != targetPlatform {
+		return "", nil
+	}
+	return decision.UpstreamModel, nil
+}
+
 // DetectionAlternativeAccountAvailable checks the durable scheduling conditions
 // needed before treating another account as a safe alternative to suspension.
 func DetectionAlternativeAccountAvailable(ctx context.Context, candidate *Account, model string, group *Group, targetPlatform string, targetRate float64, rawThresholds string) bool {
@@ -62,6 +78,7 @@ var (
 )
 
 type channelDetectionRun struct {
+	ExcludedAccountID   int64      `json:"excluded_account_id,omitempty"`
 	GroupID             int64      `json:"group_id"`
 	SampleID            string     `json:"sample_id"`
 	Owner               string     `json:"owner"`
@@ -81,6 +98,7 @@ const (
 
 // ChannelDetectionProof is only persisted with the private worker state.
 type ChannelDetectionProof struct {
+	RecheckUntil         *time.Time `json:"recheck_until,omitempty"`
 	Version              int        `json:"version"`
 	SampleID             string     `json:"sample_id"`
 	Source               string     `json:"source"`
@@ -90,6 +108,11 @@ type ChannelDetectionProof struct {
 	Sends                int        `json:"sends,omitempty"`
 	LocalDrawingRejected bool       `json:"local_drawing_rejected,omitempty"`
 	SuspensionRevision   string     `json:"suspension_revision,omitempty"`
+}
+
+func (sample *ChannelDetectionSample) ManuallyDowngraded() bool {
+	return sample != nil && sample.Pelican == "generated" && sample.VisionJob == nil &&
+		sample.Review != nil && sample.Review.Status == detectionReviewComplete && sample.Review.Final == detectionQualityObvious && sample.Review.Source == detectionReviewManual
 }
 
 func (p ChannelDetectionProof) Attributable() bool {
@@ -195,7 +218,7 @@ func (s *ChannelDetection) AdminGroups(ctx context.Context) ([]ChannelDetectionA
 		if latest.NoSend[group.id] && (sample == nil || sample.Pelican != "untested") {
 			// Old no-send rounds left the sample and proof untouched.
 			attemptedAt := latest.AttemptedAt[group.id]
-			if run := latest.RunningByGroup[group.id]; run.Owner != "" && run.Source != channelDetectionPublicManualSource {
+			if run := latest.RunningByGroup[group.id]; run.Owner != "" && !isDetectionCardRun(run.Source) {
 				attemptedAt = time.Time{}
 				if run.PreviousAttemptedAt != nil {
 					attemptedAt = *run.PreviousAttemptedAt
@@ -276,8 +299,16 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 	}
 	sample := latest.Samples[groupID]
 	proof := latest.Proofs[groupID]
-	if sample == nil || sample.Pelican != "generated" || sample.SVG == "" || proof.SampleID != sampleID {
+	if sample == nil || sample.Pelican != "generated" || latest.NoSend[groupID] || proof.SampleID != sampleID {
 		return nil, ErrDetectionChanged
+	}
+	// Current publications store the SVG separately. Never mark a retained
+	// preview from an earlier round. Legacy samples can still carry their SVG.
+	if sample.SVG == "" {
+		image := latest.Images[groupID]
+		if image.Model != model || image.Pelican != "generated" || image.Subject != sample.Subject || !image.CheckedAt.Equal(sample.CheckedAt) || image.SVG == "" {
+			return nil, ErrDetectionChanged
+		}
 	}
 	// A queued or active vision job may still publish a conclusion. Refuse the
 	// manual write until that review settles so an async result cannot overwrite
@@ -285,17 +316,16 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 	if sample.VisionJob != nil {
 		return nil, ErrDetectionBusy
 	}
-	if sample.Review != nil && sample.Review.Status == detectionReviewComplete &&
-		sample.Review.Source == detectionReviewManual && sample.Review.Final == detectionQualityObvious {
-		return sample.Review, nil
+	// Even an idempotent mark must persist the normalized feature token and
+	// discard grants issued before a disable/re-enable cycle.
+	if !sample.ManuallyDowngraded() {
+		sample.Review = &ChannelDetectionReview{
+			CheckedAt: time.Now().UTC(),
+			Status:    detectionReviewComplete,
+			Final:     detectionQualityObvious,
+			Source:    detectionReviewManual,
+		}
 	}
-	review := &ChannelDetectionReview{
-		CheckedAt: time.Now().UTC(),
-		Status:    detectionReviewComplete,
-		Final:     detectionQualityObvious,
-		Source:    detectionReviewManual,
-	}
-	sample.Review = review
 	encoded, err := json.Marshal(latest)
 	if err != nil {
 		return nil, err
@@ -307,7 +337,7 @@ func (s *ChannelDetection) MarkObvious(ctx context.Context, groupID int64, model
 	if !applied {
 		return nil, ErrDetectionChanged
 	}
-	return review, nil
+	return sample.Review, nil
 }
 
 func (s *ChannelDetection) Confirm(ctx context.Context, groupID int64, sampleID, scopeVersion string, actorID int64) (ChannelDetectionConfirmation, error) {

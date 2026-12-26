@@ -608,6 +608,19 @@ func (r *channelDetectionCoordinator) writeSnapshot(ctx context.Context, groupID
 		return false, err
 	}
 
+	if recheck := expected.Recheck; recheck != nil {
+		var valid bool
+		err := tx.QueryRowContext(ctx, `SELECT true FROM accounts
+			WHERE id = $1 AND deleted_at IS NULL AND temp_unschedulable_protected_until = $2
+				AND $2 > clock_timestamp() AND temp_unschedulable_until >= $2 FOR SHARE`,
+			recheck.AccountID, recheck.RecheckUntil).Scan(&valid)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !valid) {
+			return false, service.ErrDetectionRecheckExpired
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 	ok, err = writeDetectionSnapshot(ctx, tx, expected, next, completedGroupID, deadline)
 	if err != nil || !ok {
 		return false, err

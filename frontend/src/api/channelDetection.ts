@@ -81,7 +81,7 @@ export interface DetectionSample {
 }
 
 export type DetectionReview = { checked_at: string } & (
-  | { status: 'complete'; final: 'normal' | 'suspected' | 'obvious'; source: 'structure' | 'vision' }
+  | { status: 'complete'; final: 'normal' | 'suspected' | 'obvious'; source: 'structure' | 'vision' | 'manual' }
   | { status: 'running' | 'pending' | 'reviewing' | 'review_failed' | 'detection_failed' | 'unreviewed' }
 )
 
@@ -97,6 +97,7 @@ type DetectionVisionFailure =
   | 'interrupted'
 
 export interface PublicDetectionGroup {
+  can_recheck?: boolean
   group_id?: number
   platform?: string
   display_category?: string
@@ -107,7 +108,15 @@ export interface PublicDetectionGroup {
   latest_review?: DetectionReview
 }
 
+export interface DetectionConfirmationScope {
+  account_name: string
+  groups: { id: number; name: string }[]
+  scope_version: string
+  suspend_minutes: number
+}
+
 export interface AdminDetectionGroup extends PublicDetectionGroup {
+  confirmation?: DetectionConfirmationScope
   group_id: number
   trigger_state: 'idle' | 'running' | 'busy' | 'no_send'
   latest?: { checked_at?: string; pelican_status: DetectionSample['pelican_status'] }
@@ -144,7 +153,7 @@ export const channelDetectionAPI = {
   },
   async results(signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>
-      (await apiClient.get<PublicDetectionGroup[]>(publicPath, { signal: bound })).data)
+      (await apiClient.get<PublicDetectionGroup[]>(useAuthStore().isAdmin ? publicPath + '/admin-cards' : publicPath, { signal: bound })).data)
   },
   async triggerPublic(groupID: number, signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>
@@ -153,6 +162,10 @@ export const channelDetectionAPI = {
   async markObvious(groupID: number, sampleID: string, model: string, signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>
       (await apiClient.post<DetectionReview>(`${adminPath}/groups/${groupID}/samples/${sampleID}/mark-obvious`, { model }, { signal: bound })).data)
+  },
+  async confirm(groupID: number, sampleID: string, scopeVersion: string, signal?: AbortSignal) {
+    return withSessionSignal(session().signal, signal, async bound =>
+      (await apiClient.post<{ until: string; sync_pending: boolean }>(`${adminPath}/groups/${groupID}/samples/${sampleID}/confirm`, { scope_version: scopeVersion }, { signal: bound })).data)
   },
   async adminResults(signal?: AbortSignal) {
     return withSessionSignal(session().signal, signal, async bound =>

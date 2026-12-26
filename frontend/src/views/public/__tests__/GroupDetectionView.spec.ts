@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   trigger: vi.fn(),
   triggerPublic: vi.fn(),
   markObvious: vi.fn(),
+  confirm: vi.fn(),
   setPublicEnabled: vi.fn(),
 }))
 
@@ -415,18 +416,25 @@ it('requires confirmation, suppresses duplicate marking, refreshes after success
   const group = { name: 'Ready', group_id: 7, model: 'fixture-model', sample_id: 'sample-7', sample }
   mocks.results.mockResolvedValue([group])
   const toast = vi.spyOn(useAppStore(), 'showError')
-  const confirm = vi.spyOn(window, 'confirm')
-  const wrapper = mount(GroupDetectionView)
+  mocks.adminResults.mockResolvedValue([group])
+  const wrapper = mount(GroupDetectionView, { global: { stubs: { teleport: true } } })
+  const chooseMark = async () => {
+    await mark().trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-mark-only]').trigger('click')
+  }
   await flushPromises()
   const mark = () => wrapper.get('article').findAll('button')[1]
 
-  confirm.mockReturnValueOnce(false).mockReturnValue(true)
   await mark().trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-mark-suspend]').exists()).toBe(false)
+  await wrapper.get('[data-cancel-mark]').trigger('click')
   expect(mocks.markObvious).not.toHaveBeenCalled()
 
   let finish!: (value: unknown) => void
   mocks.markObvious.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-  await mark().trigger('click')
+  await chooseMark()
   await mark().trigger('click')
   expect(mocks.markObvious).toHaveBeenCalledOnce()
   expect(mocks.markObvious).toHaveBeenCalledWith(7, 'sample-7', 'fixture-model', expect.any(AbortSignal))
@@ -437,15 +445,77 @@ it('requires confirmation, suppresses duplicate marking, refreshes after success
   expect(mark().element.disabled).toBe(false)
 
   mocks.markObvious.mockRejectedValueOnce({ status: 409 })
-  await mark().trigger('click')
+  await chooseMark()
   await flushPromises()
   expect(mocks.results).toHaveBeenCalledTimes(3)
 
   mocks.markObvious.mockRejectedValueOnce({ status: 500 })
-  await mark().trigger('click')
+  await chooseMark()
   await flushPromises()
   expect(toast).toHaveBeenCalledWith('channelDetection.markDowngradeError')
 })
+it('offers suspension only for a matching private scope and reloads even when sync is pending', async () => {
+  const auth = useAuthStore()
+  auth.user = { id: 1, role: 'admin' } as NonNullable<typeof auth.user>
+  auth.token = 'admin'
+  const group = { name: 'Ready', group_id: 7, model: 'fixture-model', sample_id: 'sample-7', sample }
+  const confirmation = { account_name: 'Private account', scope_version: 'scope', suspend_minutes: 30, groups: [{ id: 7, name: 'Ready' }, { id: 9, name: 'Other' }] }
+  mocks.results.mockResolvedValue([group])
+  mocks.adminResults.mockResolvedValueOnce([{ ...group, sample_id: 'new', confirmation }]).mockResolvedValue([{ ...group, confirmation }])
+  const pending = vi.spyOn(useAppStore(), 'showInfo')
+  const warning = vi.spyOn(useAppStore(), 'showWarning')
+  mocks.confirm.mockResolvedValue({ sync_pending: true })
+  const wrapper = mount(GroupDetectionView, { global: { stubs: { teleport: true } } })
+  await flushPromises()
+  const open = async () => {
+    await wrapper.get('article').findAll('button')[1].trigger('click')
+    await flushPromises()
+  }
+  await open()
+  expect(wrapper.find('[data-mark-suspend]').exists()).toBe(false)
+  await wrapper.get('[data-cancel-mark]').trigger('click')
+  await open()
+  expect(wrapper.get('[role="dialog"]').text()).toContain('Other')
+  expect(mocks.confirm).not.toHaveBeenCalled()
+  await wrapper.get('[data-mark-suspend]').trigger('click')
+  await flushPromises()
+  expect(mocks.markObvious.mock.invocationCallOrder[0]).toBeLessThan(mocks.confirm.mock.invocationCallOrder[0])
+  expect(mocks.confirm).toHaveBeenCalledWith(7, 'sample-7', 'scope', expect.any(AbortSignal))
+  expect(pending).toHaveBeenCalledWith('channelDetection.suspensionPending')
+  expect(mocks.results).toHaveBeenCalledTimes(2)
+
+  mocks.confirm.mockRejectedValueOnce({ status: 409, reason: 'CHANNEL_DETECTION_LAST_ACCOUNT' })
+  await open()
+  await wrapper.get('[data-mark-suspend]').trigger('click')
+  await flushPromises()
+  expect(warning).toHaveBeenCalledWith('channelDetection.suspensionBlocked')
+  expect(mocks.results).toHaveBeenCalledTimes(3)
+
+  mocks.markObvious.mockRejectedValueOnce({ status: 409 })
+  await open()
+  await wrapper.get('[data-mark-suspend]').trigger('click')
+  await flushPromises()
+  expect(mocks.confirm).toHaveBeenCalledTimes(2)
+})
+
+it('shows a shared recheck on the ordinary signed-in group card', async () => {
+  const auth = useAuthStore()
+  auth.user = { id: 2, role: 'user' } as NonNullable<typeof auth.user>
+  auth.token = 'user'
+  mocks.results.mockResolvedValue([{ name: 'Ready', group_id: 7, can_recheck: true }])
+  const wrapper = mount(GroupDetectionView)
+  await flushPromises()
+  expect(wrapper.get('article').text()).toContain('channelDetection.canRecheck')
+  mocks.triggerPublic.mockRejectedValueOnce({ status: 409, reason: 'CHANNEL_DETECTION_BUSY' })
+  mocks.results.mockResolvedValue([{ name: 'Ready', group_id: 7, latest_review: { status: 'running', checked_at: checkedAt } }])
+  await wrapper.get('article button').trigger('click')
+  await flushPromises()
+  expect(mocks.triggerPublic).toHaveBeenCalledWith(7, expect.any(AbortSignal))
+  expect(wrapper.get('article').text()).toContain('channelDetection.reviewResult.running')
+  expect(wrapper.get('article').text()).not.toContain('channelDetection.canRecheck')
+  expect(mocks.adminResults).not.toHaveBeenCalled()
+})
+
 it('respects reduced motion without adding a player', async () => {
   const animated = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><style>circle{animation:move 2s infinite}</style><circle r="5"><animateTransform attributeName="transform"/></circle></svg>'
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
