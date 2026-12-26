@@ -1354,11 +1354,9 @@
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.upstreamBilling.autoProbeHint') }}
             </p>
-            <p v-if="upstreamDiscoveryUnsupported" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{{ t('admin.accounts.upstreamBilling.unsupportedDiscovery') }}</p>
           </div>
           <Toggle
             v-model="upstreamBillingAutoProbeEnabled"
-            :disabled="upstreamDiscoveryUnsupported"
             data-testid="upstream-billing-auto-probe-antigravity"
             :aria-label="t('admin.accounts.upstreamBilling.autoProbe')"
           />
@@ -1722,11 +1720,9 @@
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {{ t('admin.accounts.upstreamBilling.autoProbeHint') }}
             </p>
-            <p v-if="upstreamDiscoveryUnsupported" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{{ t('admin.accounts.upstreamBilling.unsupportedDiscovery') }}</p>
           </div>
           <Toggle
             v-model="upstreamBillingAutoProbeEnabled"
-            :disabled="upstreamDiscoveryUnsupported"
             data-testid="upstream-billing-auto-probe"
             :aria-label="t('admin.accounts.upstreamBilling.autoProbe')"
           />
@@ -4726,14 +4722,8 @@ const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const upstreamBaseUrl = ref('') // Antigravity upstream Base URL
 const apiKeyValue = ref('')
 const upstreamGroupSyncEnabled = ref(false)
-function isUnsupportedDiscoveryURL(baseURL: string): boolean {
-  try {
-    const hostname = new URL(baseURL).hostname.toLowerCase().replace(/\.$/, '')
-    return ['cctq.ai', 'fluxtoken.ai'].some(domain => hostname === domain || hostname.endsWith('.' + domain))
-  } catch { return false }
-}
 function setUpstreamGroupSync(enabled: boolean) {
-  upstreamGroupSyncEnabled.value = enabled && !upstreamDiscoveryUnsupported.value
+  upstreamGroupSyncEnabled.value = enabled
   if (upstreamGroupSyncEnabled.value) upstreamBillingAutoProbeEnabled.value = true
 }
 const upstreamBillingAutoProbeEnabled = ref(true)
@@ -5469,14 +5459,6 @@ const form = reactive({
   expires_at: null as number | null
 })
 
-const upstreamDiscoveryUnsupported = computed(() => isUnsupportedDiscoveryURL(form.platform === 'antigravity' ? upstreamBaseUrl.value : apiKeyBaseUrl.value))
-watch(upstreamDiscoveryUnsupported, unsupported => {
-  if (unsupported) {
-    upstreamBillingAutoProbeEnabled.value = false
-    upstreamGroupSyncEnabled.value = false
-  }
-})
-
 // Helper to check if current type needs OAuth flow
 const isOAuthFlow = computed(() => {
   // Antigravity upstream 类型不需要 OAuth 流程
@@ -6015,9 +5997,6 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
 }
 
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
-  if (typeof payload.credentials.base_url === 'string' && isUnsupportedDiscoveryURL(payload.credentials.base_url)) {
-    payload = { ...payload, upstream_billing_probe_enabled: false, upstream_billing_group_sync_enabled: false }
-  }
   submitting.value = true
   try {
     const account = await adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
@@ -6766,8 +6745,8 @@ const handleSubmit = async () => {
     ...form,
     group_ids: form.group_ids,
     extra: withUpstreamRequestIdHeader(extra),
-    upstream_billing_probe_enabled: !upstreamDiscoveryUnsupported.value && upstreamBillingAutoProbeEnabled.value,
-    upstream_billing_group_sync_enabled: !upstreamDiscoveryUnsupported.value && upstreamGroupSyncEnabled.value,
+    upstream_billing_probe_enabled: upstreamBillingAutoProbeEnabled.value,
+    upstream_billing_group_sync_enabled: upstreamGroupSyncEnabled.value,
     auto_pause_on_expired: autoPauseOnExpired.value
   })
 }
@@ -6898,8 +6877,8 @@ const createAccountAndFinish = async (
     expires_at: form.expires_at,
     // 上游倍率探测对全部 API-key 平台开放（antigravity upstream 走本 helper）；
     // 非 apikey 类型（bedrock/oauth）不传，后端不动作。
-    upstream_billing_probe_enabled: type === 'apikey' ? !upstreamDiscoveryUnsupported.value && upstreamBillingAutoProbeEnabled.value : undefined,
-    upstream_billing_group_sync_enabled: type === 'apikey' ? !upstreamDiscoveryUnsupported.value && upstreamGroupSyncEnabled.value : undefined,
+    upstream_billing_probe_enabled: type === 'apikey' ? upstreamBillingAutoProbeEnabled.value : undefined,
+    upstream_billing_group_sync_enabled: type === 'apikey' ? upstreamGroupSyncEnabled.value : undefined,
     auto_pause_on_expired: autoPauseOnExpired.value
   })
 }
