@@ -29,13 +29,27 @@ func RegisterChannelDetectionRoutes(v1, admin *gin.RouterGroup, detection *servi
 		}
 	})
 	authenticated := v1.Group("/channel-detection", detectionNoStore, gin.HandlerFunc(jwtAuth), limiter.Global())
+	authenticated.GET("/admin-cards", func(c *gin.Context) {
+		if role, ok := middleware.GetUserRoleFromContext(c); !ok || role != service.RoleAdmin {
+			middleware.AbortWithError(c, http.StatusForbidden, "FORBIDDEN", "Administrator session required")
+			return
+		}
+		groups, err := detection.AdminCards(c.Request.Context())
+		if !response.ErrorFrom(c, err) {
+			response.Success(c, groups)
+		}
+	})
 	authenticated.POST("/groups/:id/trigger", func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 		if err != nil || id <= 0 {
 			response.BadRequest(c, "Invalid group ID")
 			return
 		}
-		sampleID, err := detection.TriggerPublic(c.Request.Context(), id)
+		trigger := detection.TriggerPublic
+		if role, ok := middleware.GetUserRoleFromContext(c); ok && role == service.RoleAdmin {
+			trigger = detection.TriggerAdminCard
+		}
+		sampleID, err := trigger(c.Request.Context(), id)
 		if !response.ErrorFrom(c, err) {
 			response.Accepted(c, gin.H{"sample_id": sampleID})
 		}

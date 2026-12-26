@@ -46,19 +46,19 @@
                 v-if="authStore.isAuthenticated && group.group_id !== undefined"
                 type="button"
                 class="btn btn-secondary btn-sm gap-1 px-2"
-                :aria-label="t('channelDetection.triggerForGroup', { action: t('channelDetection.trigger'), group: group.name })"
+                :aria-label="t('channelDetection.triggerForGroup', { action: t(group.can_recheck ? 'channelDetection.canRecheck' : 'channelDetection.trigger'), group: group.name })"
                 :disabled="startingGroups.has(group.group_id)"
                 @click="triggerPublic(group.group_id)"
               >
                 <Icon name="play" size="sm" class="detection-trigger-icon" aria-hidden="true" />
-                {{ t(startingGroups.has(group.group_id) ? 'channelDetection.triggering' : 'channelDetection.trigger') }}
+                {{ t(startingGroups.has(group.group_id) ? 'channelDetection.triggering' : group.can_recheck ? 'channelDetection.canRecheck' : 'channelDetection.trigger') }}
               </button>
               <button
                 v-if="authStore.isAdmin && group.group_id !== undefined && group.sample_id && group.visibleSample?.svg"
                 type="button"
                 class="btn btn-secondary btn-sm gap-1 px-2"
-                :disabled="markingGroups.has(group.group_id)"
-                @click="markObvious(group)"
+                :disabled="markingGroups.size > 0"
+                @click="openMarkDialog(group)"
               >
                 {{ t(markingGroups.has(group.group_id) ? 'channelDetection.markingDowngrade' : 'channelDetection.markDowngrade') }}
               </button>
@@ -68,6 +68,28 @@
         </article>
       </div>
     </section>
+    <BaseDialog
+      v-if="markTarget && authStore.isAdmin"
+      :show="true"
+      :title="t('channelDetection.markDowngradeConfirm', { group: markTarget.name })"
+      width="narrow"
+      @close="markTarget = undefined"
+    >
+      <div v-if="markTarget.scope" class="space-y-2 text-sm [overflow-wrap:anywhere]">
+        <p>{{ t('channelDetection.suspensionScope', { account: markTarget.scope.account_name, minutes: markTarget.scope.suspend_minutes }) }}</p>
+        <ul class="list-disc pl-5">
+          <li v-for="item in markTarget.scope.groups" :key="item.id">{{ item.name }}</li>
+        </ul>
+      </div>
+      <p v-else-if="markTarget.scopeUnavailable" role="status">{{ t('channelDetection.scopeUnavailable') }}</p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" class="btn btn-secondary" data-cancel-mark @click="markTarget = undefined">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn btn-primary" data-mark-only @click="markObvious(false)">{{ t('channelDetection.markOnly') }}</button>
+          <button v-if="markTarget.scope" type="button" class="btn btn-danger" data-mark-suspend @click="markObvious(true)">{{ t('channelDetection.markAndSuspend') }}</button>
+        </div>
+      </template>
+    </BaseDialog>
   </AppLayout>
 </template>
 
@@ -76,9 +98,10 @@ import { groupProviderRank } from '@/utils/keyGroupProviders'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePreferredReducedMotion } from '@vueuse/core'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import { channelDetectionAPI, type DetectionReview, type PublicDetectionGroup } from '@/api/channelDetection'
+import { channelDetectionAPI, type DetectionConfirmationScope, type DetectionReview, type PublicDetectionGroup } from '@/api/channelDetection'
 import { bindSessionSignal, staleSessionSignal } from '@/api/sessionSignal'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
@@ -90,6 +113,14 @@ const authStore = useAuthStore()
 const appStore = useAppStore()
 const startingGroups = reactive(new Set<number>())
 const markingGroups = reactive(new Set<number>())
+const markTarget = ref<{
+  groupID: number
+  sampleID: string
+  name: string
+  model: string
+  scope?: DetectionConfirmationScope
+  scopeUnavailable: boolean
+}>()
 const results = ref<PublicDetectionGroup[]>([])
 const groups = computed(() => results.value.map(group => {
   const current = group.latest_review?.status
@@ -166,10 +197,12 @@ async function triggerPublic(groupID: number) {
   } catch (error) {
     if (owner !== page || !pageIsCurrent()) return
     const { status, reason } = (error as { status?: number; reason?: string } | null) ?? {}
-    if (status === 404) {
+    const recheck = results.value.some(group => group.group_id === groupID && group.can_recheck)
+    if (status === 404 || (recheck && status === 409)) {
       void load(true)
     } else if (status === 429 && reason === 'CHANNEL_DETECTION_PUBLIC_COOLDOWN') {
       appStore.showError(t('channelDetection.publicCooldown'))
+      if (recheck) void load(true)
     } else {
       appStore.showError(t(reason === 'CHANNEL_DETECTION_BUSY' ? 'channelDetection.busyRetry' : 'channelDetection.triggerError'))
     }
@@ -178,21 +211,54 @@ async function triggerPublic(groupID: number) {
   }
 }
 
-async function markObvious(group: PublicDetectionGroup & { visibleSample?: { svg?: string } }) {
-  const groupID = group.group_id
-  if (!authStore.isAdmin || groupID === undefined || !group.sample_id || !group.model || markingGroups.has(groupID)) return
-  if (!window.confirm(t('channelDetection.markDowngradeConfirm', { group: group.name }))) return
+async function openMarkDialog(group: PublicDetectionGroup) {
+  const { group_id: groupID, sample_id: sampleID, model, name } = group
   const owner = page
-  if (!owner || !pageIsCurrent()) return
+  if (!owner || !pageIsCurrent() || !authStore.isAdmin || !groupID || !sampleID || !model || markingGroups.size || markTarget.value) return
   markingGroups.add(groupID)
+  let scope: DetectionConfirmationScope | undefined
+  let scopeUnavailable = false
   try {
-    await channelDetectionAPI.markObvious(groupID, group.sample_id, group.model, owner.signal)
+    const rows = await channelDetectionAPI.adminResults(owner.signal)
+    scope = rows.find(row => row.group_id === groupID && row.sample_id === sampleID && row.model === model)?.confirmation
+  } catch {
+    scopeUnavailable = true
+  } finally {
+    if (owner === page) markingGroups.delete(groupID)
+  }
+  if (owner === page && pageIsCurrent() && authStore.isAdmin) {
+    markTarget.value = { groupID, sampleID, model, name, scope, scopeUnavailable }
+  }
+}
+
+async function markObvious(suspend: boolean) {
+  const owner = page
+  if (!owner || !pageIsCurrent() || !authStore.isAdmin || !markTarget.value) return
+  const { groupID, sampleID, model, scope } = markTarget.value
+  markTarget.value = undefined
+  markingGroups.add(groupID)
+  let marked = false
+  try {
+    await channelDetectionAPI.markObvious(groupID, sampleID, model, owner.signal)
+    marked = true
+    if (suspend && scope && owner === page && pageIsCurrent() && authStore.isAdmin) {
+      const receipt = await channelDetectionAPI.confirm(groupID, sampleID, scope.scope_version, owner.signal)
+      if (owner !== page || !pageIsCurrent()) return
+      if (receipt.sync_pending) appStore.showInfo(t('channelDetection.suspensionPending'))
+      else appStore.showSuccess(t('channelDetection.suspended'))
+    }
     if (owner === page && pageIsCurrent()) await load(true)
   } catch (error) {
     if (owner !== page || !pageIsCurrent()) return
-    const { status } = (error as { status?: number } | null) ?? {}
-    appStore.showError(t(status === 409 ? 'channelDetection.markDowngradeStale' : 'channelDetection.markDowngradeError'))
-    if (status === 409) void load(true)
+    const { status, reason } = (error as { status?: number; reason?: string } | null) ?? {}
+    if (!marked) {
+      appStore.showError(t(status === 409 ? 'channelDetection.markDowngradeStale' : 'channelDetection.markDowngradeError'))
+    } else if (reason === 'CHANNEL_DETECTION_LAST_ACCOUNT') {
+      appStore.showWarning(t('channelDetection.suspensionBlocked'))
+    } else {
+      appStore.showWarning(t(status === 409 ? 'channelDetection.suspensionChanged' : 'channelDetection.suspensionFailed'))
+    }
+    if (marked || status === 409) void load(true)
   } finally {
     if (owner === page) markingGroups.delete(groupID)
   }
@@ -224,6 +290,7 @@ function stopPage() {
   page = undefined
   startingGroups.clear()
   markingGroups.clear()
+  markTarget.value = undefined
   request?.abort()
   request = undefined
   window.clearTimeout(refreshTimer)

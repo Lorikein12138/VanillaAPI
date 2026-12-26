@@ -37,6 +37,7 @@ var (
 type detectionBindingKey struct{}
 
 type detectionRoundBudget struct {
+	excludedAccountID  int64
 	mu                 sync.Mutex
 	reserve            func(context.Context, *Group) (bool, error)
 	sends              int
@@ -78,6 +79,15 @@ func detectionBindingFromContext(ctx context.Context) *detectionBinding {
 // IsChannelDetectionProbe only recognizes a capability constructed in this package.
 func IsChannelDetectionProbe(ctx context.Context) bool {
 	return detectionBindingFromContext(ctx) != nil
+}
+
+// ChannelDetectionExcludedAccount keeps the suspended account out of a
+// recheck even before the scheduler cache catches up.
+func ChannelDetectionExcludedAccount(ctx context.Context) int64 {
+	if binding := detectionBindingFromContext(ctx); binding != nil && binding.budget != nil {
+		return binding.budget.excludedAccountID
+	}
+	return 0
 }
 
 func ChannelDetectionSessionID(ctx context.Context) string {
@@ -165,6 +175,10 @@ func reserveChannelDetectionSend(req *http.Request, accountID int64) (*Account, 
 	defer budget.mu.Unlock()
 	if !binding.claimed || budget.reserve == nil || binding.loadGroup == nil {
 		return nil, errDetectionDispatch
+	}
+	if accountID > 0 && accountID == budget.excludedAccountID {
+		binding.accountFailure = true
+		return nil, errDetectionAccount
 	}
 	if budget.accountingFailed {
 		return nil, errDetectionAccounting

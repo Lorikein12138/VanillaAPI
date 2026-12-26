@@ -62,11 +62,13 @@ func detectionTestAccount(platform string) *Account {
 func TestChannelDetectionAccountReadsAuthoritativeBindingQuotaAndRPM(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
+		excludedID  int64
 		extra       map[string]any
 		unbound     bool
 		err         error
 		routeChange func(*Account, *Account)
 	}{
+		{name: "recheck excludes an otherwise healthy account", excludedID: 88},
 		{name: "rpm", extra: map[string]any{"base_rpm": 1}},
 		{name: "daily", extra: map[string]any{"quota_daily_limit": 1, "quota_daily_used": 1, "quota_daily_start": time.Now().UTC().Format(time.RFC3339)}},
 		{name: "weekly", extra: map[string]any{"quota_weekly_limit": 1, "quota_weekly_used": 1, "quota_weekly_start": time.Now().UTC().Format(time.RFC3339)}},
@@ -122,7 +124,7 @@ func TestChannelDetectionAccountReadsAuthoritativeBindingQuotaAndRPM(t *testing.
 			}))
 			defer server.Close()
 			wire := &detectionLoopbackUpstream{client: server.Client(), url: server.URL}
-			budget := &detectionRoundBudget{reserve: func(context.Context, *Group) (bool, error) {
+			budget := &detectionRoundBudget{excludedAccountID: tc.excludedID, reserve: func(context.Context, *Group) (bool, error) {
 				t.Error("ineligible account consumed a send")
 				return true, nil
 			}}

@@ -192,12 +192,21 @@ func TestChannelDetectionAdminScheduleConfig(t *testing.T) {
 	}
 }
 
+type detectionCardGroups struct{ service.AdminService }
+
+func (detectionCardGroups) GetGroup(context.Context, int64) (*service.Group, error) {
+	return &service.Group{ID: 1, Name: "Test", Status: service.StatusActive, ModelAllowlist: service.GroupModelAllowlist{Models: []string{"fixture-model"}}}, nil
+}
+
 func TestChannelDetectionPublicTriggerRequiresLoginAndOptIn(t *testing.T) {
 	cfg := &config.Config{JWT: config.JWTConfig{Secret: "fixture-only-jwt-secret", ExpireHour: 1}}
 	auth := service.NewAuthService(nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, nil, nil, nil)
 	users := detectionRouteUsers{users: map[int64]*service.User{
+		1: {ID: 1, Status: service.StatusActive, Role: service.RoleAdmin},
 		2: {ID: 2, Status: service.StatusActive, Role: service.RoleUser},
 	}}
+	adminToken, err := auth.GenerateToken(context.Background(), users.users[1])
+	require.NoError(t, err)
 	token, err := auth.GenerateToken(context.Background(), users.users[2])
 	require.NoError(t, err)
 
@@ -209,7 +218,20 @@ func TestChannelDetectionPublicTriggerRequiresLoginAndOptIn(t *testing.T) {
 	v1 := router.Group("/api/v1")
 	admin := v1.Group("/admin", func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) })
 	jwtAuth := middleware.NewJWTAuthMiddleware(auth, service.NewUserService(users, nil, nil, nil), service.NewSettingService(repo, cfg), nil)
-	RegisterChannelDetectionRoutes(v1, admin, service.NewChannelDetection(repo, nil, nil, nil), jwtAuth, nil)
+	repo.values[service.SettingKeyChannelDetectionConfig] = `{"enabled":true,"interval_minutes":60,"groups":[{"group_id":1,"model":"fixture-model"}]}`
+	RegisterChannelDetectionRoutes(v1, admin, service.NewChannelDetection(repo, detectionCardGroups{}, nil, nil), jwtAuth, nil)
+	for bearer, want := range map[string]int{"": http.StatusUnauthorized, token: http.StatusForbidden, adminToken: http.StatusOK} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/channel-detection/admin-cards", nil)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, want, rec.Code, rec.Body.String())
+		if want == http.StatusOK {
+			require.Contains(t, rec.Body.String(), `"group_id":1`)
+		}
+	}
 
 	for _, tc := range []struct {
 		name       string
@@ -221,10 +243,11 @@ func TestChannelDetectionPublicTriggerRequiresLoginAndOptIn(t *testing.T) {
 		{name: "guest", id: "1", wantStatus: http.StatusUnauthorized},
 		{name: "invalid token", id: "1", token: "invalid-token", wantStatus: http.StatusUnauthorized},
 		{name: "invalid group", id: "0", token: token, wantStatus: http.StatusBadRequest},
+		{name: "administrator reaches admission", id: "1", token: adminToken, wantStatus: http.StatusConflict, wantReason: "CHANNEL_DETECTION_BUSY"},
 		{name: "disabled", id: "1", token: token, wantStatus: http.StatusNotFound, wantReason: "CHANNEL_DETECTION_PUBLIC_MANUAL_DISABLED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "/api/v1/channel-detection/groups/"+tc.id+"/trigger", nil)
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/channel-detection/groups/"+tc.id+"/trigger", strings.NewReader(`{"role":"admin"}`))
 			if tc.token != "" {
 				request.Header.Set("Authorization", "Bearer "+tc.token)
 			}

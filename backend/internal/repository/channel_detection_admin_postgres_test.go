@@ -23,6 +23,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type detectionFailedTempCache struct{ service.TempUnschedCache }
+
+func (detectionFailedTempCache) DeleteTempUnsched(context.Context, int64) error {
+	return fmt.Errorf("cache unavailable")
+}
+
 func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 	firstDB, secondDB := openDetectionTestDatabases(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -424,6 +430,59 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 			}
 			require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
 			require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, backup))
+			t.Run("manual downgrade grants one recheck even while cache sync is pending", func(t *testing.T) {
+				guard.Config = guard.Config[:len(guard.Config)-1] + `,"public_manual_enabled":true,"public_manual_cooldown_enabled":true,"public_manual_cooldown_minutes":60}`
+				_, err := firstDB.ExecContext(ctx, "UPDATE settings SET value=$2 WHERE key=$1", service.SettingKeyChannelDetectionConfig, guard.Config)
+				require.NoError(t, err)
+				request.Guard = guard
+				request.Proof.SampleID = uuid.NewString()
+				marked := service.ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "generated", Review: &service.ChannelDetectionReview{Status: "complete", Source: "manual", Final: "obvious"}}
+				image := map[string]any{"model": selection.Model, "checked_at": marked.CheckedAt, "pelican_status": "generated", "svg": "<svg/>"}
+				raw, err := json.Marshal(map[string]any{
+					"proofs":                     map[int64]service.ChannelDetectionProof{groupID: request.Proof},
+					"samples":                    map[int64]service.ChannelDetectionSample{groupID: marked},
+					"images":                     map[int64]any{groupID: image},
+					"public_manual_completed_at": map[int64]time.Time{groupID: marked.CheckedAt},
+				})
+				require.NoError(t, err)
+				store := func() {
+					_, err := firstDB.ExecContext(ctx, "UPDATE settings SET value=$2 WHERE key=$1", service.SettingKeyChannelDetectionLatest, string(raw))
+					require.NoError(t, err)
+				}
+				store()
+				require.NoError(t, first.accounts.SetSchedulable(ctx, backup, false))
+				_, err = first.Confirm(ctx, request)
+				require.ErrorIs(t, err, service.ErrDetectionLastAccount)
+				require.NotContains(t, readLatest(), "recheck_until")
+				require.NoError(t, first.accounts.SetSchedulable(ctx, backup, true))
+				pending := NewChannelDetectionCoordinator(firstDB, firstClient, nil, detectionFailedTempCache{}).(*channelDetectionCoordinator)
+				result, err := pending.Confirm(ctx, request)
+				require.NoError(t, err)
+				require.True(t, result.SyncPending)
+				reservation := guard
+				reservation.Snapshot = readLatest()
+				require.NoError(t, json.Unmarshal([]byte(reservation.Snapshot), &snapshot))
+				issued := snapshot.Proofs[groupID]
+				require.NotNil(t, issued.RecheckUntil)
+				active, err := first.ActiveSuspensions(ctx, []int64{accountID})
+				require.NoError(t, err)
+				require.True(t, active[accountID].Equal(*issued.RecheckUntil))
+				reservation.Recheck = &issued
+				accepted, err := first.CompareAndSetSnapshot(ctx, groupID, "scheduled-worker", reservation, string(raw))
+				require.NoError(t, err)
+				require.True(t, accepted)
+				_, err = second.Confirm(ctx, request)
+				require.NoError(t, err)
+				require.NotContains(t, readLatest(), "recheck_until")
+				require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
+				active, err = first.ActiveSuspensions(ctx, []int64{accountID})
+				require.NoError(t, err)
+				require.Empty(t, active)
+				reservation.Snapshot = readLatest()
+				accepted, err = first.CompareAndSetSnapshot(ctx, groupID, "scheduled-worker", reservation, string(raw))
+				require.ErrorIs(t, err, service.ErrDetectionRecheckExpired)
+				require.False(t, accepted)
+			})
 			require.NoError(t, firstClient.Account.DeleteOneID(backup).Exec(ctx))
 			// This fixture's scheduler events must not reach the following
 			// outbox failure test, which intentionally rejects every row.

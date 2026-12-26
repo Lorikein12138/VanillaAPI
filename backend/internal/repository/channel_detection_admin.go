@@ -31,6 +31,27 @@ type channelDetectionReceipt struct {
 	Until     time.Time `json:"until"`
 }
 
+// ActiveSuspensions checks only the accounts named by outstanding rechecks.
+func (r *channelDetectionCoordinator) ActiveSuspensions(ctx context.Context, ids []int64) (map[int64]time.Time, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, temp_unschedulable_protected_until FROM accounts
+		WHERE id = ANY($1) AND deleted_at IS NULL AND temp_unschedulable_protected_until > clock_timestamp()
+			AND temp_unschedulable_until >= temp_unschedulable_protected_until`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := make(map[int64]time.Time)
+	for rows.Next() {
+		var id int64
+		var until time.Time
+		if err := rows.Scan(&id, &until); err != nil {
+			return nil, err
+		}
+		active[id] = until
+	}
+	return active, rows.Err()
+}
+
 func (r *channelDetectionCoordinator) ConfirmationScope(ctx context.Context, selection service.ChannelDetectionSelection, proof service.ChannelDetectionProof, config string) (*service.ChannelDetectionScope, error) {
 	var now time.Time
 	var receiptsJSON string
@@ -99,12 +120,13 @@ func detectionScopeVersion(scope string, plan detectionConfirmationPlan) string 
 }
 
 type detectionConfirmationSnapshot struct {
-	Feature  string                                    `json:"feature"`
-	Revision string                                    `json:"revision"`
-	Proofs   map[int64]service.ChannelDetectionProof   `json:"proofs"`
-	Samples  map[int64]*service.ChannelDetectionSample `json:"samples"`
-	NoSend   map[int64]bool                            `json:"no_send"`
-	Running  map[int64]struct {
+	PublicManualCompletedAt map[int64]time.Time                       `json:"public_manual_completed_at"`
+	Feature                 string                                    `json:"feature"`
+	Revision                string                                    `json:"revision"`
+	Proofs                  map[int64]service.ChannelDetectionProof   `json:"proofs"`
+	Samples                 map[int64]*service.ChannelDetectionSample `json:"samples"`
+	NoSend                  map[int64]bool                            `json:"no_send"`
+	Running                 map[int64]struct {
 		Owner              string `json:"owner"`
 		SampleID           string `json:"sample_id"`
 		SuspensionRevision string `json:"suspension_revision"`
@@ -284,13 +306,23 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 	// Confirmation and automatic publication share the settings lease lock.
 	// Read eligibility from the transaction so a previously committed detection
 	// suspension cannot still count as an available alternative.
-	if plan.ProtectLastAccount != nil && *plan.ProtectLastAccount {
+	protectLast := plan.ProtectLastAccount != nil && *plan.ProtectLastAccount
+	// Only a newly suspended, manually marked sample can bypass an existing
+	// public cooldown. The receipt replay path above never grants another turn.
+	cooldownEnd := plan.PublicCooldownEnd(latest.PublicManualCompletedAt[groupID])
+	grant := !automatic && input.ActorID > 0 && plan.Enabled && plan.PublicManualEnabled != nil && *plan.PublicManualEnabled &&
+		cooldownEnd.After(now) && latest.Samples[groupID].ManuallyDowngraded() && latest.Running[groupID].Owner == "" &&
+		(!currentUntil.Valid || !currentUntil.Time.After(now))
+	if protectLast || grant {
 		var thresholds string
 		err := scanDetectionRow(ctx, client, `SELECT value FROM settings WHERE key = $1 FOR SHARE`, []any{&thresholds}, service.SettingKeyAccountSchedulingThresholds)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return receipt, err
 		}
 		for _, id := range lockedGroups {
+			if !protectLast && id != groupID {
+				continue
+			}
 			affected, err := groups.GetByIDLite(ctx, id)
 			if err != nil {
 				return receipt, err
@@ -322,12 +354,28 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 					models = allowed
 				}
 			}
-			if !slices.ContainsFunc(candidates, func(candidate service.Account) bool {
-				return slices.Contains(lockedCandidates, candidate.ID) && slices.ContainsFunc(models, func(requestedModel string) bool {
-					return service.DetectionAlternativeAccountAvailable(ctx, &candidate, requestedModel, affected, account.Platform, account.RateMultiplier, thresholds)
+			hasAlternative := func(requested []string) bool {
+				return slices.ContainsFunc(candidates, func(candidate service.Account) bool {
+					return slices.Contains(lockedCandidates, candidate.ID) && slices.ContainsFunc(requested, func(requestedModel string) bool {
+						return service.DetectionAlternativeAccountAvailable(ctx, &candidate, requestedModel, affected, account.Platform, account.RateMultiplier, thresholds)
+					})
 				})
-			}) {
+			}
+			// The safety policy still checks the original model in every group.
+			// Only recheck eligibility follows the explicit Responses rewrite.
+			if protectLast && !hasAlternative(models) {
 				return receipt, service.ErrDetectionLastAccount
+			}
+			if grant && id == groupID {
+				if affected.Platform == service.PlatformComposite {
+					routed, err := service.DetectionRecheckModel(ctx, NewCompositeModelRouteRepository(client), id, model, account.Platform)
+					if err != nil {
+						return receipt, err
+					}
+					grant = routed != "" && hasAlternative([]string{routed})
+				} else if !protectLast {
+					grant = hasAlternative(models)
+				}
 			}
 		}
 	}
@@ -355,7 +403,7 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 		}
 		until = currentUntil.Time
 	}
-	_, err = setTempUnschedulable(ctx, client, proof.AccountID, until, reason)
+	changed, err := setTempUnschedulable(ctx, client, proof.AccountID, until, reason)
 	if err != nil {
 		return receipt, err
 	}
@@ -370,6 +418,13 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 	// existing suspension deadline is already longer.
 	if err := enqueueTempUnschedulable(ctx, client, proof.AccountID); err != nil {
 		return receipt, err
+	}
+	if grant && changed && cooldownEnd.After(now) {
+		if _, err := client.ExecContext(ctx, `UPDATE settings SET value=jsonb_set(value::jsonb,
+			ARRAY['proofs', $1::text, 'recheck_until'], to_jsonb($2::timestamptz))::text, updated_at = clock_timestamp()
+			WHERE key = $3`, groupID, until, service.SettingKeyChannelDetectionLatest); err != nil {
+			return receipt, err
+		}
 	}
 	receipt = channelDetectionReceipt{SampleID: proof.SampleID, ActorID: input.ActorID, Automatic: automatic, AccountID: proof.AccountID, At: now, Until: until}
 	for id, old := range receipts {

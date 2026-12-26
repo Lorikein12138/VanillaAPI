@@ -750,6 +750,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	firstOutputTimeoutSwitchCount := 0
 	profitVetoCount := 0
 	failedAccountIDs := make(map[int64]struct{})
+	if excluded := service.ChannelDetectionExcludedAccount(c.Request.Context()); excluded > 0 {
+		failedAccountIDs[excluded] = struct{}{}
+	}
 	sameAccountRetryCount := make(map[int64]int)
 	var lastFailoverErr *service.UpstreamFailoverError
 	var replayTimeout *service.UpstreamFailoverError

@@ -359,8 +359,7 @@ function setupDetectionRows() {
 }
 
 type Wrapper = Awaited<ReturnType<typeof openView>>
-const runButton = (wrapper: Wrapper, id: number) => wrapper.get<HTMLButtonElement>('#detection-trigger-' + id)
-const runStatus = (wrapper: Wrapper, id: number) => wrapper.get('#detection-trigger-status-' + id)
+const runStatus = (wrapper: Wrapper, id: number) => wrapper.get('#detection-model-status-' + id)
 const progress = (wrapper: Wrapper, id: number) => wrapper.get('#detection-progress-' + id)
 const chooseModel = async (wrapper: Wrapper, id: number, name: string) => {
   await wrapper.get('#detection-model-' + id).trigger('click')
@@ -369,27 +368,18 @@ const chooseModel = async (wrapper: Wrapper, id: number, name: string) => {
   await option!.trigger('click')
 }
 
-it('requires a saved group and model and keeps drafts through result refreshes', async () => {
+it('keeps model drafts through result refreshes without manual trigger controls', async () => {
   setupDetectionRows()
   const wrapper = await openView()
-  expect(runButton(wrapper, 7).element.disabled).toBe(false)
-  expect(runButton(wrapper, 7).attributes('aria-label')).toContain('Group 7')
-  expect(runButton(wrapper, 7).attributes('type')).toBe('button')
-
+  expect(wrapper.find('[id^="detection-trigger-"]').exists()).toBe(false)
+  expect(wrapper.find('#detection-batch-status').exists()).toBe(false)
   await chooseModel(wrapper, 7, 'new-model')
   await wrapper.get('[aria-labelledby="detection-group-9"]').trigger('click')
   await flushPromises()
   await chooseModel(wrapper, 9, 'detector')
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runButton(wrapper, 9).element.disabled).toBe(true)
-  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.triggerRequiresSave')
-  expect(runStatus(wrapper, 9).text()).toContain('channelDetection.triggerRequiresSave')
-  await runButton(wrapper, 7).trigger('click')
-  expect(mocks.trigger).not.toHaveBeenCalled()
-
-  await runButton(wrapper, 8).trigger('click')
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  document.dispatchEvent(new Event('visibilitychange'))
   await flushPromises()
-  expect(mocks.trigger).toHaveBeenCalledWith(8, expect.any(AbortSignal))
   expect(mocks.save).not.toHaveBeenCalled()
   expect(wrapper.get('#detection-model-7').text()).toContain('new-model')
   expect(wrapper.get('#detection-model-9').text()).toContain('detector')
@@ -400,84 +390,9 @@ it('requires a saved group and model and keeps drafts through result refreshes',
   expect(mocks.save.mock.lastCall?.[0]).toMatchObject({
     groups: [{ group_id: 7, model: 'new-model' }, { group_id: 8, model: 'detector' }, { group_id: 9, model: 'detector' }],
   })
-  expect(runButton(wrapper, 7).element.disabled).toBe(false)
-  expect(runButton(wrapper, 9).element.disabled).toBe(false)
 })
 
-const runAll = (wrapper: Wrapper) => wrapper.get<HTMLButtonElement>('#detection-trigger-all')
-
-it('starts each enabled group once, isolates failures and refreshes the batch once', async () => {
-  setupDetectionRows()
-  let finish!: () => void
-  mocks.trigger.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
-    .mockRejectedValueOnce({ reason: 'CHANNEL_DETECTION_BUSY' })
-  const wrapper = await openView()
-  await runAll(wrapper).trigger('click')
-  await runAll(wrapper).trigger('click')
-  await runButton(wrapper, 8).trigger('click')
-  expect(mocks.trigger.mock.calls.map(([id]) => id)).toEqual([7, 8])
-  expect(mocks.adminResults).toHaveBeenCalledOnce()
-  expect(mocks.save).not.toHaveBeenCalled()
-  finish()
-  await flushPromises()
-  expect(mocks.adminResults).toHaveBeenCalledTimes(2)
-  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.busyRetry')
-  expect(wrapper.get('#detection-batch-status').text()).toContain('channelDetection.batchSummary')
-})
-
-it.each(['running', 'pending', 'reviewing'])('skips %s groups in a manual batch', async status => {
-  setupDetectionRows()
-  mocks.adminResults.mockResolvedValue([{ ...idle(7), latest_review: { status } }, idle(8)])
-  const wrapper = await openView()
-  expect(progress(wrapper, 7).element.parentElement).toBe(wrapper.get('#detection-group-7').element.parentElement)
-  expect(runStatus(wrapper, 7).text()).toBe('')
-  expect(runButton(wrapper, 7).attributes('aria-describedby')).toContain('detection-progress-7')
-  await runAll(wrapper).trigger('click')
-  await flushPromises()
-  expect(mocks.trigger.mock.calls.map(([id]) => id)).toEqual([8])
-})
-
-it('blocks batches for unsaved models and disabled detection', async () => {
-  setupDetectionRows()
-  const wrapper = await openView()
-  await chooseModel(wrapper, 7, 'new-model')
-  expect(runAll(wrapper).element.disabled).toBe(true)
-  mocks.config.mockResolvedValue({ ...config, enabled: false, groups: [] })
-  expect(runAll(await openView()).element.disabled).toBe(true)
-  expect(mocks.trigger).not.toHaveBeenCalled()
-})
-
-it('issues two idle groups independently and prevents duplicate starts during overlapping refreshes', async () => {
-  setupDetectionRows()
-  const triggers = new Map<number, () => void>()
-  mocks.trigger.mockImplementation((id: number) => new Promise<void>(resolve => triggers.set(id, resolve)))
-  const wrapper = await openView()
-  await runButton(wrapper, 7).trigger('click')
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runButton(wrapper, 8).element.disabled).toBe(false)
-  await runButton(wrapper, 7).trigger('click')
-  await runButton(wrapper, 8).trigger('click')
-  expect(mocks.trigger.mock.calls.map(([id]) => id)).toEqual([7, 8])
-
-  const refreshes: ((data: unknown[]) => void)[] = []
-  mocks.adminResults.mockImplementation(() => new Promise(resolve => refreshes.push(resolve)))
-  triggers.get(7)?.()
-  await flushPromises()
-  triggers.get(8)?.()
-  await flushPromises()
-  refreshes[0]([idle(7), idle(8)])
-  await flushPromises()
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runButton(wrapper, 8).element.disabled).toBe(true)
-
-  refreshes[1]([{ ...idle(7), trigger_state: 'running' }, idle(8)])
-  await flushPromises()
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(progress(wrapper, 7).text()).toContain('channelDetection.running')
-  expect(runButton(wrapper, 8).element.disabled).toBe(false)
-})
-
-it('keeps a review locked and polls until the reviewer finishes', async () => {
+it('polls until the reviewer finishes', async () => {
   setupDetectionRows()
   vi.useFakeTimers()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -486,9 +401,8 @@ it('keeps a review locked and polls until the reviewer finishes', async () => {
   ]).mockResolvedValue([idle(7)])
   const wrapper = await openView()
   expect(progress(wrapper, 7).text()).toContain('channelDetection.reviewResult.reviewing')
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
   await vi.advanceTimersByTimeAsync(4_000)
-  expect(runButton(wrapper, 7).element.disabled).toBe(false)
+  expect(wrapper.find('#detection-progress-7').exists()).toBe(false)
 })
 
 it('shows detection failure next to the group name without a second status line', async () => {
@@ -503,8 +417,6 @@ it('shows detection failure next to the group name without a second status line'
   expect(result.text()).toContain('channelDetection.generationFailure.svg_rejected')
   expect(result.element.parentElement).toBe(wrapper.get('#detection-group-7').element.parentElement)
   expect(runStatus(wrapper, 7).text()).toBe('')
-  expect(runButton(wrapper, 7).attributes('aria-describedby')).toContain('detection-result-7')
-  expect(runButton(wrapper, 7).element.disabled).toBe(false)
 })
 
 it('polls running, busy and pending reviews and keeps finished results beside the group name', async () => {
@@ -523,13 +435,10 @@ it('polls running, busy and pending reviews and keeps finished results beside th
     { ...idle(8), trigger_state: 'no_send', latest: { checked_at, pelican_status: 'untested' } },
   ])
   const wrapper = await openView()
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runButton(wrapper, 8).element.disabled).toBe(true)
-  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.busy')
+  expect(progress(wrapper, 8).text()).toContain('channelDetection.busy')
+  expect(progress(wrapper, 7).text()).toContain('channelDetection.running')
 
   await vi.advanceTimersByTimeAsync(4_000)
-  expect(runButton(wrapper, 8).element.disabled).toBe(false)
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
   expect(progress(wrapper, 7).text()).toContain('channelDetection.reviewResult.pending')
   visibility.mockReturnValue(true)
   document.dispatchEvent(new Event('visibilitychange'))
@@ -543,70 +452,27 @@ it('polls running, busy and pending reviews and keeps finished results beside th
   expect(wrapper.get('#detection-result-8').text()).toContain('channelDetection.noSend')
   expect(runStatus(wrapper, 7).text()).toBe('')
   expect(runStatus(wrapper, 8).text()).toBe('')
-  expect(runButton(wrapper, 8).element.disabled).toBe(false)
   await vi.advanceTimersByTimeAsync(59_999)
   expect(mocks.adminResults).toHaveBeenCalledTimes(3)
   await vi.advanceTimersByTimeAsync(1)
   expect(mocks.adminResults).toHaveBeenCalledTimes(4)
 })
 
-it('isolates trigger errors and leaves configuration editable after results fail', async () => {
+it('keeps configuration editable when results fail', async () => {
   setupDetectionRows()
-  const wrapper = await openView()
-  mocks.trigger.mockRejectedValueOnce({ reason: 'CHANNEL_DETECTION_BUSY', message: 'upstream secret' })
-  mocks.adminResults.mockResolvedValueOnce([{ ...idle(7), trigger_state: 'busy' }, idle(8)])
-  await runButton(wrapper, 7).trigger('click')
-  await flushPromises()
-  expect(runStatus(wrapper, 7).text()).toContain('channelDetection.busyRetry')
-  expect(runStatus(wrapper, 8).text()).not.toContain('channelDetection.busyRetry')
-  expect(runButton(wrapper, 8).element.disabled).toBe(false)
-
-  mocks.trigger.mockRejectedValueOnce({ message: 'upstream secret' })
   mocks.adminResults.mockRejectedValueOnce({ message: 'results secret' })
-  await runButton(wrapper, 8).trigger('click')
-  await flushPromises()
-  expect(runStatus(wrapper, 8).text()).toContain('channelDetection.triggerError')
+  const wrapper = await openView()
   expect(wrapper.text()).not.toContain('secret')
   expect(wrapper.text()).toContain('channelDetection.resultsLoadError')
-  expect(runButton(wrapper, 8).element.disabled).toBe(true)
   expect(wrapper.get<HTMLInputElement>('#detection-interval').element.disabled).toBe(false)
 
   const retry = wrapper.findAll('button').find(button => button.text() === 'channelDetection.retry')
   await retry!.trigger('click')
   await flushPromises()
   expect(wrapper.text()).not.toContain('channelDetection.resultsLoadError')
-  expect(runButton(wrapper, 8).element.disabled).toBe(false)
 })
 
-it('disables an unavailable saved model and a group missing from administration results', async () => {
-  setupDetectionRows()
-  mocks.models.mockImplementation(async id => id === 7 ? ['new-model'] : ['detector'])
-  mocks.adminResults.mockResolvedValue([idle(7)])
-  const wrapper = await openView()
-  for (const id of [7, 8]) {
-    expect(runButton(wrapper, id).element.disabled).toBe(true)
-    expect(runStatus(wrapper, id).text()).toContain('channelDetection.triggerUnavailable')
-  }
-})
-
-it('aborts a pending trigger and clears private rows on identity change', async () => {
-  setupDetectionRows()
-  const wrapper = await openView()
-  let finish!: () => void
-  mocks.trigger.mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
-  await runButton(wrapper, 7).trigger('click')
-  const signal = mocks.trigger.mock.lastCall?.[1] as AbortSignal
-  const auth = useAuthStore()
-  auth.user = { id: 2, role: 'user' } as NonNullable<typeof auth.user>
-  await flushPromises()
-  expect(signal.aborted).toBe(true)
-  expect(wrapper.find('#detection-trigger-7').exists()).toBe(false)
-  finish()
-  await flushPromises()
-  expect(mocks.adminResults).toHaveBeenCalledOnce()
-})
-
-it.each(['trigger', 'batch', 'save', 'self-test', 'refresh'])('blocks %s after a cross-tab login before storage events arrive', async action => {
+it.each(['save', 'self-test', 'refresh'])('blocks %s after a cross-tab login before storage events arrive', async action => {
   setupDetectionRows()
   const auth = useAuthStore()
   localStorage.setItem('auth_user', JSON.stringify(auth.user))
@@ -620,8 +486,6 @@ it.each(['trigger', 'batch', 'save', 'self-test', 'refresh'])('blocks %s after a
   localStorage.setItem('auth_user', JSON.stringify({ id: 2, role: 'admin' }))
   localStorage.setItem('auth_token', 'second')
 
-  if (action === 'trigger') await runButton(wrapper, 7).trigger('click')
-  if (action === 'batch') await runAll(wrapper).trigger('click')
   if (action === 'save') await wrapper.get('form').trigger('submit')
   if (action === 'self-test') await wrapper.get('#detection-review-test').trigger('click')
   if (action === 'refresh') {
@@ -634,6 +498,7 @@ it.each(['trigger', 'batch', 'save', 'self-test', 'refresh'])('blocks %s after a
   expect(auth.sessionIdentity).toBe(identity)
   expect(wrapper.find('form').exists()).toBe(false)
   expect(wrapper.get('[role="alert"]').text()).toBe('channelDetection.sessionChanged')
+  expect(wrapper.find('[id^="detection-trigger-"]').exists()).toBe(false)
   expect(mocks.trigger).not.toHaveBeenCalled()
   expect(mocks.save).not.toHaveBeenCalled()
   expect(mocks.testVision).not.toHaveBeenCalled()
@@ -648,7 +513,8 @@ it('ignores stored token rotation and aborts results when another tab starts a n
   const wrapper = await openView()
   let finish!: (results: unknown[]) => void
   mocks.adminResults.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-  await runButton(wrapper, 7).trigger('click')
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  document.dispatchEvent(new Event('visibilitychange'))
   await flushPromises()
   const signal = mocks.adminResults.mock.lastCall?.[0] as AbortSignal
 
@@ -704,14 +570,11 @@ it('defaults absent public settings and saves public triggering independently of
   })
   expect(mocks.setPublicEnabled).not.toHaveBeenCalled()
   expect(mocks.refresh).toHaveBeenCalledWith(true)
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runAll(wrapper).element.disabled).toBe(true)
-  await runButton(wrapper, 7).trigger('click')
+  expect(wrapper.find('[id^="detection-trigger-"]').exists()).toBe(false)
   expect(mocks.trigger).not.toHaveBeenCalled()
   expect(mocks.adminResults).toHaveBeenCalledTimes(2)
 
   await wrapper.get('[aria-labelledby="detection-schedule"][role="switch"]').trigger('click')
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
   await manual.trigger('click')
   await wrapper.get('[aria-labelledby="detection-schedule"][role="switch"]').trigger('click')
   await wrapper.get('form').trigger('submit')
@@ -724,7 +587,7 @@ it.each([
   ['running', 'channelDetection.running'],
   ['pending', 'channelDetection.reviewResult.pending'],
   ['reviewing', 'channelDetection.reviewResult.reviewing'],
-])('shows %s progress in public-only mode while keeping admin triggers disabled', async (status, label) => {
+])('shows %s progress in public-only mode without manual triggers', async (status, label) => {
   setupDetectionRows()
   mocks.config.mockResolvedValueOnce({
     ...config,
@@ -745,11 +608,6 @@ it.each([
   expect(progress(wrapper, 7).text()).toContain(label)
   expect(wrapper.find('#detection-result-7').exists()).toBe(false)
   expect(wrapper.get('#detection-result-8').text()).toContain('channelDetection.noSend')
-  expect(runButton(wrapper, 7).element.disabled).toBe(true)
-  expect(runButton(wrapper, 8).element.disabled).toBe(true)
-  expect(runAll(wrapper).element.disabled).toBe(true)
-  await runButton(wrapper, 7).trigger('click')
-  await runButton(wrapper, 8).trigger('click')
-  await runAll(wrapper).trigger('click')
+  expect(wrapper.find('[id^="detection-trigger-"]').exists()).toBe(false)
   expect(mocks.trigger).not.toHaveBeenCalled()
 })

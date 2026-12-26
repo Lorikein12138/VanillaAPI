@@ -288,6 +288,10 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				selectCtx = maskedCtx
 			}
 		}
+		// Failover may reset its failed account set between attempts.
+		if excluded := service.ChannelDetectionExcludedAccount(selectCtx); excluded > 0 {
+			fs.FailedAccountIDs[excluded] = struct{}{}
+		}
 		selection, err := h.gatewayService.SelectAccountWithLoadAwareness(selectCtx, schedAPIKey.GroupID, selectionSessionHash, schedReqModel, fs.FailedAccountIDs, "", int64(0))
 		if err != nil {
 			if failoverClientGone(c) {

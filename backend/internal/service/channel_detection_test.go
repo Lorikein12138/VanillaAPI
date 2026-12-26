@@ -28,11 +28,13 @@ import (
 )
 
 type detectionMemorySettings struct {
-	mu           sync.Mutex
-	values       map[string]string
-	owners       map[int64]string
-	sends        int
-	lastLeaseTTL time.Duration
+	suspensions          map[int64]time.Time
+	recoverAtReservation bool
+	mu                   sync.Mutex
+	values               map[string]string
+	owners               map[int64]string
+	sends                int
+	lastLeaseTTL         time.Duration
 }
 
 func (m *detectionMemorySettings) GetMultiple(_ context.Context, keys []string) (map[string]string, error) {
@@ -64,6 +66,10 @@ func (m *detectionMemorySettings) TryAcquire(_ context.Context, id int64, owner 
 	m.owners[id] = owner
 	m.lastLeaseTTL = ttl
 	return true, nil
+}
+
+func (m *detectionMemorySettings) ActiveSuspensions(context.Context, []int64) (map[int64]time.Time, error) {
+	return m.suspensions, nil
 }
 
 func (m *detectionMemorySettings) ActiveLeases(_ context.Context) (ChannelDetectionActiveLeases, error) {
@@ -104,6 +110,12 @@ func (m *detectionMemorySettings) CompareAndSetSnapshot(_ context.Context, id in
 	if m.owners[id] != owner || m.values[SettingKeyChannelDetectionFeature] != expected.Feature ||
 		m.values[SettingKeyChannelDetectionConfig] != expected.Config || m.values[SettingKeyChannelDetectionLatest] != expected.Snapshot {
 		return false, nil
+	}
+	if expected.Recheck != nil && m.recoverAtReservation {
+		delete(m.suspensions, expected.Recheck.AccountID)
+	}
+	if proof := expected.Recheck; proof != nil && !m.suspensions[proof.AccountID].Equal(*proof.RecheckUntil) {
+		return false, ErrDetectionRecheckExpired
 	}
 	m.values[SettingKeyChannelDetectionLatest] = next
 	return true, nil
