@@ -1,5 +1,5 @@
 <template>
-  <header class="entry-header" :class="{ scrolled, floating }">
+  <header class="entry-header" :class="{ scrolled: scrolled && !auth, floating, auth }">
     <nav v-if="$slots.left" class="left"><slot name="left" /></nav>
     <router-link to="/" class="brand" :aria-label="name">
       <svg v-if="name === 'VanillaAPI'" viewBox="0 0 193 32" aria-hidden="true" fill-rule="evenodd">
@@ -21,7 +21,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 
-const props = defineProps<{ name: string; floating?: boolean; travel?: number }>()
+const props = defineProps<{ name: string; floating?: boolean; travel?: number; auth?: boolean }>()
 const scrolled = ref(false)
 
 function updateBrand(y: number) {
@@ -34,7 +34,7 @@ watch(() => props.travel, (y = 0) => {
   if (props.floating) updateBrand(y)
 }, { immediate: true })
 onMounted(() => {
-  if (!props.floating) {
+  if (!props.floating && !props.auth) {
     updateWindowBrand()
     window.addEventListener('scroll', updateWindowBrand, { passive: true })
   }
@@ -123,6 +123,34 @@ onUnmounted(() => {
     font-size: 18px;
   }
 
+}
+
+.entry-header.auth {
+  position: static;
+  display: block;
+  height: auto;
+  padding: 0;
+  background: transparent;
+}
+.auth .brand { width: 154px; }
+.auth .right {
+  position: absolute;
+  top: clamp(12px, 2.5vw, 32px);
+  right: clamp(12px, 3vw, 32px);
+}
+@media (max-width: 959.98px) {
+  .auth .brand {
+    width: 204px;
+    height: 52px;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .auth .brand::before {
+    content: '';
+    width: 52px;
+    height: 52px;
+    background: url('@/assets/auth-vanilla-bloom.webp') center / contain no-repeat;
+  }
 }
 
 .floating {

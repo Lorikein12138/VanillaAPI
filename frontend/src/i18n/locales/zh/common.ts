@@ -220,6 +220,33 @@ export default {
 
   // Auth
   auth: {
+    modelsTitle: '一个 API，接入多种模型',
+    modelPreview: {
+      text: {
+        label: '文本模型',
+        group: '归纳常见问题',
+        quote: '摘录用户原话',
+        criteria: '起草验收标准',
+        title: '把用户反馈整理成开发任务',
+        description: '从访谈记录和工单中归纳常见问题，挑出典型原话，为每项需求起草验收标准。'
+      },
+      image: {
+        label: '图像模型',
+        title: '为同一件商品换个拍摄场景',
+        description: '上传商品图，试试窗边的晨光或户外的树影。再调整背景和构图，为店铺首页制作横幅。'
+      },
+      audio: {
+        label: '音频模型',
+        title: '从采访录音到播客旁白',
+        description: '先把录音转成文字，方便查找和剪选原话。写好开场白与串场词后，再生成旁白试听。'
+      },
+      video: {
+        label: '视频模型',
+        title: '让分镜里的画面动起来',
+        description: '用一张街景图作为参考，描述镜头如何穿过雨幕、推向亮灯的橱窗，生成一段预览短片。'
+      }
+    },
+    modelsDescription: '通过统一接口，按需调用文本、图像、音频和视频模型。',
     welcomeBack: '欢迎回来',
     signInToAccount: '登录您的账户以继续',
     signIn: '登录',
@@ -240,6 +267,8 @@ export default {
     emailLabel: '邮箱',
     emailPlaceholder: '请输入邮箱',
     passwordLabel: '密码',
+    showPassword: '显示密码',
+    hidePassword: '隐藏密码',
     passwordPlaceholder: '请输入密码',
     createPasswordPlaceholder: '创建一个安全的密码',
     passwordHint: '至少 6 个字符',

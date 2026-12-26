@@ -220,6 +220,33 @@ export default {
 
   // Auth
   auth: {
+    modelsTitle: 'One API, multiple models',
+    modelPreview: {
+      text: {
+        label: 'Text models',
+        group: 'Group issues',
+        quote: 'Pull quotes',
+        criteria: 'Draft criteria',
+        title: 'Turn feedback into dev tasks',
+        description: 'Find recurring issues in interviews and tickets, pull quotes, and draft acceptance criteria for each request.'
+      },
+      image: {
+        label: 'Image models',
+        title: 'Restyle a product photo',
+        description: 'Try soft window light or dappled shade. Adjust the backdrop and framing to create a storefront banner.'
+      },
+      audio: {
+        label: 'Audio models',
+        title: 'Prepare a podcast episode',
+        description: 'Transcribe an interview to find sound bites. Then hear how your intro and transitions sound as narration.'
+      },
+      video: {
+        label: 'Video models',
+        title: 'Bring a storyboard to life',
+        description: 'Start with a street photo. Preview a shot that moves through the rain toward a brightly lit shop window.'
+      }
+    },
+    modelsDescription: 'Access text, image, audio, and video models through one interface.',
     welcomeBack: 'Welcome Back',
     signInToAccount: 'Sign in to your account to continue',
     signIn: 'Sign In',
@@ -240,6 +267,8 @@ export default {
     emailLabel: 'Email',
     emailPlaceholder: 'Enter your email',
     passwordLabel: 'Password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
     passwordPlaceholder: 'Enter your password',
     createPasswordPlaceholder: 'Create a strong password',
     passwordHint: 'At least 6 characters',

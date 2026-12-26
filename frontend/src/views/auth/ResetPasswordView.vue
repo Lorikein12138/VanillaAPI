@@ -1,12 +1,12 @@
 <template>
-  <AuthLayout>
+  <AuthLayout form-page>
     <div class="space-y-6">
       <!-- Title -->
       <div class="text-center">
-        <h2 class="text-2xl font-serif font-normal text-gray-950 dark:text-white">
+        <h1 class="auth-title font-serif font-normal">
           {{ t('auth.resetPasswordTitle') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        </h1>
+        <p class="mt-2 text-sm leading-[21px] text-gray-600 dark:text-dark-300">
           {{ t('auth.resetPasswordHint') }}
         </p>
       </div>
@@ -112,6 +112,8 @@
             />
             <button
               type="button"
+              :aria-label="t(showPassword ? 'auth.hidePassword' : 'auth.showPassword')"
+              aria-controls="password"
               @click="showPassword = !showPassword"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
@@ -143,6 +145,8 @@
             />
             <button
               type="button"
+              :aria-label="t(showConfirmPassword ? 'auth.hidePassword' : 'auth.showPassword')"
+              aria-controls="confirmPassword"
               @click="showConfirmPassword = !showConfirmPassword"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
