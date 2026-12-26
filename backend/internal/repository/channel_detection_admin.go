@@ -39,7 +39,7 @@ func (r *channelDetectionCoordinator) ActiveSuspensions(ctx context.Context, ids
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	active := make(map[int64]time.Time)
 	for rows.Next() {
 		var id int64
