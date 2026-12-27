@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createHash } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { reactive } from 'vue'
 import WorkbenchView from '../WorkbenchView.vue'
@@ -77,6 +77,13 @@ async function open(recordsOnly = false, locale: 'zh' | 'en' = 'zh') {
 
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  // flushPromises drains Vue updates but cannot wait for Node's WebCrypto
+  // worker pool. Keep normal quotes deterministic and test its timing below.
+  vi.stubGlobal('crypto', {
+    randomUUID: crypto.randomUUID.bind(crypto),
+    getRandomValues: crypto.getRandomValues.bind(crypto),
+    subtle: { digest: async (algorithm: string, data: Uint8Array) => createHash(algorithm).update(data).digest() }
+  })
   localStorage.clear()
   sessionStorage.clear()
   auth.user.id = 10
@@ -162,12 +169,6 @@ describe('settlement before text delivery', () => {
 
 describe('recovering unacknowledged submissions', () => {
   const secret = 'private input only for this request'
-  beforeEach(() => {
-    vi.stubGlobal('crypto', {
-      randomUUID: crypto.randomUUID.bind(crypto),
-      subtle: { digest: async (_algorithm: string, data: Uint8Array) => createHash('sha256').update(data).digest() }
-    })
-  })
   async function prepare(view: Awaited<ReturnType<typeof open>>, prompt = secret) {
     await view.get('#studio-prompt').setValue(prompt)
     await view.get('[data-action="quote"]').trigger('click')
@@ -187,6 +188,59 @@ describe('recovering unacknowledged submissions', () => {
   }
   const lookup = (result: unknown) => http.get.mockImplementation(async url =>
     url.startsWith('/workbench/submissions/') ? body({ job: result }) : get(url))
+
+  it('waits for a late WebCrypto digest before enabling a single confirmed submission', async () => {
+    let release!: (hash: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>(resolve => { release = resolve })
+    let result!: Promise<ArrayBuffer>
+    const digest = vi.fn((algorithm: string, data: Parameters<typeof webcrypto.subtle.digest>[1]) => {
+      result = webcrypto.subtle.digest(algorithm, data)
+      return pending
+    })
+    vi.stubGlobal('crypto', { ...crypto, subtle: { digest } })
+    const view = await open()
+    await prepare(view)
+    expect(digest).toHaveBeenCalledTimes(1)
+    expect(digest.mock.calls[0][0]).toBe('SHA-256')
+    const hash = await result
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
+    expect(view.get('#studio-prompt').attributes('readonly')).toBeDefined()
+    expect(view.find('[data-action="confirm"]').exists()).toBe(false)
+    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote'])
+    release(hash)
+    await flushPromises()
+    const button = view.get('[data-action="confirm"]')
+    expect(button.attributes('disabled')).toBeUndefined()
+    let finish!: (response: unknown) => void
+    http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await Promise.all([button.trigger('click'), button.trigger('click')])
+    await flushPromises()
+    expect(submitted()).toHaveLength(1)
+    expect(records()[0][1]).toBe(Buffer.from(hash).toString('hex'))
+    finish(body(job))
+    await flushPromises()
+    expect(view.text()).toContain(job.text)
+    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote', '/workbench/jobs'])
+    expect(records()).toHaveLength(0)
+  })
+
+  it('protects an unresolved receipt when WebCrypto digests are unavailable', async () => {
+    vi.stubGlobal('crypto', { ...crypto, subtle: undefined })
+    const view = await open()
+    await prepare(view)
+    http.post.mockRejectedValueOnce({ status: 0 })
+    await confirm(view)
+    const [key] = submitted()
+    expect(records()).toEqual([['workbench:submission:v1:10:' + key, 'unknown']])
+    await view.get('[data-action="dismiss-quote"]').trigger('click')
+    await view.get('[data-panel="create"]').trigger('click')
+    await prepare(view, 'a different draft')
+    expect(view.find('[data-action="separate"]').exists()).toBe(true)
+    expect(submitted()).toEqual([key])
+    await confirm(view)
+    expect(submitted()).toEqual([key, key])
+    expect(records()).toHaveLength(0)
+  })
 
   it('records only an account-scoped key and digest before delivery and recovers on reload without resending', async () => {
     const view = await open()
