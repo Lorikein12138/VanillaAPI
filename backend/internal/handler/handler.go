@@ -47,6 +47,7 @@ type AdminHandlers struct {
 
 // Handlers contains all HTTP handlers
 type Handlers struct {
+	Workbench        *WorkbenchHandler
 	Tickets          *TicketHandler
 	Auth             *AuthHandler
 	User             *UserHandler

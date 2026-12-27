@@ -50,7 +50,13 @@
         </template>
 
         <template #cell-api_key="{ row }">
-          <span class="text-sm text-gray-900 dark:text-white">{{ row.api_key?.name || '-' }}</span>
+          <template v-if="row.source === 'workbench'">
+            <span class="inline-flex items-center gap-1 text-sm text-primary-700 dark:text-primary-300">
+              <Icon name="sparkles" size="sm" />{{ t('workbench.keyName') }}
+            </span>
+            <small v-if="row.workbench_job_id" class="block select-all font-mono text-gray-500 dark:text-gray-400">{{ row.workbench_job_id }}</small>
+          </template>
+          <span v-else class="text-sm text-gray-900 dark:text-white">{{ row.api_key?.name || '-' }}</span>
         </template>
 
         <template #cell-account="{ row }">

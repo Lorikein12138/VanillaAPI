@@ -163,6 +163,17 @@ func videoOutputBounds(endpoint GrokMediaEndpoint) VideoOutputBounds {
 	}
 }
 
+// For a workbench Ark request the editor always supplies a native resolution
+// and bounded duration. Hold against the complete selectable range and reject
+// a settlement over the confirmed limit. Do not assume that contract for API
+// callers which may supply other durations or rely on provider defaults.
+func workbenchVideoBounds(endpoint GrokMediaEndpoint) VideoOutputBounds {
+	if endpoint == SeedanceEndpointCreate {
+		return VideoOutputBounds{MaxDurationSeconds: VideoBillingMaxDurationSeconds, Resolutions: append([]string(nil), nativeVideoBillingResolutions...)}
+	}
+	return videoOutputBounds(endpoint)
+}
+
 // VideoQuote is a serializable snapshot of the selected account and terms at
 // admission. The task ledger owns it after acceptance.
 type VideoQuote struct {
@@ -515,7 +526,9 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 		if err != nil && !selection.HasRequestTiers {
 			return nil, err
 		}
-		if endpoint != CompatibleVideoCreate && !selection.HasRequestTiers && !hasAccountTiers {
+		// Workbench jobs need an account-bound task ID even for flat and
+		// per-second prices, so they can resume after gateway restarts.
+		if key.WorkbenchJobID == "" && endpoint != CompatibleVideoCreate && !selection.HasRequestTiers && !hasAccountTiers {
 			return nil, nil
 		}
 		if !selection.Explicit && (selection.Source != PricingSourceFallback || endpoint == SeedanceEndpointCreate || endpoint == CompatibleVideoCreate) {
@@ -538,6 +551,9 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 			return nil, fmt.Errorf("invalid video rate multiplier")
 		}
 		q := &VideoQuote{Input: spec, Customer: selection, AccountID: account.ID, AccountMultiplier: account.BillingRateMultiplier(), OriginalModel: original, ChannelMappedModel: mapped, UpstreamModel: upstream, Endpoint: endpoint, OutputBounds: videoOutputBounds(endpoint)}
+		if key.WorkbenchJobID != "" {
+			q.OutputBounds = workbenchVideoBounds(endpoint)
+		}
 		if selection.Unit == VideoPricingUnitPerSecond {
 			switch selection.Source {
 			case PricingSourceGroup:

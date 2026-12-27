@@ -778,6 +778,7 @@ export interface SystemSettings {
 
   // Model Plaza feature switches + description
   model_plaza_enabled: boolean;
+  creation_workbench_enabled?: boolean;
   model_plaza_require_auth: boolean;
   model_plaza_show_official_pricing: boolean;
   model_plaza_description: string;
@@ -1098,6 +1099,7 @@ export interface UpdateSettingsRequest {
 
   // Model Plaza feature switches + description
   model_plaza_enabled?: boolean;
+  creation_workbench_enabled?: boolean;
   model_plaza_require_auth?: boolean;
   model_plaza_show_official_pricing?: boolean;
   model_plaza_description?: string;

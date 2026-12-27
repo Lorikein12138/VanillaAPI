@@ -29,6 +29,7 @@ var errAudioTaskConflict = errors.New("audio task identity or terminal state con
 // AudioTaskSnapshot is an explicit allowlist. Never serialize Account, APIKey,
 // the original payload, a result URL, or upstream headers into the task ledger.
 type AudioTaskSnapshot struct {
+	WorkbenchJobID                            string             `json:",omitempty"`
 	Video                                     *VideoTaskSnapshot `json:",omitempty"`
 	ReconciliationID                          string
 	Quote                                     GrokVideoPendingBilling
@@ -49,7 +50,19 @@ type AudioTask struct {
 	Snapshot                             AudioTaskSnapshot
 }
 
+// WorkbenchMediaState gates only private workbench jobs. The ordinary API
+// retains the existing settlement path, including its synchronous responses.
+type WorkbenchMediaState string
+
+const (
+	WorkbenchMediaWaiting WorkbenchMediaState = "waiting"
+	WorkbenchMediaReady   WorkbenchMediaState = "ready"
+	WorkbenchMediaSettled WorkbenchMediaState = "settled"
+	WorkbenchMediaDiscard WorkbenchMediaState = "discard"
+)
+
 type AudioTaskRepository interface {
+	WorkbenchReceipt(context.Context, *AudioTask) (WorkbenchMediaState, error)
 	FindVideo(context.Context, string, string, int64, int64, int64) (*AudioTask, error)
 	VideoIdentityOccupied(context.Context, string, string, int64) (bool, error)
 	FindVideoReference(context.Context, string) (*AudioTask, error)
@@ -134,6 +147,7 @@ func newMediaTask(in *OpenAIRecordUsageInput, id string, q GrokVideoPendingBilli
 		ID: id, State: audioPending,
 		UserID: key.UserID, APIKeyID: key.ID, GroupID: *key.GroupID, AccountID: account.ID,
 		Snapshot: AudioTaskSnapshot{
+			WorkbenchJobID:   key.WorkbenchJobID,
 			ReconciliationID: uuid.NewString(),
 			Quote:            q, GroupPlatform: key.Group.Platform, QuotaPlatform: in.QuotaPlatform, AccountType: account.Type,
 			KeyQuota: key.Quota, KeyRate5h: key.RateLimit5h, KeyRate1d: key.RateLimit1d, KeyRate7d: key.RateLimit7d,
@@ -275,10 +289,42 @@ func (s *AudioTaskService) Observe(ctx context.Context, t *AudioTask, result *Op
 	return s.settle(ctx, current)
 }
 
+func (s *AudioTaskService) abandonWorkbench(ctx context.Context, t *AudioTask) error {
+	current, err := s.repo.Transition(ctx, t.ID, t.State, audioFailed, 0)
+	if err != nil {
+		return err
+	}
+	if current == nil || current.State != audioFailed {
+		return errAudioTaskConflict
+	}
+	return s.syncReservation(ctx, current)
+}
+
 func (s *AudioTaskService) settle(ctx context.Context, t *AudioTask) error {
 	if t.State == audioReady {
-		if err := s.record(ctx, t); err != nil {
-			return err
+		paid := false
+		if t.Snapshot.WorkbenchJobID != "" {
+			state, err := s.repo.WorkbenchReceipt(ctx, t)
+			if err != nil {
+				return err
+			}
+			switch state {
+			case WorkbenchMediaWaiting:
+				// The private worker still needs the response to import the files.
+				return nil
+			case WorkbenchMediaDiscard:
+				return s.abandonWorkbench(ctx, t)
+			case WorkbenchMediaSettled:
+				paid = true
+			case WorkbenchMediaReady:
+			default:
+				return errAudioTaskConflict
+			}
+		}
+		if !paid {
+			if err := s.record(ctx, t); err != nil {
+				return err
+			}
 		}
 		// The deduplicated observer can win the race to this point before the
 		// original writer updates Redis (or after it crashed post-commit).
@@ -349,7 +395,8 @@ func (s *AudioTaskService) record(ctx context.Context, t *AudioTask) error {
 	}
 	group := &Group{ID: t.GroupID, Platform: p.GroupPlatform, RateMultiplier: rate}
 	key := &APIKey{ID: t.APIKeyID, UserID: t.UserID, User: user, GroupID: &group.ID, Group: group,
-		Quota: p.KeyQuota, RateLimit5h: p.KeyRate5h, RateLimit1d: p.KeyRate1d, RateLimit7d: p.KeyRate7d}
+		WorkbenchJobID: p.WorkbenchJobID,
+		Quota:          p.KeyQuota, RateLimit5h: p.KeyRate5h, RateLimit1d: p.KeyRate1d, RateLimit7d: p.KeyRate7d}
 	if key.Quota > 0 {
 		// Needed only for auth-cache invalidation on quota exhaustion. The
 		// billing repository still charges the owner after a key is deleted.
@@ -452,6 +499,15 @@ func (s *AudioTaskService) RunOnce(ctx context.Context) (bool, error) {
 			return true, e
 		}
 		return true, s.syncReservation(ctx, current)
+	}
+	if t.State == audioPending && t.Snapshot.WorkbenchJobID != "" {
+		state, err := s.repo.WorkbenchReceipt(ctx, t)
+		if err != nil {
+			return true, err
+		}
+		if state == WorkbenchMediaDiscard {
+			return true, s.abandonWorkbench(ctx, t)
+		}
 	}
 	renewErr := s.syncReservation(ctx, t)
 	if t.State == audioReady {

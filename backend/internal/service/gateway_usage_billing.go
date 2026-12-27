@@ -376,6 +376,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 	}
 
 	cmd := &UsageBillingCommand{
+		WorkbenchJobID:     p.APIKey.WorkbenchJobID,
 		RequestID:          requestID,
 		APIKeyID:           p.APIKey.ID,
 		UserID:             p.User.ID,
@@ -384,6 +385,10 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		RequestPayloadHash: strings.TrimSpace(p.RequestPayloadHash),
 	}
 	if usageLog != nil {
+		if cmd.WorkbenchJobID != "" {
+			snapshot := *usageLog
+			cmd.WorkbenchUsage = &snapshot
+		}
 		cmd.Model = usageLog.Model
 		cmd.BillingType = usageLog.BillingType
 		cmd.InputTokens = usageLog.InputTokens
@@ -454,6 +459,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
 	}
 	if cmd == nil || cmd.RequestID == "" || repo == nil {
+		if p.APIKey != nil && p.APIKey.WorkbenchJobID != "" {
+			return false, ErrWorkbenchUnavailable
+		}
 		if p.SimpleModeKeyRateLimitOnly {
 			return false, ErrSimpleModeKeyRateLimitBillingUnavailable
 		}
@@ -474,8 +482,27 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 		p.cacheTarget = deps.billingCacheService.captureBillingWrite(ctx, p.User.ID, groupID, keyID)
 	}
 	applyCtx, cancelApply := detachedBillingContext(ctx)
+	cmd.WorkbenchDelivery = workbenchDeliveryFrom(ctx, cmd.WorkbenchJobID)
 	result, err := repo.Apply(applyCtx, cmd)
 	cancelApply()
+	if delivery := cmd.WorkbenchDelivery; delivery != nil {
+		// A retried database write uses the same request ID and the same
+		// immutable result, and never starts another upstream request.
+		for i := 0; err != nil && i < 2 && ctx.Err() == nil; i++ {
+			if errors.Is(err, ErrInsufficientBalance) || errors.Is(err, ErrUsageBillingRequestConflict) {
+				break
+			}
+			select {
+			case <-time.After(time.Duration(i+1) * 200 * time.Millisecond):
+			case <-ctx.Done():
+				return false, err
+			}
+			retryCtx, stop := detachedBillingContext(ctx)
+			result, err = repo.Apply(retryCtx, cmd)
+			stop()
+		}
+		delivery.confirmed = err == nil && result != nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -1071,6 +1098,10 @@ func (s *GatewayService) settleRecordUsage(ctx context.Context, usageLog *UsageL
 	}
 
 	_, billingErr := applyUsageBilling(ctx, usageLog.RequestID, usageLog, params, s.billingDeps(), s.usageBillingRepo)
+	if params.APIKey != nil && params.APIKey.WorkbenchJobID != "" {
+		// The usage row is part of the workbench debit transaction.
+		return billingErr
+	}
 	if billingErr != nil {
 		if logUnsettled {
 			usageLog.ActualCost = 0

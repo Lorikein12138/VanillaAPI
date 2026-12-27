@@ -29,6 +29,8 @@ func (e GrokMediaEndpoint) IsSeedance() bool {
 // SeedanceTaskKey isolates ownership and billing keys from other video providers.
 func SeedanceTaskKey(id string) string { return "seedance:" + strings.TrimSpace(id) }
 
+const seedanceDefaultMaxAudioDurationMS = 360000
+
 func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 	var info GrokMediaRequestInfo
 	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
@@ -43,7 +45,7 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 		return info, fmt.Errorf("content must be a non-empty array")
 	}
 	info.Model = strings.TrimSpace(model.String())
-	info.AudioMaxDurationMS = 360000
+	info.AudioMaxDurationMS = seedanceDefaultMaxAudioDurationMS
 	var texts []string
 	for _, item := range content.Array() {
 		switch item.Get("type").String() {
@@ -99,6 +101,7 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	if err != nil {
 		return nil, err
 	}
+	setWorkbenchMediaOrigin(ctx, base)
 	upstreamTaskID := strings.TrimPrefix(taskID, "seedance:")
 	if task != nil {
 		upstreamTaskID = task.UpstreamID
@@ -499,7 +502,7 @@ func (s *OpenAIGatewayService) ResolveSeedanceAudioQuote(ctx context.Context, ke
 		}
 		quote := &SeedanceAudioQuote{UnitPrice: cost.TotalCost, ReferenceVideo: info.AudioReferenceVideo, MaxDurationMS: info.AudioMaxDurationMS, ChannelMappedModel: mapped, Multiplier: 1, AccountMultiplier: account.BillingRateMultiplier()}
 		if quote.MaxDurationMS <= 0 {
-			quote.MaxDurationMS = 360000
+			quote.MaxDurationMS = seedanceDefaultMaxAudioDurationMS
 		}
 		if key != nil && key.Group != nil && key.GroupID != nil {
 			quote.StatsPrice = resolveAudioStatsCost(ctx, s.channelService, account.ID, *key.GroupID, info.Model, mapped, upstream, 1000, info.AudioReferenceVideo, quote.UnitPrice)

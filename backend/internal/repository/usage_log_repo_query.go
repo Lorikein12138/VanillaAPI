@@ -48,7 +48,14 @@ func (r *usageLogRepository) GetByID(ctx context.Context, id int64) (log *servic
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	return log, nil
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	items := []service.UsageLog{*log}
+	if err = r.workbenchUsageKeys(ctx, items); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
 }
 
 func (r *usageLogRepository) ListByUser(ctx context.Context, userID int64, params pagination.PaginationParams) ([]service.UsageLog, *pagination.PaginationResult, error) {
@@ -120,6 +127,7 @@ func (r *usageLogRepository) ListWithFilters(ctx context.Context, params paginat
 		conditions = append(conditions, fmt.Sprintf("request_id = $%d", len(args)+1))
 		args = append(args, requestID)
 	}
+	conditions, args = appendWorkbenchUsageConditions(conditions, args, filters)
 	conditions, args = appendUsageLogModelWhereCondition(conditions, args, filters.Model, filters.ModelFilterSource)
 	conditions, args = appendRequestTypeOrStreamWhereCondition(conditions, args, filters.RequestType, filters.Stream)
 	conditions, args = appendNativeCompactionV2WhereCondition(conditions, args, filters.NativeCompactionV2, "")
@@ -321,7 +329,7 @@ func (r *usageLogRepository) hydrateUsageLogAssociations(ctx context.Context, lo
 			}
 		}
 	}
-	return nil
+	return r.workbenchUsageKeys(ctx, logs)
 }
 
 type usageLogIDs struct {

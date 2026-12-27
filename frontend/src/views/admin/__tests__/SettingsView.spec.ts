@@ -947,6 +947,22 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("keeps the workbench opt-in and rolls back a rejected switch", async () => {
+    getSettings.mockResolvedValue(baseSettingsResponse);
+    updateSettings.mockRejectedValueOnce({ status: 403 });
+    const wrapper = mountView();
+    await flushPromises();
+    await openFeaturesTab(wrapper);
+    const toggle = wrapper.get<HTMLInputElement>("#creation-workbench-enabled");
+    expect(toggle.element.checked).toBe(false);
+    await toggle.setValue(true);
+    await wrapper.get("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ creation_workbench_enabled: true }));
+    expect(toggle.element.checked).toBe(false);
+    wrapper.unmount();
+  });
+
   it("keeps site currency editable and omits the retired reference price toggle", async () => {
     getSettings.mockResolvedValue({
       ...baseSettingsResponse,

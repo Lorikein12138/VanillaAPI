@@ -720,7 +720,13 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 	if l.ReferenceImageCount != nil || l.ReferenceImageCost != 0 {
 		referenceImageCost = new(l.ReferenceImageCost)
 	}
+	source := ""
+	if l.WorkbenchJobID != "" {
+		source = "workbench"
+	}
 	return UsageLog{
+		Source:                      source,
+		WorkbenchJobID:              l.WorkbenchJobID,
 		ID:                          l.ID,
 		UserID:                      l.UserID,
 		APIKeyID:                    l.APIKeyID,

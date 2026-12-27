@@ -264,6 +264,9 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 	var last *service.UpstreamFailoverError
 	reqLog := requestLogger(c, "handler.openai_gateway.grok_voice", zap.String("endpoint", endpoint))
 	selectionModel := "grok-4.5"
+	if selected := apiKey.WorkbenchVoiceModel(); endpoint == "tts" && selected != "" {
+		selectionModel = selected
+	}
 	if ctx := service.WithAdaptiveSelectionModel(c.Request.Context(), strings.SplitN(endpoint, "/", 2)[0]); ctx != c.Request.Context() {
 		c.Request = c.Request.WithContext(ctx)
 	}
@@ -296,6 +299,13 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 			return
 		}
 		account := selection.Account
+		if selected := apiKey.WorkbenchVoiceModel(); endpoint == "tts" && selected != "" && !service.WorkbenchVoiceAccount(account, selected) {
+			if release := selectionReleaseFunc(selection); release != nil {
+				release()
+			}
+			failed[account.ID] = struct{}{}
+			continue
+		}
 		if rejectSelectedAccountIfModerated(c, account.ID, selectionReleaseFunc(selection), h.openAISecurityAuditError) {
 			return
 		}
@@ -333,6 +343,8 @@ func (h *OpenAIGatewayHandler) GrokVoice(c *gin.Context, endpoint string) {
 	}
 	if last != nil {
 		h.handleFailoverExhausted(c, last, false)
+	} else if apiKey.WorkbenchVoiceModel() != "" && !c.Writer.Written() {
+		h.errorResponse(c, http.StatusServiceUnavailable, "api_error", "No available voice accounts")
 	}
 }
 

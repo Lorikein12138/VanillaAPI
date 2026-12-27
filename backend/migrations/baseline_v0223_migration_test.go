@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,8 +35,20 @@ const (
 	videoBillingMetadataMigration               = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration                 = "269_video_task_ownership.sql"
 	supportTicketMessageEditsMigration          = "270_support_ticket_message_edits.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 20
+	currentMigrationCount                       = baselineV0223MigrationCount + 20 + len(workbenchMigrations)
 )
+
+var workbenchMigrations = [...]string{
+	"271_creation_workbench.sql",
+	"272_workbench_result_recovery.sql",
+	"273_workbench_media_staging.sql",
+	"274_workbench_generation_retention.sql",
+	"275_workbench_stream_progress.sql",
+	"276_workbench_pending_inputs.sql",
+	"277_workbench_text_conversations.sql",
+}
+
+func isWorkbenchMigration(name string) bool { return slices.Contains(workbenchMigrations[:], name) }
 
 func isVideoTaskMigration(name string) bool {
 	return name == videoRequestPriceTiersMigration || name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration
@@ -49,7 +62,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 	names, err := fs.Glob(FS, "*.sql")
 	require.NoError(t, err)
 	require.Len(t, names, currentMigrationCount)
-	require.Equal(t, []string{
+	require.Equal(t, append([]string{
 		baselineV0223UltrafastMultiplierMigration,
 		accountTempUnschedulableProtectionMigration,
 		baselineV0232ImagePrice8KMigration,
@@ -70,7 +83,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		videoBillingMetadataMigration,
 		videoTaskOwnershipMigration,
 		supportTicketMessageEditsMigration,
-	}, names[len(names)-20:])
+	}, workbenchMigrations[:]...), names[len(names)-20-len(workbenchMigrations):])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
