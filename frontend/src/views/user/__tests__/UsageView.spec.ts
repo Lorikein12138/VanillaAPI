@@ -150,8 +150,9 @@ const usageLog = {
   native_compaction_v2: false,
 }
 
-function mountUsageView() {
+function mountUsageView(props = {}) {
   return mount(UsageView, {
+    props,
     global: {
       stubs: {
         AppLayout: simpleStub,
@@ -215,6 +216,19 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     list.mockResolvedValue({ items: [{ id: 1, name: 'demo-key' }], total: 1, page: 1, page_size: 100, pages: 1 })
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
+  })
+
+  it('finds older workbench charges by source and job without showing unrelated charts', async () => {
+    const wrapper = mountUsageView({ workbench: true, jobId: 'job-17' })
+    await flushPromises()
+    expect(query.mock.calls[0][0]).toMatchObject({ source: 'workbench', workbench_job_id: 'job-17' })
+    expect(query.mock.calls[0][0].start_date).toBeUndefined()
+    expect(getStats).not.toHaveBeenCalled()
+    expect(getDashboardSnapshotV2).not.toHaveBeenCalled()
+    await wrapper.get('#workbench-job-filter').setValue('job-18')
+    await wrapper.get('#workbench-job-filter').trigger('keydown.enter')
+    expect(query.mock.calls.at(-1)?.[0].workbench_job_id).toBe('job-18')
+    wrapper.unmount()
   })
 
   it('invalidates the summary when the key changes and recovers on refresh', async () => {

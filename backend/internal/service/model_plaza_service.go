@@ -159,6 +159,12 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		return nil, err
 	}
 
+	return s.listCatalogGroups(ctx, showOfficialPricing, channels, groups, directories)
+}
+
+// listCatalogGroups accepts a caller-owned snapshot. The public plaza includes
+// paused accounts; creation supplies only authorized, schedulable members.
+func (s *ModelPlazaService) listCatalogGroups(ctx context.Context, showOfficialPricing bool, channels []Channel, groups []Group, directories map[int64]*plazaGroupDirectory) ([]PlazaGroup, error) {
 	sort.SliceStable(channels, func(i, j int) bool {
 		return strings.ToLower(channels[i].Name) < strings.ToLower(channels[j].Name)
 	})

@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
+      <template v-if="!filters.source">
       <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
 
       <p v-else class="card p-4 text-sm text-gray-500" role="status">
@@ -70,6 +71,12 @@
           <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
+      </template>
+      <div v-else class="card flex flex-wrap items-center gap-3 p-4">
+        <Icon name="sparkles" class="text-primary-600 dark:text-primary-400" />
+        <span class="text-sm">{{ t('workbench.allDates') }}</span>
+        <button class="btn btn-secondary ml-auto" @click="resetFilters">{{ t('workbench.allSources') }}</button>
+      </div>
 
       <div class="card p-6">
         <div class="flex flex-wrap items-end justify-between gap-4">
@@ -101,6 +108,15 @@
           </div>
           <div v-else class="flex flex-1 flex-wrap items-end gap-4">
             <div class="w-full sm:w-auto sm:min-w-[220px]">
+              <label class="input-label">{{ t('workbench.source') }}</label>
+              <Select :model-value="filters.source ?? null" :options="sourceOptions" :aria-label="t('workbench.source')" @change="changeSource($event)" />
+            </div>
+            <div v-if="filters.source" class="w-full sm:w-auto sm:min-w-[220px]">
+              <label for="workbench-job-filter" class="input-label">{{ t('workbench.jobId') }}</label>
+              <input id="workbench-job-filter" v-model.trim="jobSearch" class="input" type="search" maxlength="128"
+                     :placeholder="t('workbench.searchJob')" @keydown.enter.prevent="searchJob" @change="searchJob" />
+            </div>
+            <div v-else class="w-full sm:w-auto sm:min-w-[220px]">
               <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
               <Select v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
             </div>
@@ -172,7 +188,7 @@
         </div>
       </div>
 
-      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
+      <div v-if="errorViewEnabled && !filters.source" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
         <button class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
           {{ t('usage.tabs.usage') }}
         </button>
@@ -261,6 +277,12 @@ import type { Column } from '@/components/common/types'
 import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 
 const { t } = useI18n()
+const props = defineProps<{ workbench?: boolean; jobId?: string }>()
+const jobSearch = ref(props.workbench ? props.jobId ?? '' : '')
+const sourceOptions = computed(() => [
+  { value: null, label: t('workbench.allSources') },
+  { value: 'workbench', label: t('workbench.title') }
+])
 const appStore = useAppStore()
 
 type DistributionMetric = 'tokens' | 'actual_cost'
@@ -365,6 +387,8 @@ const activeTab = ref<'usage' | 'errors'>('usage')
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false)
 
 const filters = ref<UsageQueryParams>({
+  source: props.workbench ? 'workbench' : undefined,
+  workbench_job_id: jobSearch.value || undefined,
   start_date: startDate.value,
   end_date: endDate.value,
   request_type: undefined,
@@ -436,8 +460,8 @@ const normalizedFilters = computed<UsageQueryParams>(() => {
   const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
   return {
     ...filters.value,
-    start_date: startDate.value,
-    end_date: endDate.value,
+    start_date: filters.value.source ? undefined : startDate.value,
+    end_date: filters.value.source ? undefined : endDate.value,
     stream: legacyStream === null ? undefined : legacyStream,
   }
 })
@@ -474,6 +498,7 @@ const loadLogs = async () => {
 
 const loadStats = async () => {
   const seq = ++statsReqSeq
+  if (filters.value.source) return
   usageStats.value = null
   endpointStatsLoading.value = true
   try {
@@ -496,6 +521,7 @@ const loadStats = async () => {
 
 const loadModelStats = async () => {
   const seq = ++modelStatsReqSeq
+  if (filters.value.source) return
   modelStatsLoading.value = true
   try {
     const response = await usageAPI.getDashboardModels({
@@ -516,6 +542,7 @@ const loadModelStats = async () => {
 
 const loadChartData = async () => {
   const seq = ++chartReqSeq
+  if (filters.value.source) return
   chartsLoading.value = true
   try {
     const snapshot = await usageAPI.getDashboardSnapshotV2({
@@ -565,7 +592,25 @@ const refreshData = () => {
   if (activeTab.value === 'errors') void loadErrors()
 }
 
+function changeSource(value: unknown, jobId = '') {
+  activeTab.value = 'usage'
+  jobSearch.value = value === 'workbench' ? jobId : ''
+  filters.value.source = value === 'workbench' ? 'workbench' : undefined
+  filters.value.workbench_job_id = jobSearch.value || undefined
+  filters.value.api_key_id = undefined
+  applyFilters()
+}
+
+function searchJob() {
+  if (filters.value.workbench_job_id === (jobSearch.value || undefined)) return
+  filters.value.workbench_job_id = jobSearch.value || undefined
+  applyFilters()
+}
+
+watch(() => [props.workbench, props.jobId], () => changeSource(props.workbench ? 'workbench' : null, props.jobId))
+
 const resetFilters = () => {
+  jobSearch.value = ''
   const range = getLast24HoursRangeDates()
   startDate.value = range.start
   endDate.value = range.end
@@ -680,9 +725,11 @@ const exportToCSV = async () => {
       appStore.showWarning(t('usage.noDataToExport'))
       return
     }
+    const withWorkbench = allLogs.some(log => log.source === 'workbench')
     const headers = [
       'Time',
       'API Key Name',
+      ...(withWorkbench ? ['Source', 'Workbench Job ID'] : []),
       'Model',
       'Reasoning Effort',
       'Inbound Endpoint',
@@ -701,7 +748,8 @@ const exportToCSV = async () => {
     ]
     const rows = allLogs.map((log) => [
       log.created_at,
-      log.api_key?.name || '',
+      log.source === 'workbench' ? t('workbench.keyName') : log.api_key?.name || '',
+      ...(withWorkbench ? [log.source || '', log.workbench_job_id || ''] : []),
       log.model,
       formatReasoningEffort(log.reasoning_effort),
       log.inbound_endpoint || '',

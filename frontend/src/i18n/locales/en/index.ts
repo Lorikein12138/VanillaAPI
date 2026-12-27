@@ -7,6 +7,7 @@ import dashboard from './dashboard'
 import channelMonitorV2 from './channelMonitorV2'
 import channelDetection from './channelDetection'
 import batchImage from './batchImage'
+import workbench from './workbench'
 import admin from './admin'
 import misc from './misc'
 
@@ -20,6 +21,7 @@ export default {
   ...channelMonitorV2,
   channelDetection,
   ...batchImage,
+  workbench,
   admin,
   ...misc,
 }

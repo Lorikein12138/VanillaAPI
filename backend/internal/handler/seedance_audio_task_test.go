@@ -178,6 +178,10 @@ func (l *testAudioLedger) Get(_ context.Context, id string) (*service.AudioTask,
 	return &t, nil
 }
 
+func (l *testAudioLedger) WorkbenchReceipt(context.Context, *service.AudioTask) (service.WorkbenchMediaState, error) {
+	return service.WorkbenchMediaWaiting, nil
+}
+
 func (l *testAudioLedger) ClaimDue(context.Context) (*service.AudioTask, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

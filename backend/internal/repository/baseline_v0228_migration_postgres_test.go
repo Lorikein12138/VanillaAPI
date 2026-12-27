@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -39,8 +40,20 @@ const (
 	videoBillingMetadataMigration            = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration              = "269_video_task_ownership.sql"
 	supportTicketMessageEditsMigration       = "270_support_ticket_message_edits.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 16
+	currentMigrationCount                    = baselineV0228MigrationCount + 16 + len(workbenchMigrationNames)
 )
+
+// Keep both historical schemas intact, particularly the one without media
+// tables. Only the current projection may apply the workbench migrations.
+var workbenchMigrationNames = [...]string{
+	"271_creation_workbench.sql",
+	"272_workbench_result_recovery.sql",
+	"273_workbench_media_staging.sql",
+	"274_workbench_generation_retention.sql",
+	"275_workbench_stream_progress.sql",
+	"276_workbench_pending_inputs.sql",
+	"277_workbench_text_conversations.sql",
+}
 
 type baselineV0228MigrationRecord struct {
 	Checksum  string
@@ -122,7 +135,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				for _, name := range names {
 					if name != baselineV0232ImagePrice8KMigration && name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
 						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration &&
-						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration && name != supportTicketMessageEditsMigration {
+						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration && name != supportTicketMessageEditsMigration && !slices.Contains(workbenchMigrationNames[:], name) {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -148,7 +161,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				// Exercise the deployed audio-only schema, then the initial public-ID
 				// ledger, before applying the alias and source identity backfill.
 				for _, name := range names {
-					if name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration || name == supportTicketMessageEditsMigration {
+					if name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration || name == supportTicketMessageEditsMigration || slices.Contains(workbenchMigrationNames[:], name) {
 						continue
 					}
 					data, err := dbmigrations.FS.ReadFile(name)
@@ -183,12 +196,21 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				preFinalLedger = readLedger()
 				require.Contains(t, preFinalLedger, supportTicketMigration)
 				require.NotContains(t, preFinalLedger, supportTicketMessageEditsMigration)
-				require.Len(t, preFinalLedger, currentMigrationCount-2)
+				require.Len(t, preFinalLedger, currentMigrationCount-2-len(workbenchMigrationNames))
 			}
 
 			require.NoError(t, ApplyMigrations(ctx, db))
 			after := readLedger()
 			require.Len(t, after, currentMigrationCount)
+			for _, name := range workbenchMigrationNames {
+				require.NotContains(t, oldLedger, name)
+				require.NotContains(t, preFinalLedger, name)
+				data, err := dbmigrations.FS.ReadFile(name)
+				require.NoError(t, err)
+				hash := sha256.Sum256([]byte(strings.TrimSpace(string(data))))
+				require.Equal(t, hex.EncodeToString(hash[:]), after[name].Checksum, "%s checksum", name)
+				require.False(t, after[name].AppliedAt.IsZero(), "%s applied_at", name)
+			}
 			for name, entry := range oldLedger {
 				require.Equal(t, entry, after[name], "Preserve checksum and applied_at for %s", name)
 			}

@@ -105,6 +105,9 @@ func SetupRouter(
 	// 注册路由
 	detectionGateway := registerRoutes(r, handlers, jwtAuth, optionalJWTAuth, adminAuth, apiKeyAuth, auditLog, stepUpAuth, apiKeyService, subscriptionService, opsService, settingService, compositeResolver, detection, cfg, redisClient)
 	detection.Start(detectionGateway)
+	if handlers.Workbench != nil {
+		handlers.Workbench.Start(r)
+	}
 
 	return r
 }

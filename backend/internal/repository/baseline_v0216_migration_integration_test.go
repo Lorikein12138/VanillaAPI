@@ -31,7 +31,7 @@ var baselineV0216NewMigrationNames = []string{
 	"245_gemini_cached_contents_mutation_lease.sql",
 }
 
-var baselineV0216CurrentMigrationNames = []string{
+var baselineV0216CurrentMigrationNames = append([]string{
 	baselineV0228OllamaCloudMonitorMigration,
 	baselineV0232ImagePrice8KMigration,
 	"246_enable_gemini_image_generation_groups.sql",
@@ -59,7 +59,7 @@ var baselineV0216CurrentMigrationNames = []string{
 	videoBillingMetadataMigration,
 	videoTaskOwnershipMigration,
 	supportTicketMessageEditsMigration,
-}
+}, workbenchMigrationNames[:]...)
 
 type baselineV0216MigrationRecord struct {
 	checksum string

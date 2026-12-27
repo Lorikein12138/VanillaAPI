@@ -40,6 +40,9 @@ type MediaChargeAdmissionReader interface {
 }
 
 func (s *BillingCacheService) reserveMediaCharge(ctx context.Context, user *User, key *APIKey, group *Group, sub *UserSubscription, amount float64, reader MediaChargeAdmissionReader) (*InflightReservation, error) {
+	if key != nil && key.WorkbenchJobID != "" && amount > 0 && !s.InflightReservationEnabled() {
+		return nil, ErrBillingServiceUnavailable
+	}
 	hold, err := s.reserveFixedCharge(ctx, user, key, group, sub, amount, reader)
 	if err != nil || amount <= 0 || !s.InflightReservationEnabled() {
 		return hold, err

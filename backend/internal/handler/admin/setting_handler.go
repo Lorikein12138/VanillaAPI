@@ -403,6 +403,7 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		SubscriptionEnabled:      settings.SubscriptionEnabled,
 
 		ModelPlazaEnabled:             settings.ModelPlazaEnabled,
+		CreationWorkbenchEnabled:      settings.CreationWorkbenchEnabled,
 		ModelPlazaShowOfficialPricing: settings.ModelPlazaShowOfficialPricing,
 		SiteDisplayCurrency:           settings.SiteDisplayCurrency,
 		ModelPlazaRequireAuth:         settings.ModelPlazaRequireAuth,

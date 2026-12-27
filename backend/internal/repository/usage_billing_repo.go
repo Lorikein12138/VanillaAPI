@@ -54,6 +54,9 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
 		return nil, err
 	}
+	if err := settleWorkbench(ctx, tx, cmd); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -182,6 +185,9 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
+		}
+		if !sufficient && cmd.WorkbenchJobID != "" {
+			return service.ErrInsufficientBalance
 		}
 		result.NewBalance = &newBalance
 		result.BalanceOverdrafted = !sufficient

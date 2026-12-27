@@ -243,6 +243,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyAvailableChannelsEnabled,
 		SettingKeySubscriptionEnabled,
 		SettingKeyModelPlazaEnabled,
+		SettingKeyCreationWorkbenchEnabled,
 		SettingKeyModelPlazaShowOfficialPricing,
 		SettingKeySiteDisplayCurrency,
 		SettingKeyModelPlazaRequireAuth,
@@ -388,6 +389,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SubscriptionEnabled: !isFalseSettingValue(settings[SettingKeySubscriptionEnabled]),
 
 		ModelPlazaEnabled:             settings[SettingKeyModelPlazaEnabled] == "true",
+		CreationWorkbenchEnabled:      s.workbenchEnabled(settings),
 		ModelPlazaShowOfficialPricing: settings[SettingKeyModelPlazaShowOfficialPricing] != "false",
 		SiteDisplayCurrency:           parseSiteDisplayCurrency(settings[SettingKeySiteDisplayCurrency]),
 		ModelPlazaRequireAuth:         settings[SettingKeyModelPlazaRequireAuth] == "true",
@@ -669,6 +671,7 @@ type PublicSettingsInjectionPayload struct {
 	AvailableChannelsEnabled      bool   `json:"available_channels_enabled"`
 	SubscriptionEnabled           bool   `json:"subscription_enabled"`
 	ModelPlazaEnabled             bool   `json:"model_plaza_enabled"`
+	CreationWorkbenchEnabled      bool   `json:"creation_workbench_enabled"`
 	ModelPlazaShowOfficialPricing bool   `json:"model_plaza_show_official_pricing"`
 	SiteDisplayCurrency           string `json:"site_display_currency"`
 	ModelPlazaRequireAuth         bool   `json:"model_plaza_require_auth"`
@@ -761,6 +764,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		AvailableChannelsEnabled:             settings.AvailableChannelsEnabled,
 		SubscriptionEnabled:                  settings.SubscriptionEnabled,
 		ModelPlazaEnabled:                    settings.ModelPlazaEnabled,
+		CreationWorkbenchEnabled:             settings.CreationWorkbenchEnabled,
 		ModelPlazaShowOfficialPricing:        settings.ModelPlazaShowOfficialPricing,
 		SiteDisplayCurrency:                  settings.SiteDisplayCurrency,
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,
