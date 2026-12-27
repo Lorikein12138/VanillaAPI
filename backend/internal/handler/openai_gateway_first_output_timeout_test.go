@@ -547,9 +547,9 @@ func TestOpenAIFirstOutputTimeoutUsesBaselineSchedulerFailureAndBudget(t *testin
 	}
 	count := 0
 	require.True(t, failoverErr.ShouldReportAccountScheduleFailure())
-	require.False(t, openAIFirstOutputFailoverExhausted(failoverErr, &count))
+	require.False(t, openAIFirstOutputFailoverExhausted(nil, failoverErr, &count))
 	require.Equal(t, 1, count, "the first timeout allows exactly one account switch")
-	require.True(t, openAIFirstOutputFailoverExhausted(failoverErr, &count))
+	require.True(t, openAIFirstOutputFailoverExhausted(nil, failoverErr, &count))
 	require.Equal(t, 1, count, "additional timeout cannot grant another switch")
 }
 
@@ -573,9 +573,9 @@ func TestOpenAIFirstOutputFailoverStopsAfterOneAccountSwitch(t *testing.T) {
 	failoverErr := &service.UpstreamFailoverError{SafeToFailoverAfterWrite: true}
 	count := 0
 
-	require.False(t, openAIFirstOutputFailoverExhausted(failoverErr, &count))
+	require.False(t, openAIFirstOutputFailoverExhausted(nil, failoverErr, &count))
 	require.Equal(t, 1, count)
-	require.True(t, openAIFirstOutputFailoverExhausted(failoverErr, &count))
+	require.True(t, openAIFirstOutputFailoverExhausted(nil, failoverErr, &count))
 	require.Equal(t, 1, count)
 }
 

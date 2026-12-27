@@ -1152,6 +1152,11 @@ export default {
         searchPricePer1k: '搜索每千次价格（{symbol}）',
         pricePlaceholder: '可选'
       },
+      geminiGroundingPricing: {
+        title: 'Gemini Google Search 搜索定价',
+        description: '为 Gemini 3 及以上原生文本响应中返回的去重 Google Search 查询叠加费用。留空或填 0 可关闭这项收费。',
+        price: '每千条搜索查询价格（{symbol}）'
+      },
       modelPricing: {
         title: '分组逐模型定价',
         description: '匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。',
@@ -1161,7 +1166,7 @@ export default {
       },
       voicePricing: {
         title: 'Grok Voice 定价',
-        description: '分组级 Voice realtime / TTS / STT 单价（USD）。留空表示未配置。',
+        description: '分组级 Voice realtime / TTS / STT 单价（{symbol}）。留空表示未配置。',
         audioRealtimePerMin: 'Realtime 每分钟价格（{symbol}）',
         audioTtsPerMillionChars: 'TTS 每百万字符价格（{symbol}）',
         audioSttPerHour: 'STT 每小时价格（{symbol}）',

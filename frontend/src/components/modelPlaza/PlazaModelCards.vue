@@ -28,6 +28,9 @@
         <PlazaPriceFields :prices="prices" />
       </div>
       <p v-else class="my-3 text-xs text-gray-500 dark:text-dark-400">{{ t(model.video_pricing_endpoint && model.video_price_depends_on_account ? 'modelPlaza.detail.videoPriceDependsOnAccount' : 'modelPlaza.detail.noPricing') }}</p>
+      <p v-for="path in model.media_endpoints" :key="path" class="mb-2 break-all font-mono text-xs text-gray-500 dark:text-dark-300">
+        {{ path }}
+      </p>
       <p v-if="model.video_pricing_endpoint || model.compatible_video_pricing" class="mb-2 break-all text-xs text-gray-500 dark:text-dark-300">
         {{ model.video_pricing_endpoint || t('modelPlaza.detail.compatibleVideoDetails') }}
       </p>
@@ -570,7 +573,7 @@ function audioPriceFields(model: PlazaModel, original = false): PriceField[] {
   return ([
     { key: 'audio_second_price', label: 'audioSecondPrice' },
     { key: 'audio_reference_video_second_price', label: 'audioReferenceVideoSecondPrice' }
-  ] as const).map(({ key, label }) => {
+  ] as const).filter(({ key }) => key === 'audio_second_price' || model.pricing?.[key] != null).map(({ key, label }) => {
     const value = (original ? model.original_pricing : model.pricing)?.[key]
     return {
       key,

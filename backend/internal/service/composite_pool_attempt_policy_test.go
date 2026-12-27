@@ -346,7 +346,7 @@ func TestCompositePoolStickyGateSkipsDeniedPlatformWithoutDelete(t *testing.T) {
 	require.Equal(t, PlatformDeepseek, fetched.Platform)
 
 	var binding adaptiveBindingState
-	account := svc.tryStickySessionHit(deniedCtx, &groupID, PlatformOpenAI, "sess-gate", "deepseek-flash", nil, false, 0, OpenAIEndpointCapabilityChatCompletions, &binding)
+	account, _ := svc.tryStickySessionHit(deniedCtx, &groupID, PlatformOpenAI, "sess-gate", "deepseek-flash", nil, false, 0, OpenAIEndpointCapabilityChatCompletions, "", OpenAIUpstreamTransportAny, &binding)
 	require.Nil(t, account, "denied-platform sticky account must be temporarily skipped")
 	require.Equal(t, 0, stickyCache.deletes, "temporary denial must not delete the sticky binding")
 }

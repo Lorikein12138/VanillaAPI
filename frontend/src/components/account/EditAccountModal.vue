@@ -1881,39 +1881,6 @@
       </div>
 
 
-      <div
-        v-if="supportsAccountSchedulingThresholdOverride"
-        class="border-t border-gray-200 pt-4 dark:border-dark-600"
-        data-testid="account-scheduling-threshold-section"
-      >
-        <div class="mb-3 flex items-center justify-between">
-          <div>
-            <label class="input-label mb-0">{{ t('admin.accounts.accountSchedulingThresholdOverride') }}</label>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ t('admin.accounts.accountSchedulingThresholdOverrideHint') }}
-            </p>
-          </div>
-          <input
-            v-model="accountSchedulingThresholdOverrideEnabled"
-            data-testid="account-scheduling-threshold-override-enabled"
-            type="checkbox"
-            class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-          />
-        </div>
-        <div v-if="accountSchedulingThresholdOverrideEnabled">
-          <label class="input-label">{{ t('admin.accounts.accountSchedulingThresholdOverrideValue') }}</label>
-          <input
-            v-model.number="accountSchedulingThresholdOverrideValue"
-            data-testid="account-scheduling-threshold-override-value"
-            type="number"
-            min="1"
-            max="100"
-            class="input"
-          />
-          <p class="input-hint">{{ t('admin.accounts.accountSchedulingThresholdOverrideDisabledHint') }}</p>
-        </div>
-      </div>
-
       <!-- Intercept Warmup Requests (Anthropic/Antigravity) -->
       <div
         v-if="account?.platform === 'anthropic' || account?.platform === 'antigravity'"
@@ -1960,17 +1927,32 @@
         :type="account.type"
       />
 
-      <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
-          <input v-model.number="form.concurrency" type="number" min="1" class="input"
-            @input="form.concurrency = Math.max(1, form.concurrency || 1)" />
+          <input
+            v-model.number="form.concurrency"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            placeholder="1"
+            class="input"
+            @blur="form.concurrency = normalizePositiveIntOnBlur(form.concurrency)"
+          />
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
-          <input v-model.number="form.load_factor" type="number" min="1"
-            class="input" :placeholder="String(form.concurrency || 1)"
-            @input="form.load_factor = (form.load_factor &amp;&amp; form.load_factor >= 1) ? form.load_factor : null" />
+          <input
+            v-model.number="form.load_factor"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            class="input"
+            :placeholder="String(resolvePositiveIntInput(form.concurrency, 1))"
+            @blur="form.load_factor = resolveOptionalPositiveIntInput(form.load_factor)"
+          />
           <p class="input-hint">{{ t('admin.accounts.loadFactorHint') }}</p>
         </div>
         <div>
@@ -1978,9 +1960,13 @@
           <input
             v-model.number="form.priority"
             type="number"
+            inputmode="numeric"
             min="1"
+            step="1"
+            placeholder="1"
             class="input"
             data-tour="account-form-priority"
+            @blur="form.priority = normalizePositiveIntOnBlur(form.priority)"
           />
           <p class="input-hint">{{ t('admin.accounts.priorityHint') }}</p>
         </div>
@@ -1989,11 +1975,14 @@
           <input
             v-model.number="form.rate_multiplier"
             type="number"
+            inputmode="decimal"
             min="0"
             step="0.001"
+            placeholder="1"
             class="input disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="account-rate-multiplier"
             :disabled="upstreamBillingRateSyncEnabled"
+            @blur="form.rate_multiplier = normalizeNonNegativeNumberOnBlur(form.rate_multiplier)"
           />
           <p class="input-hint">
             {{
@@ -2323,6 +2312,28 @@
           </div>
           <p class="input-hint">{{ t('admin.accounts.openai.endpointCapabilitiesDesc') }}</p>
         </div>
+      </div>
+
+      <div
+        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div>
+          <label class="input-label mb-0">{{ t('admin.accounts.openai.audioSpeech') }}</label>
+          <p class="input-hint">{{ t('admin.accounts.openai.audioSpeechDesc') }}</p>
+        </div>
+        <Toggle v-model="openAIAudioSpeechEnabled" data-testid="openai-audio-speech-enabled" :aria-label="t('admin.accounts.openai.audioSpeech')" />
+      </div>
+
+      <div
+        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div>
+          <label class="input-label mb-0">{{ t('admin.accounts.openai.imageTasks') }}</label>
+          <p class="input-hint">{{ t('admin.accounts.openai.imageTasksDesc') }}</p>
+        </div>
+        <Toggle v-model="openAIImageTasksEnabled" data-testid="openai-image-tasks-enabled" :aria-label="t('admin.accounts.openai.imageTasks')" />
       </div>
 
       <div
@@ -2948,7 +2959,40 @@
         </div>
       </div>
 
-      <div>
+      <div
+        v-if="supportsAccountSchedulingThresholdOverride"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+        data-testid="account-scheduling-threshold-section"
+      >
+        <div class="mb-3 flex items-center justify-between">
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.accountSchedulingThresholdOverride') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.accountSchedulingThresholdOverrideHint') }}
+            </p>
+          </div>
+          <input
+            v-model="accountSchedulingThresholdOverrideEnabled"
+            data-testid="account-scheduling-threshold-override-enabled"
+            type="checkbox"
+            class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+          />
+        </div>
+        <div v-if="accountSchedulingThresholdOverrideEnabled">
+          <label class="input-label">{{ t('admin.accounts.accountSchedulingThresholdOverrideValue') }}</label>
+          <input
+            v-model.number="accountSchedulingThresholdOverrideValue"
+            data-testid="account-scheduling-threshold-override-value"
+            type="number"
+            min="1"
+            max="100"
+            class="input"
+          />
+          <p class="input-hint">{{ t('admin.accounts.accountSchedulingThresholdOverrideDisabledHint') }}</p>
+        </div>
+      </div>
+
+      <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="flex items-center justify-between">
           <div>
             <label class="input-label mb-0">{{
@@ -3670,6 +3714,14 @@ import {
   type OpenAIImageSizeTier
 } from '@/components/account/openaiImageSizeTiers'
 import Toggle from '@/components/common/Toggle.vue'
+import {
+  normalizeNonNegativeNumberOnBlur,
+  normalizePositiveIntOnBlur,
+  resolveNonNegativeNumberInput,
+  resolveOptionalPositiveIntInput,
+  resolvePositiveIntInput,
+  type NumericInputValue
+} from '@/utils/numberInput'
 import Icon from '@/components/icons/Icon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import ProxyAdBanner from '@/components/common/ProxyAdBanner.vue'
@@ -4450,6 +4502,8 @@ const ignoreDefaultTierDowngrade = computed<boolean>(() =>
 // 存于 credentials.plan_type;'' 表示清空/自动识别
 const editPlanType = ref<string>('')
 const openAICompactMode = ref<OpenAICompactMode>('auto')
+const openAIAudioSpeechEnabled = ref(false)
+const openAIImageTasksEnabled = ref(false)
 const openAIVideoGenerationsEnabled = ref(false)
 const openAIAstraAudioMode = ref<OpenAIAstraAudioMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
@@ -4865,10 +4919,10 @@ const form = reactive({
   name: '',
   notes: '',
   proxy_id: null as number | null,
-  concurrency: 1,
-  load_factor: null as number | null,
-  priority: 1,
-  rate_multiplier: 1,
+  concurrency: 1 as NumericInputValue,
+  load_factor: null as NumericInputValue,
+  priority: 1 as NumericInputValue,
+  rate_multiplier: 1 as NumericInputValue,
   status: 'active' as 'active' | 'inactive' | 'error',
   group_ids: [] as number[],
   expires_at: null as number | null
@@ -5053,6 +5107,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
   editPlanType.value = ''
   openAICompactMode.value = 'auto'
+  openAIAudioSpeechEnabled.value = false
+  openAIImageTasksEnabled.value = false
   openAIVideoGenerationsEnabled.value = newAccount.type === 'apikey' &&
     (newAccount.platform === 'openai' || newAccount.platform === 'grok') &&
     extra?.openai_video_generations_enabled === true
@@ -5084,6 +5140,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       : ''
     openAICompactMode.value = (extra?.openai_compact_mode as OpenAICompactMode) || 'auto'
     if (newAccount.type === 'apikey') {
+      openAIAudioSpeechEnabled.value = extra?.openai_audio_speech_enabled === true
+      openAIImageTasksEnabled.value = extra?.openai_image_tasks_enabled === true
       openAIVideoGenerationsEnabled.value = extra?.openai_video_generations_enabled === true
       const audioMode = extra?.openai_astra_audio_mode
       openAIAstraAudioMode.value = audioMode === 'enabled' || audioMode === 'disabled' ? audioMode : 'auto'
@@ -6143,11 +6201,12 @@ const handleSubmit = async () => {
     if (form.expires_at === null) {
       updatePayload.expires_at = 0
     }
+    // 数值字段允许清空编辑（清空后展示淡色默认占位 1），提交时统一归一化
+    updatePayload.concurrency = resolvePositiveIntInput(form.concurrency, 1)
+    updatePayload.priority = resolvePositiveIntInput(form.priority, 1)
+    updatePayload.rate_multiplier = resolveNonNegativeNumberInput(form.rate_multiplier, 1)
     // load_factor: 空值/NaN/0/负数 时发送 0（后端约定 <= 0 = 清除）
-    const lf = form.load_factor
-    if (lf == null || Number.isNaN(lf) || lf <= 0) {
-      updatePayload.load_factor = 0
-    }
+    updatePayload.load_factor = resolveOptionalPositiveIntInput(form.load_factor) ?? 0
     updatePayload.auto_pause_on_expired = autoPauseOnExpired.value
     if (props.account.type === 'apikey') {
       if (form.name === props.account.name) delete updatePayload.name
@@ -6742,6 +6801,16 @@ const handleSubmit = async () => {
         newExtra.openai_compact_mode = openAICompactMode.value
       }
 		if (props.account.type === 'apikey') {
+        if (openAIAudioSpeechEnabled.value) {
+          newExtra.openai_audio_speech_enabled = true
+        } else {
+          delete newExtra.openai_audio_speech_enabled
+        }
+        if (openAIImageTasksEnabled.value) {
+          newExtra.openai_image_tasks_enabled = true
+        } else {
+          delete newExtra.openai_image_tasks_enabled
+        }
         if (openAIVideoGenerationsEnabled.value) {
           newExtra.openai_video_generations_enabled = true
         } else {

@@ -64,6 +64,7 @@ type modelPlazaModel struct {
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
 	TimePricing                   *modelPlazaTimePricing        `json:"time_pricing,omitempty"`
+	MediaEndpoints                []string                      `json:"media_endpoints,omitempty"`
 	VideoPricingEndpoint          string                        `json:"video_pricing_endpoint,omitempty"`
 	VideoPriceReasoning           map[string]map[string]float64 `json:"video_price_reasoning,omitempty"`
 	CompatibleVideoPricing        *userSupportedModelPricing    `json:"compatible_video_pricing,omitempty"`
@@ -127,12 +128,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.plazaService.ListGroups(c.Request.Context(), false)
-	if err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-
+	var err error
 	// allowedGroups == nil 表示匿名；登录用户恒为非 nil（可能为空集合）。
 	var allowedGroups map[int64]struct{}
 	var restrictPublicGroups bool
@@ -150,6 +146,12 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 			slog.Warn("model_plaza_user_rates_failed", "error", err, "user_id", subject.UserID)
 			userRates = nil
 		}
+	}
+
+	groups, err := h.plazaService.ListGroupsWithRates(c.Request.Context(), false, userRates)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
 	}
 
 	visible := filterPlazaVisibleGroups(groups, allowedGroups, restrictPublicGroups)
@@ -227,6 +229,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 			OriginalPricing:               toUserPricing(m.OriginalPricing),
 			LongContextBasis:              string(m.LongContextBasis),
 			TimePricing:                   toModelPlazaTimePricing(m.TimePricing),
+			MediaEndpoints:                m.MediaEndpoints,
 			VideoPricingEndpoint:          m.VideoPricingEndpoint,
 			VideoPriceReasoning:           m.VideoPriceReasoning,
 			CompatibleVideoPricing:        toUserPricing(m.CompatibleVideoPricing),

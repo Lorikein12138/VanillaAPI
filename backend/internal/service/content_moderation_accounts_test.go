@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,39 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestOpenAISafetyBanExclusionKeepsViolationEmail(t *testing.T) {
+	smtp, port := startFakeSMTPServer(t, false, false)
+	settings := &contentModerationTestSettingRepo{values: map[string]string{
+		SettingKeyRiskControlEnabled:       "true",
+		SettingKeyCyberPolicyUserAllowlist: "12",
+		SettingKeyContentModerationConfig:  `{"all_groups":true,"email_on_hit":true,"auto_ban_enabled":true,"ban_threshold":1,"cyber_policy_exclude_from_ban_count":true}`,
+		SettingKeySMTPHost:                 "127.0.0.1", SettingKeySMTPPort: strconv.Itoa(port),
+		SettingKeySMTPUsername: "user", SettingKeySMTPPassword: "pass", SettingKeySMTPFrom: "test@example.com",
+	}}
+	repo := &contentModerationTestRepo{}
+	userRepo := &contentModerationTestUserRepo{user: &User{ID: 11, Role: RoleUser, Status: StatusActive}}
+	svc := NewContentModerationService(settings, repo, nil, nil, userRepo, nil, nil, NewEmailService(settings, nil))
+	t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
+	for _, input := range []OpenAISafetyRecordInput{
+		{RequestID: "notify", UserID: 11, UserEmail: "notify@example.com", Model: "gpt-5"},
+		{RequestID: "allowlisted", UserID: 12, UserEmail: "allowlisted@example.com", Model: "gpt-5"},
+		{RequestID: "image", UserID: 11, UserEmail: "image@example.com", Model: "gpt-image-2", IsImageGeneration: true},
+	} {
+		svc.RecordOpenAISafetyEvent(context.Background(), input)
+	}
+	require.NoError(t, svc.Shutdown(context.Background()))
+	logs := repo.snapshotLogs()
+	require.Len(t, logs, 3)
+	for _, log := range logs {
+		require.Zero(t, log.ViolationCount)
+		require.False(t, log.AutoBanned)
+		require.Equal(t, log.RequestID == "notify", log.EmailSent, log.RequestID)
+	}
+	require.Equal(t, StatusActive, userRepo.user.Status)
+	require.True(t, smtp.sawCommand("RCPT TO:<NOTIFY@EXAMPLE.COM>"))
+	require.EqualValues(t, 1, smtp.conns.Load())
+}
 
 type moderationAccountDirTestRepo struct {
 	contentModerationTestRepo

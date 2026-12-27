@@ -31,6 +31,7 @@ export interface VideoRequestTierFormEntry {
 }
 
 export interface PricingFormEntry {
+  speechOnly?: boolean
   video_request_price_tiers?: VideoRequestTierFormEntry[]
   models: string[]
   billing_mode: BillingMode
@@ -481,7 +482,7 @@ export function getPlatformTextClass(platform: string): string {
 
 export function validateAudioPricing(entry: PricingFormEntry, t: TranslateFn): string | null {
   if (entry.billing_mode !== 'audio') return null
-  const prices = [entry.audio_second_price, entry.audio_reference_video_second_price]
+  const prices = entry.speechOnly ? [entry.audio_second_price] : [entry.audio_second_price, entry.audio_reference_video_second_price]
   if (prices.some(value => value == null || String(value).trim() === '' ||
       !Number.isFinite(Number(value)) || Number(value) < 0) || entry.intervals.length > 0) {
     return t('admin.channels.form.audioPricesRequired')
@@ -495,7 +496,7 @@ export function formAudioPricingToAPI(entry: PricingFormEntry): {
 } {
   return {
     audio_second_price: entry.billing_mode === 'audio' ? toNullableNumber(entry.audio_second_price) : null,
-    audio_reference_video_second_price: entry.billing_mode === 'audio' ? toNullableNumber(entry.audio_reference_video_second_price) : null
+    audio_reference_video_second_price: entry.billing_mode === 'audio' && !entry.speechOnly ? toNullableNumber(entry.audio_reference_video_second_price) : null
   }
 }
 

@@ -28,10 +28,91 @@ func DetectionRecheckModel(ctx context.Context, repo CompositeModelRouteReposito
 	return decision.UpstreamModel, nil
 }
 
+// DetectionProfitPricing is the transaction snapshot for suspension only.
+// Fallback routes keep the authenticated entry's rates and peak window.
+type DetectionProfitPricing struct {
+	FallbackSources map[int64][]*Group
+	UserRates       map[int64][]float64
+}
+
+// DetectionAlternativeProfitLimit computes one ceiling for the whole candidate
+// pool. A replacement must pass the default gate and every user price the
+// target could serve during the suspension. Anonymous rechecks pass nil
+// pricing and a zero deadline to evaluate only the current default.
+func DetectionAlternativeProfitLimit(group *Group, targetRate float64, pricing *DetectionProfitPricing, now, until time.Time) (float64, bool) {
+	if !group.ProfitControlEnabled {
+		return 0, true
+	}
+	if !validDetectionRate(targetRate) || ValidateProfitControlConfig(group.Platform, true, group.ProfitMinMargin, group.ProfitSafetyBuffer) != nil {
+		return 0, false
+	}
+	if pricing == nil {
+		pricing = &DetectionProfitPricing{}
+	}
+	limit := math.Inf(1)
+	for _, billing := range append([]*Group{group}, pricing.FallbackSources[group.ID]...) {
+		ceiling, ok := detectionBillingLimit(group, billing, targetRate, pricing.UserRates[billing.ID], now, until)
+		if !ok {
+			return 0, false
+		}
+		limit = min(limit, ceiling)
+	}
+	return limit, true
+}
+
+func detectionBillingLimit(group, billing *Group, targetRate float64, overrides []float64, now, until time.Time) (float64, bool) {
+	if !validDetectionRate(billing.RateMultiplier) ||
+		ValidatePeakRateConfig(billing.SubscriptionType, billing.PeakRateEnabled, billing.PeakStart, billing.PeakEnd, billing.PeakRateMultiplier) != nil ||
+		(billing.PeakRateEnabled && !validDetectionRate(billing.PeakRateMultiplier)) {
+		return 0, false
+	}
+
+	// Peak windows change only on local minute boundaries. Stop as soon as
+	// both possible factors are seen, including across midnight or DST.
+	factors := []float64{billing.PeakMultiplierAt(now)}
+	if billing.PeakRateEnabled && billing.PeakRateMultiplier != 1 {
+		for tick := now.Truncate(time.Minute).Add(time.Minute); tick.Before(until); tick = tick.Add(time.Minute) {
+			if factor := billing.PeakMultiplierAt(tick); factor != factors[0] {
+				factors = append(factors, factor)
+				break
+			}
+		}
+	}
+	limit := math.Inf(1)
+	for _, factor := range factors {
+		threshold := func(rate float64) float64 {
+			downstream := rate * factor
+			if billing.ID == group.ID && (group.Platform == PlatformOpenAI || group.Platform == PlatformGrok) {
+				return openAIProfitThreshold(group, downstream)
+			}
+			return gatewayProfitThreshold(group, downstream)
+		}
+		if base := threshold(billing.RateMultiplier); billing.ID == group.ID || !profitControlOverThreshold(targetRate, base) {
+			limit = min(limit, base)
+		}
+		for _, rate := range overrides {
+			if !validDetectionRate(rate) {
+				return 0, false
+			}
+			if userLimit := threshold(rate); !profitControlOverThreshold(targetRate, userLimit) {
+				limit = min(limit, userLimit)
+			}
+		}
+	}
+	return limit, true
+}
+
+func validDetectionRate(rate float64) bool {
+	return rate >= 0 && !math.IsInf(rate, 0)
+}
+
 // DetectionAlternativeAccountAvailable checks the durable scheduling conditions
 // needed before treating another account as a safe alternative to suspension.
-func DetectionAlternativeAccountAvailable(ctx context.Context, candidate *Account, model string, group *Group, targetPlatform string, targetRate float64, rawThresholds string) bool {
+func DetectionAlternativeAccountAvailable(ctx context.Context, candidate *Account, model string, group *Group, targetPlatform string, profitLimit float64, rawThresholds string) bool {
 	if candidate.IsShadow() || !candidate.IsSchedulableForModelWithContext(ctx, model) {
+		return false
+	}
+	if group.RequirePrivacySet && !candidate.IsPrivacySet() {
 		return false
 	}
 	platform := group.Platform
@@ -58,11 +139,8 @@ func DetectionAlternativeAccountAvailable(ctx context.Context, candidate *Accoun
 		return false
 	}
 	if group.ProfitControlEnabled {
-		// A user-specific price can vary. An alternative at most as expensive
-		// as the detected account cannot reduce the profitability eligibility.
 		rate := candidate.RateMultiplier
-		if rate == nil || math.IsNaN(*rate) || math.IsInf(*rate, 0) || *rate < 0 ||
-			math.IsNaN(targetRate) || math.IsInf(targetRate, 0) || *rate > targetRate {
+		if rate == nil || !validDetectionRate(*rate) || !validDetectionRate(profitLimit) || profitControlOverThreshold(*rate, profitLimit) {
 			return false
 		}
 	}

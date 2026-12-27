@@ -620,7 +620,7 @@ func (s *ChannelMonitorService) RunCheck(ctx context.Context, id int64) ([]*Chec
 		if err != nil {
 			return nil, err
 		}
-		if account.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+		if hasTaskEndpoint(account.Extra) {
 			return nil, ErrChannelMonitorVideoProbeUnsupported
 		}
 	}

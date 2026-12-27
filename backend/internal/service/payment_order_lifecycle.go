@@ -26,6 +26,7 @@ const (
 	rateLimitUnitHour              = "hour"
 	rateLimitModeFixed             = "fixed"
 	checkPaidResultAlreadyPaid     = "already_paid"
+	checkPaidResultPaidUnfulfilled = "paid_unfulfilled"
 	checkPaidResultPaidUnconfirmed = "paid_unconfirmed"
 	checkPaidResultCancelled       = "cancelled"
 	checkPaidResultTerminalSynced  = "terminal_synced"
@@ -140,7 +141,7 @@ func (s *PaymentService) AdminCancelOrder(ctx context.Context, orderID int64) (s
 func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, fs, op, ad string) (string, error) {
 	if fs == OrderStatusExpired || o.PaymentTradeNo != "" || o.PaymentType != "" {
 		switch s.checkPaidWithOptions(ctx, o, checkPaidOptions{cancelIfUnpaid: true, expiring: fs == OrderStatusExpired}) {
-		case checkPaidResultAlreadyPaid:
+		case checkPaidResultAlreadyPaid, checkPaidResultPaidUnfulfilled:
 			return checkPaidResultAlreadyPaid, nil
 		case checkPaidResultPaidUnconfirmed:
 			if fs != OrderStatusExpired {
@@ -268,7 +269,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 					return checkPaidResultPaidUnconfirmed
 				}
 			}
-			// Still return already_paid — order was paid, fulfillment can be retried
+			// Upstream confirmed payment so callers must not cancel or expire the order,
+			// while reconciliation must not count an unfulfilled order as recovered.
+			return checkPaidResultPaidUnfulfilled
 		}
 		return checkPaidResultAlreadyPaid
 	}
@@ -463,7 +466,7 @@ func (s *PaymentService) VerifyOrderByOutTradeNo(ctx context.Context, outTradeNo
 		if result == checkPaidResultPaidUnconfirmed {
 			return nil, paymentVerificationUnavailable()
 		}
-		if requireVerifiedPending || result == checkPaidResultAlreadyPaid || result == checkPaidResultTerminalSynced {
+		if requireVerifiedPending || result == checkPaidResultAlreadyPaid || result == checkPaidResultPaidUnfulfilled || result == checkPaidResultTerminalSynced {
 			// Reload order to get updated status
 			o, err = s.entClient.PaymentOrder.Get(ctx, o.ID)
 			if err != nil {

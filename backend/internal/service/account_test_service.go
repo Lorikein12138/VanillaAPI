@@ -442,16 +442,20 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		return nil
 	}
 
-	if account.Extra[OpenAIVideoGenerationsEnabledKey] == true {
-		if !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) {
-			return s.sendErrorAndEnd(c, "Video account configuration invalid; generation endpoint was not probed")
+	if hasTaskEndpoint(account.Extra) {
+		if !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityVideoGenerations) && !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilitySpeech) && !account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityImageTasks) {
+			return s.sendErrorAndEnd(c, "Media account configuration invalid; generation endpoint was not probed")
 		}
 		models, err := s.FetchOpenAIAccountModels(ctx, account)
 		s.sendEvent(c, TestEvent{Type: "test_start", Model: modelID})
 		if err != nil {
-			return s.sendErrorAndEnd(c, "Video model catalog unavailable; generation endpoint was not probed")
+			return s.sendErrorAndEnd(c, "Media model catalog unavailable; generation endpoint was not probed")
 		}
-		s.sendEvent(c, TestEvent{Type: "content", Text: fmt.Sprintf("Model catalog accessible (%d models). Video generation endpoint was not probed.", len(models))})
+		label := "Media"
+		if account.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+			label = "Video"
+		}
+		s.sendEvent(c, TestEvent{Type: "content", Text: fmt.Sprintf("Model catalog accessible (%d models). %s generation endpoint was not probed.", len(models), label)})
 		s.sendEvent(c, TestEvent{Type: "test_complete", Success: true})
 		return nil
 	}

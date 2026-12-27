@@ -83,6 +83,11 @@ type OpenAIEndpointCapability string
 
 const OpenAIEndpointCapabilityVideoGenerations OpenAIEndpointCapability = "video_generations"
 
+const (
+	OpenAIEndpointCapabilitySpeech     OpenAIEndpointCapability = "audio_speech"
+	OpenAIEndpointCapabilityImageTasks OpenAIEndpointCapability = "image_tasks"
+)
+
 const openAILongContextBillingEnabledKey = "openai_long_context_billing_enabled"
 
 // OpenAIIgnoreDefaultServiceTierDowngradeExtraKey opts an OpenAI API-key account
@@ -2107,6 +2112,10 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	if a == nil {
 		return false
 	}
+	if capability == OpenAIEndpointCapabilitySpeech || capability == OpenAIEndpointCapabilityImageTasks {
+		return a.Platform == PlatformOpenAI && a.Type == AccountTypeAPIKey &&
+			a.Extra["openai_"+string(capability)+"_enabled"] == true && validCompatibleVideoBaseURL(a.GetCredential("base_url"))
+	}
 	if capability == OpenAIEndpointCapabilityVideoGenerations {
 		return a.Extra[OpenAIVideoGenerationsEnabledKey] == true && IsCompatibleVideoPlatform(a.Platform) && a.Type == AccountTypeAPIKey && validCompatibleVideoBaseURL(a.GetCredential("base_url"))
 	}
@@ -2332,6 +2341,12 @@ func (a *Account) SupportsOpenAIImageCapability(capability OpenAIImagesCapabilit
 		return false
 	}
 	switch capability {
+	case OpenAIImagesCapabilityTasks:
+		return a.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityImageTasks)
+	case OpenAIImagesCapabilitySyncAPIKey:
+		return a.Extra[openAIImageTasksEnabledKey] != true && a.Type == AccountTypeAPIKey
+	case OpenAIImagesCapabilitySync:
+		return a.Extra[openAIImageTasksEnabledKey] != true && a.SupportsOpenAIImageCapability(OpenAIImagesCapabilityBasic)
 	case OpenAIImagesCapabilityAPIKey:
 		return a.Type == AccountTypeAPIKey
 	case OpenAIImagesCapabilityBasic, OpenAIImagesCapabilityNative:

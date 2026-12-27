@@ -212,6 +212,9 @@ func (h *AsyncImageHandler) validateRequest(c *gin.Context, platform string, bod
 	if parsed.Stream {
 		return errors.New("streaming image requests cannot be submitted as asynchronous tasks")
 	}
+	if parsed.RequiresImageTasks {
+		return errors.New("this model requires the direct image endpoint")
+	}
 	return nil
 }
 
@@ -231,7 +234,7 @@ func (h *AsyncImageHandler) executeWithGateway(platform string, c *gin.Context) 
 		h.openAI.GrokImages(c)
 		return
 	}
-	h.openAI.Images(c)
+	h.openAI.images(c, true)
 }
 
 func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, recorder *httptest.ResponseRecorder, cancel context.CancelFunc) {
@@ -254,7 +257,7 @@ func (h *AsyncImageHandler) run(taskID, platform string, taskCtx *gin.Context, r
 		statusCode = http.StatusOK
 	}
 	if statusCode >= http.StatusOK && statusCode < http.StatusMultipleChoices {
-		if len(body) == 0 || !json.Valid(body) {
+		if len(body) == 0 || !json.Valid(body) || !service.IsSynchronousImageResult(statusCode, body) {
 			h.failTask(taskID, http.StatusBadGateway, imageTaskErrorPayload("api_error", "upstream returned an invalid image response"))
 			return
 		}

@@ -1320,6 +1320,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
       .map(p => ({
         models: p.models || [],
         billing_mode: p.billing_mode,
+        speechOnly: p.billing_mode === 'audio' && p.audio_reference_video_second_price == null,
         audio_second_price: p.audio_second_price,
         video_request_price_tiers: (p.video_request_price_tiers || []).map(tier => ({ ...tier })),
         audio_reference_video_second_price: p.audio_reference_video_second_price,
@@ -1537,6 +1538,7 @@ function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
       pricing: (apiRule.pricing || []).map(p => ({
         models: [...(p.models || [])],
         billing_mode: p.billing_mode,
+        speechOnly: p.billing_mode === 'audio' && p.audio_reference_video_second_price == null,
         audio_second_price: p.audio_second_price,
         video_request_price_tiers: (p.video_request_price_tiers || []).map(tier => ({ ...tier })),
         audio_reference_video_second_price: p.audio_reference_video_second_price,

@@ -166,12 +166,17 @@ func TestClaudeCodeOnlyFallbackBlocksCyberSessionBeforeOpenAIDelegation(t *testi
 				return
 			}
 			require.Equal(t, http.StatusOK, rec.Code, response)
-			require.Contains(t, response, string(SSEPingFormatClaude))
+			ping, wrongPing := SSEPingFormatComment, SSEPingFormatClaude
+			if tc.protocol == "messages" {
+				ping, wrongPing = SSEPingFormatClaude, SSEPingFormatComment
+			}
+			require.Contains(t, response, string(ping))
+			require.NotContains(t, response, string(wrongPing))
 			require.Equal(t, 1, strings.Count(response, cyberSessionBlockedClientMsg), response)
 			if tc.protocol == "responses" {
-				require.Contains(t, response, "event: response.failed\n")
+				require.Equal(t, 1, strings.Count(response, "event: response.failed\n"), response)
 			} else {
-				require.Contains(t, response, "event: error\n")
+				require.Equal(t, 1, strings.Count(response, "event: error\n"), response)
 			}
 		})
 	}

@@ -615,7 +615,7 @@ async function loadLinkedAccounts(search = '') {
       { signal: controller.signal },
     )
     if (seq !== accountSearchSeq) return
-    linkedAccounts.value = (res.items || []).map((a) => ({ id: a.id, name: a.name, videoEnabled: a.extra?.openai_video_generations_enabled === true }))
+    linkedAccounts.value = (res.items || []).map((a) => ({ id: a.id, name: a.name, videoEnabled: a.extra?.openai_video_generations_enabled === true || a.extra?.openai_audio_speech_enabled === true || a.extra?.openai_image_tasks_enabled === true }))
     await ensureSelectedAccountHydrated()
   } catch (err: unknown) {
     if (controller.signal.aborted) return
@@ -644,7 +644,7 @@ async function ensureSelectedAccountHydrated() {
       accountHydrationFailed.value = true
       return
     }
-    pinnedAccount.value = { id: account.id, name: account.name, videoEnabled: account.extra?.openai_video_generations_enabled === true }
+    pinnedAccount.value = { id: account.id, name: account.name, videoEnabled: account.extra?.openai_video_generations_enabled === true || account.extra?.openai_audio_speech_enabled === true || account.extra?.openai_image_tasks_enabled === true }
   } catch {
     if (form.account_id === id) {
       form.account_id = null

@@ -735,6 +735,10 @@ export default {
         imageSizeTiersDesc:
           'Limits the image size tiers this account serves. A longest edge of ≤1024 routes as 1K, ≤2048 as 2K, and larger sizes as 4K. Requests with an explicit size only go to accounts allowing that tier. Missing or auto sizes prefer unrestricted accounts, then accounts allowing 4K, 2K and 1K in that order. Selecting all tiers means no limit. Applies to the Images API and the Responses image generation tool.',
         imageSizeTiersAtLeastOne: 'Keep at least one tier',
+        audioSpeech: "Speech and music generation",
+        audioSpeechDesc: "Enable /v1/audio/speech and task lookup. Set the channel price per second for speech or per request for music.",
+        imageTasks: "Upstream image tasks",
+        imageTasksDesc: "Submit image generation and editing tasks to the upstream, retrieve results from /v1/tasks/:task_no, and bill by delivered image count.",
         videoGenerations: "Compatible video generation",
         videoGenerationsDesc: "Enables /v1/video/generations and task status/events for compatible upstreams. Connection testing only reads /v1/models; active channel probes are unavailable.",
         videoGenerationsTestHint: "Checks the upstream model catalog (GET /v1/models) without sending a generation request.",
@@ -1106,7 +1110,7 @@ export default {
 	  autoPauseThresholdHint: 'Leave empty or set 0 to use the global default threshold (configured in Ops settings); set a value to override the global default. Reaching the threshold only skips the account during scheduling and does not modify schedulable.',
 	  autoPause5hDisabled: 'Disable 5h auto-pause',
 	  autoPause7dDisabled: 'Disable 7d auto-pause',
-	  autoPauseDisabledHint: 'When enabled, this account is never auto-paused (even if a global default threshold is configured).',
+	  autoPauseDisabledHint: 'When enabled, this account is not auto-paused by the corresponding 5h/7d usage window (applies to both the platform auto-pause threshold and OpenAI quota auto-pause); other rate limits or errors can still make it temporarily unschedulable.',
 	  claudeResetCredits: {
 	    count: 'Resets',
 	    countTooltipLoad: 'Check remaining Claude resets (read-only, never consumes one)',

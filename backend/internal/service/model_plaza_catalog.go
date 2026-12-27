@@ -13,6 +13,8 @@ import (
 // plazaGroupDirectory 保存单个活跃组在一次 ListGroups 中的成员快照，并按请求平台缓存汇总后的来源模式。
 // 快照只在本次请求内使用：不跨请求缓存，也不修改成员账号或其 mapping。
 type plazaGroupDirectory struct {
+	live      bool
+	rate      float64
 	accounts  []Account
 	patterns  map[string][]string
 	allowlist GroupModelAllowlist
@@ -28,7 +30,18 @@ func (s *ModelPlazaService) loadPlazaDirectories(ctx context.Context, groups []G
 	for i := range groups {
 		ids[i] = groups[i].ID
 	}
-	members, err := loadGroupModelMembers(ctx, s.accountRepo, ids)
+	// The admin projection deliberately omits scheduling state. Only a full
+	// plaza snapshot may be used to apply gateway availability checks.
+	snapshot, live := s.accountRepo.(interface {
+		ListPlazaModelMembers(context.Context, []int64) (map[int64][]Account, error)
+	})
+	var members map[int64][]Account
+	var err error
+	if live {
+		members, err = snapshot.ListPlazaModelMembers(ctx, ids)
+	} else {
+		members, err = loadGroupModelMembers(ctx, s.accountRepo, ids)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list members for model plaza: %w", err)
 	}
@@ -36,7 +49,18 @@ func (s *ModelPlazaService) loadPlazaDirectories(ctx context.Context, groups []G
 	for i := range groups {
 		group := &groups[i]
 		accounts := members[group.ID]
-		directory := newPlazaGroupDirectory(accounts)
+		active := accounts
+		if live {
+			active = make([]Account, 0, len(accounts))
+			for i := range accounts {
+				a := &accounts[i]
+				if a.IsSchedulable() && (!group.RequirePrivacySet || a.IsPrivacySet()) {
+					active = append(active, *a)
+				}
+			}
+		}
+		directory := newPlazaGroupDirectory(active)
+		directory.live = live
 		if group.ModelAllowlist.Enabled {
 			directory.allowlist = ResolveEffectiveGroupModelAllowlist(group.ModelAllowlist, accounts)
 		}

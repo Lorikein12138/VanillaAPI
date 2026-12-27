@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
+	"github.com/shopspring/decimal"
 )
 
 // ErrOrderNotFound is returned by HandlePaymentNotification when the webhook
@@ -181,7 +182,12 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 	if original := PaymentOrderOriginalPayAmount(o); original != nil {
 		expectedAmount = *original
 	}
-	if math.Abs(paid-expectedAmount) > paymentAmountToleranceForCurrency(PaymentOrderCurrency(o)) {
+	// EasyPay's payment_info describes the cashier amount. The protocol money
+	// must still match the original quote exactly, including on reconciliation.
+	_, hasPaymentInfo := o.ProviderSnapshot["payment_info"]
+	exactMoney := hasPaymentInfo && (strings.EqualFold(strings.TrimSpace(pk), payment.TypeEasyPay) || strings.EqualFold(expectedProviderKey, payment.TypeEasyPay))
+	if paymentAmountDiffExceedsTolerance(paid, expectedAmount, PaymentOrderCurrency(o)) ||
+		(exactMoney && !decimal.NewFromFloat(paid).Equal(decimal.NewFromFloat(expectedAmount))) {
 		s.writeAuditLog(ctx, o.ID, "PAYMENT_AMOUNT_MISMATCH", pk, map[string]any{"expected": expectedAmount, "paid": paid, "tradeNo": tradeNo})
 		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(expectedAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
 	}
@@ -193,12 +199,31 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 	return s.toPaid(ctx, o, tradeNo, settled, pk, credit, bonus, actualPaymentCreditEnabled(o) && metadata["actual_money"] == "")
 }
 
-func paymentAmountToleranceForCurrency(currency string) float64 {
+func paymentAmountToleranceDecimalForCurrency(currency string) decimal.Decimal {
 	minorUnit := payment.CurrencyMinorUnit(currency)
 	if minorUnit <= 2 {
-		return amountToleranceCNY
+		return decimal.NewFromFloat(amountToleranceCNY)
 	}
-	return math.Pow10(-minorUnit) / 2
+	return decimal.New(5, -int32(minorUnit+1))
+}
+
+func paymentAmountDiffExceedsTolerance(actual, expected float64, currency string) bool {
+	if math.IsNaN(actual) || math.IsInf(actual, 0) || math.IsNaN(expected) || math.IsInf(expected, 0) {
+		return true
+	}
+	return decimal.NewFromFloat(actual).
+		Sub(decimal.NewFromFloat(expected)).
+		Abs().
+		GreaterThan(paymentAmountToleranceDecimalForCurrency(currency))
+}
+
+func paymentAmountExceedsByMoreThanTolerance(amount, limit float64, currency string) bool {
+	if math.IsNaN(amount) || math.IsInf(amount, 0) || math.IsNaN(limit) || math.IsInf(limit, 0) {
+		return true
+	}
+	return decimal.NewFromFloat(amount).
+		Sub(decimal.NewFromFloat(limit)).
+		GreaterThan(paymentAmountToleranceDecimalForCurrency(currency))
 }
 
 func isValidProviderAmount(amount float64) bool {

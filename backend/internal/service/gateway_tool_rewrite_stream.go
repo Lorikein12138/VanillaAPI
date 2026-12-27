@@ -153,12 +153,24 @@ func (r *toolNameStreamRestorer) restoreForBridge(c *gin.Context, data []byte, o
 }
 
 func restoreAnthropicBridgeBlock(c *gin.Context, data []byte) []byte {
-	switch gjson.Get(openAIWSPayloadStringView(data), "type").String() {
-	case "content_block_start", "content_block_delta":
-		return reverseToolNamesIfPresent(c, data)
+	view := openAIWSPayloadStringView(data)
+	// Tool aliases can occur inside signed reasoning. Altering those bytes
+	// invalidates the signature when the client replays the next turn.
+	switch gjson.Get(view, "type").String() {
+	case "content_block_start":
+		switch gjson.Get(view, "content_block.type").String() {
+		case "thinking", "redacted_thinking":
+			return data
+		}
+	case "content_block_delta":
+		switch gjson.Get(view, "delta.type").String() {
+		case "thinking_delta", "signature_delta":
+			return data
+		}
 	default:
 		return data
 	}
+	return reverseToolNamesIfPresent(c, data)
 }
 
 // restoreInto returns the original slice for events that still need the ordinary writer.

@@ -260,7 +260,7 @@
               @input="emitField('audio_second_price', ($event.target as HTMLInputElement).value)"
             />
           </label>
-          <label class="text-xs text-gray-500 dark:text-gray-400">
+          <label v-if="!entry.speechOnly" class="text-xs text-gray-500 dark:text-gray-400">
             {{ t('admin.channels.form.audioReferenceVideoSecondPrice') }}
             <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }} {{ t('availableChannels.pricing.unitPerSecond') }}</span>
             <input
@@ -269,6 +269,10 @@
               type="number" step="any" min="0" class="input mt-0.5 text-sm"
               @input="emitField('audio_reference_video_second_price', ($event.target as HTMLInputElement).value)"
             />
+          </label>
+          <label class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 sm:col-span-2">
+            <input type="checkbox" data-testid="speech-only" :checked="entry.speechOnly" @change="emit('update', { ...entry, speechOnly: ($event.target as HTMLInputElement).checked })" />
+            {{ t('admin.channels.form.speechOnly') }}
           </label>
           <p class="text-xs text-gray-400 sm:col-span-2">{{ t('admin.channels.form.audioPricesRequired') }}</p>
         </div>

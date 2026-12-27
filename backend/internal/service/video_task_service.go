@@ -50,6 +50,8 @@ type VideoSupplement struct {
 }
 
 type VideoObservation struct {
+	MediaOutputTier string `json:",omitempty"`
+	MediaDurationMS int64  `json:",omitempty"`
 	Failed          bool
 	Count           int
 	Resolution      string
@@ -217,7 +219,7 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 		return nil, ErrBillingServiceUnavailable
 	}
 	key, a := in.APIKey, in.Account
-	if key.Group == nil || key.GroupID == nil || *key.GroupID <= 0 || key.UserID != in.User.ID || key.ID <= 0 || a.ID <= 0 || q.AccountID != a.ID || protocol == "" || q.Input.Count <= 0 || q.Input.DurationSeconds < 0 || (q.Input.DurationSeconds == 0 && (protocol != VideoProtocolCompatible || q.Customer.Unit != VideoPricingUnitPerRequest)) || q.Input.DurationSeconds > math.MaxInt32 || q.Input.PricingAt.IsZero() {
+	if key.Group == nil || key.GroupID == nil || *key.GroupID <= 0 || key.UserID != in.User.ID || key.ID <= 0 || a.ID <= 0 || q.AccountID != a.ID || protocol == "" || q.Input.Count <= 0 || q.Input.DurationSeconds < 0 || (q.Input.DurationSeconds == 0 && (protocol != VideoProtocolCompatible || q.Media == nil && q.Customer.Unit != VideoPricingUnitPerRequest)) || q.Input.DurationSeconds > math.MaxInt32 || q.Input.PricingAt.IsZero() {
 		return nil, errVideoConflict
 	}
 	for _, model := range []string{q.OriginalModel, q.UpstreamModel, q.ChannelMappedModel, q.Input.Model} {
@@ -225,7 +227,12 @@ func (s *AudioTaskService) BeginVideo(ctx context.Context, protocol string, in *
 			return nil, errVideoConflict
 		}
 	}
-	if _, err := q.CustomerCost(q.Input.Count, "", 0); err != nil {
+	if q.Media != nil {
+		cost, err := q.mediaCost(q.Input.Count, q.Media.EstimatedMS)
+		if err != nil || protocol != VideoProtocolCompatible || cost.ActualCost != q.ReservedAmount {
+			return nil, errVideoConflict
+		}
+	} else if _, err := q.CustomerCost(q.Input.Count, "", 0); err != nil {
 		return nil, err
 	}
 	t := newMediaTask(in, "video:"+uuid.NewString(), GrokVideoPendingBilling{CreatedAt: q.Input.PricingAt.UTC().Format(time.RFC3339Nano), AudioReservation: hold.SnapshotForTask()})
@@ -285,7 +292,7 @@ func (s *AudioTaskService) saveVideo(ctx context.Context, t *VideoTask, change V
 		if accountID > 0 && accountID == t.AccountID {
 			return nil, errVideoSourceConflict
 		}
-		change.ForceAlias = accountID > 0
+		change.ForceAlias = accountID > 0 || t.Snapshot.Video.Quote.Media != nil
 		if !change.ForceAlias && (t.VideoProtocol() == VideoProtocolGrok || t.VideoProtocol() == VideoProtocolSeedance) {
 			claimed, e := s.claimVideoPublicID(ctx, t.VideoProtocol(), change.UpstreamID, t.UserID, t.APIKeyID, t.GroupID, t.AccountID)
 			if e != nil {
@@ -328,6 +335,14 @@ func (s *AudioTaskService) AcceptVideo(ctx context.Context, t *VideoTask, id str
 	}
 	current, err := s.saveVideo(ctx, t, VideoTaskChange{UpstreamID: id})
 	if err != nil {
+		if t.IsProtocolMedia() && !errors.Is(err, errVideoSourceConflict) {
+			// The SQL uniqueness guarantee survives an expired or lost Redis claim.
+			if occupied, checkErr := s.repo.VideoIdentityOccupied(ctx, t.VideoProtocol(), id, t.AccountID); checkErr == nil && occupied {
+				if current, readErr := s.repo.Get(ctx, t.ID); readErr == nil && current != nil && current.UpstreamID == "" {
+					err = errVideoSourceConflict
+				}
+			}
+		}
 		if errors.Is(err, errVideoSourceConflict) {
 			// A known source collision requires operator verification. Otherwise
 			// the worker could bind and charge this duplicate when a legacy claim
@@ -392,7 +407,7 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 		return err
 	}
 	winner := current.Snapshot.Video.Observation
-	if winner == nil || winner.Failed != o.Failed || winner.Count != o.Count || winner.DurationSeconds != o.DurationSeconds || winner.Resolution != o.Resolution || winner.InvalidSpec != o.InvalidSpec || !reflect.DeepEqual(winner.Outputs, o.Outputs) {
+	if winner == nil || winner.Failed != o.Failed || winner.Count != o.Count || winner.MediaOutputTier != o.MediaOutputTier || winner.MediaDurationMS != o.MediaDurationMS || winner.DurationSeconds != o.DurationSeconds || winner.Resolution != o.Resolution || winner.InvalidSpec != o.InvalidSpec || !reflect.DeepEqual(winner.Outputs, o.Outputs) {
 		return errVideoConflict
 	}
 	return s.settle(ctx, current)
@@ -413,77 +428,22 @@ func (t *AudioTask) ExceedsWorkbenchVideoLimit(authorized float64) bool {
 
 func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *OpenAIRecordUsageInput) error {
 	v := t.Snapshot.Video
-	quote := v.Quote
+	quote := v.Quote.withMediaOutput(v.Observation.MediaOutputTier)
 	q, o := &quote, v.Observation
 	q.CompletedOutputs = o.Outputs
-	cost, err := q.CustomerCost(o.Count, o.Resolution, o.DurationSeconds)
+	var cost *CostBreakdown
+	var err error
+	if q.Media != nil {
+		cost, err = q.mediaCost(o.Count, o.MediaDurationMS)
+	} else {
+		cost, err = q.CustomerCost(o.Count, o.Resolution, o.DurationSeconds)
+	}
 	if err != nil {
 		return err
 	}
-	// Reserve the excess only under the durable row lock. Competing observers
-	// must reuse the winning supplement without competing for the same funds.
-	if t.Snapshot.WorkbenchJobID != "" && QuantizeUsageBillingAmount(cost.ActualCost) > QuantizeUsageBillingAmount(q.ReservedAmount) {
-		return ErrWorkbenchPrice
-	}
-	if delta := q.AdditionalReservationAmount(cost.ActualCost); t.Snapshot.WorkbenchJobID == "" && delta > 0 && v.Additional == nil {
-		cache := s.gateway.billingCacheService
-		if cache == nil {
-			return ErrBillingServiceUnavailable
-		}
-		var hold *InflightReservation
-		var candidate *VideoSupplement
-		defer func() { hold.HandlerDone() }()
-		rollback := func() {
-			hold.Release()
-			hold, candidate = nil, nil
-		}
-		change := VideoTaskChange{ReserveAdditional: func(reserveCtx context.Context, locked *AudioTask, reader MediaChargeAdmissionReader) (*VideoSupplement, func(), error) {
-			if candidate == nil {
-				// Redis may have restarted after creation. Restore the original
-				// admitted hold before checking whether the excess fits.
-				if err := cache.syncAudioReservation(reserveCtx, locked.Snapshot.Quote.AudioReservation, false); err != nil {
-					return nil, nil, err
-				}
-				var err error
-				hold, err = cache.reserveMediaCharge(reserveCtx, in.User, in.APIKey, in.APIKey.Group, in.Subscription, delta, reader)
-				if err != nil {
-					return nil, nil, err
-				}
-				candidate = &VideoSupplement{Amount: delta, Hold: hold.SnapshotForTask()}
-			}
-			return candidate, rollback, nil
-		}}
-		current, err := s.repo.SaveVideo(ctx, t.ID, change)
-		if err != nil && candidate != nil {
-			// Retry uncertain commits with the same admitted hold. If the
-			// transaction did commit, the row already contains its supplement.
-			recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			current, err = s.saveVideo(recoverCtx, t, change)
-			cancel()
-		}
-		if err != nil {
-			// The writer may have committed while every acknowledgement and read
-			// failed. Do not delete a hold that a peer may already be refreshing.
-			// A genuinely unclaimed candidate has a bounded Redis TTL.
-			hold.DetachForTask()
-			return err
-		}
-		if current == nil || current.ID != t.ID || current.VideoProtocol() != t.VideoProtocol() || current.Snapshot.ReconciliationID != t.Snapshot.ReconciliationID {
-			hold.DetachForTask()
-			return errVideoConflict
-		}
-		if current.State == audioSettled {
-			return nil
-		}
-		extra := current.Snapshot.Video.Additional
-		if extra == nil || extra.Amount != delta {
-			hold.DetachForTask()
-			return errVideoConflict
-		}
-		if extra.Hold != nil && hold != nil && extra.Hold.RequestID == hold.requestID {
-			hold.DetachForTask()
-		}
-		t = current
+	t, err = s.reserveTaskSupplement(ctx, t, in, cost.ActualCost)
+	if err != nil || t.State == audioSettled {
+		return err
 	}
 	// Under the row lock, restore the original and any committed supplement
 	// before each billing attempt, including retries by another process.
@@ -493,10 +453,32 @@ func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *Op
 	in.Result = &OpenAIForwardResult{RequestID: t.ID, Model: q.OriginalModel, BillingModel: q.Input.Model, UpstreamModel: q.UpstreamModel,
 		VideoQuote: q, VideoResolution: o.Resolution, VideoDurationSeconds: o.DurationSeconds, VideoCount: o.Count, VideoInvalidSpec: o.InvalidSpec,
 		Duration: min(GrokVideoE2EDuration(t.Snapshot.Quote.CreatedAt, o.ObservedAt), math.MaxInt32*time.Millisecond)}
+	if p := q.Media; p != nil {
+		mapping := ChannelMappingResult{ChannelID: p.ChannelID, BillingModelSource: p.BillingSource, MappedModel: q.ChannelMappedModel, Mapped: q.ChannelMappedModel != q.OriginalModel}
+		in.ChannelUsageFields = mapping.ToUsageFields(q.OriginalModel, q.UpstreamModel)
+		in.Result.VideoCount = 0
+		if p.Mode == BillingModeImage {
+			in.Result.ImageEndpoint = true
+			in.Result.ImageCount = o.Count
+			in.Result.ReferenceImageCount = new(p.ReferenceCount)
+			in.Result.ImageSize = p.Tier
+			in.Result.ImageInputSize = p.Tier
+			if o.MediaOutputTier != "" {
+				in.Result.ImageOutputSize = o.MediaOutputTier
+			}
+		} else {
+			in.Result.AudioGeneration = true
+			in.Result.AudioDurationMS = o.MediaDurationMS
+		}
+	}
 	return s.gateway.RecordUsage(ctx, in)
 }
 
 func (s *AudioTaskService) pollVideo(ctx context.Context, t *VideoTask, a *Account) error {
+	if t.IsProtocolMedia() {
+		_, err := s.pollMedia(ctx, t, a, false)
+		return err
+	}
 	ctx = WithVideoTask(ctx, t)
 	switch t.VideoProtocol() {
 	case VideoProtocolGrok:
@@ -666,4 +648,82 @@ func (s *AudioTaskService) DeliverVideoCreate(ctx context.Context, c *gin.Contex
 	}
 	writeGrokMediaResponse(c, &http.Response{Header: result.ResponseHeaders, StatusCode: result.VideoResponseStatus}, body, s.gateway.responseHeaderFilter)
 	return nil
+}
+
+func (s *AudioTaskService) reserveTaskSupplement(ctx context.Context, t *VideoTask, in *OpenAIRecordUsageInput, actualCost float64) (*VideoTask, error) {
+	v := t.Snapshot.Video
+	q := &v.Quote
+	// Reserve the excess only under the durable row lock. Competing observers
+	// must reuse the winning supplement without competing for the same funds.
+	if t.Snapshot.WorkbenchJobID != "" && QuantizeUsageBillingAmount(actualCost) > QuantizeUsageBillingAmount(q.ReservedAmount) {
+		return nil, ErrWorkbenchPrice
+	}
+	if delta := q.AdditionalReservationAmount(actualCost); t.Snapshot.WorkbenchJobID == "" && delta > 0 && v.Additional == nil {
+		cache := s.gateway.billingCacheService
+		if cache == nil {
+			return nil, ErrBillingServiceUnavailable
+		}
+		var hold *InflightReservation
+		var candidate *VideoSupplement
+		defer func() { hold.HandlerDone() }()
+		rollback := func() {
+			hold.Release()
+			hold, candidate = nil, nil
+		}
+		change := VideoTaskChange{ReserveAdditional: func(reserveCtx context.Context, locked *AudioTask, reader MediaChargeAdmissionReader) (*VideoSupplement, func(), error) {
+			if candidate == nil {
+				// Redis may have restarted after creation. Restore the original
+				// admitted hold before checking whether the excess fits.
+				if err := cache.syncAudioReservation(reserveCtx, locked.Snapshot.Quote.AudioReservation, false); err != nil {
+					return nil, nil, err
+				}
+				var err error
+				key := *in.APIKey
+				if locked.IsProtocolMedia() {
+					if err := reader.RefreshMediaLimits(reserveCtx, &key); err != nil {
+						return nil, nil, ErrBillingServiceUnavailable.WithCause(err)
+					}
+				}
+				hold, err = cache.reserveMediaCharge(reserveCtx, in.User, &key, in.APIKey.Group, in.Subscription, delta, reader)
+				if err != nil {
+					return nil, nil, err
+				}
+				candidate = &VideoSupplement{Amount: delta, Hold: hold.SnapshotForTask()}
+			}
+			return candidate, rollback, nil
+		}}
+		current, err := s.repo.SaveVideo(ctx, t.ID, change)
+		if err != nil && candidate != nil {
+			// Retry uncertain commits with the same admitted hold. If the
+			// transaction did commit, the row already contains its supplement.
+			recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			current, err = s.saveVideo(recoverCtx, t, change)
+			cancel()
+		}
+		if err != nil {
+			// The writer may have committed while every acknowledgement and read
+			// failed. Do not delete a hold that a peer may already be refreshing.
+			// A genuinely unclaimed candidate has a bounded Redis TTL.
+			hold.DetachForTask()
+			return nil, err
+		}
+		if current == nil || current.ID != t.ID || current.VideoProtocol() != t.VideoProtocol() || current.Snapshot.ReconciliationID != t.Snapshot.ReconciliationID {
+			hold.DetachForTask()
+			return nil, errVideoConflict
+		}
+		if current.State == audioSettled {
+			return current, nil
+		}
+		extra := current.Snapshot.Video.Additional
+		if extra == nil || extra.Amount != delta {
+			hold.DetachForTask()
+			return nil, errVideoConflict
+		}
+		if extra.Hold != nil && hold != nil && extra.Hold.RequestID == hold.requestID {
+			hold.DetachForTask()
+		}
+		t = current
+	}
+
+	return t, nil
 }

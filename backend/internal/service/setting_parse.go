@@ -307,6 +307,21 @@ func parseCustomHome(settings map[string]string) (bool, string) {
 	return settings[SettingKeyCustomHomeEnabled] == "true", template
 }
 
+func parseFrontendURLAllowlistSetting(value string) ([]string, error) {
+	var urls []string
+	if err := json.Unmarshal([]byte(value), &urls); err != nil {
+		return nil, fmt.Errorf("parse frontend_url_allowlist: %w", err)
+	}
+	if urls == nil {
+		return nil, fmt.Errorf("parse frontend_url_allowlist: value must be a JSON array")
+	}
+	normalized, err := config.NormalizeFrontendURLAllowlist(urls)
+	if err != nil {
+		return nil, fmt.Errorf("parse frontend_url_allowlist: %w", err)
+	}
+	return normalized, nil
+}
+
 // parseSettings 解析设置到结构体
 func (s *SettingService) parseSettings(settings map[string]string) *SystemSettings {
 	emailVerifyEnabled := settings[SettingKeyEmailVerifyEnabled] == "true"
@@ -336,6 +351,19 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		}
 	}
 	customHomeEnabled, customHomeTemplate := parseCustomHome(settings)
+	frontendURLAllowlist := []string{}
+	if value, ok := settings[SettingKeyFrontendURLAllowlist]; ok && strings.TrimSpace(value) != "" {
+		parsed, err := parseFrontendURLAllowlistSetting(value)
+		if err != nil {
+			slog.Warn("invalid persisted frontend_url_allowlist; ignoring persisted value", "error", err)
+		} else {
+			frontendURLAllowlist = parsed
+		}
+	} else if s != nil && s.cfg != nil && len(s.cfg.Server.FrontendURLAllowlist) > 0 {
+		if parsed, err := config.NormalizeFrontendURLAllowlist(s.cfg.Server.FrontendURLAllowlist); err == nil {
+			frontendURLAllowlist = parsed
+		}
+	}
 	result := &SystemSettings{
 		RegistrationEnabled:                    settings[SettingKeyRegistrationEnabled] == "true",
 		EmailVerifyEnabled:                     emailVerifyEnabled,
@@ -344,6 +372,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		PromoCodeEnabled:                       settings[SettingKeyPromoCodeEnabled] != "false", // 默认启用
 		PasswordResetEnabled:                   emailVerifyEnabled && settings[SettingKeyPasswordResetEnabled] == "true",
 		FrontendURL:                            settings[SettingKeyFrontendURL],
+		FrontendURLAllowlist:                   frontendURLAllowlist,
 		InvitationCodeEnabled:                  settings[SettingKeyInvitationCodeEnabled] == "true",
 		TotpEnabled:                            settings[SettingKeyTotpEnabled] == "true",
 		PasskeyEnabled:                         s.passkeySettingEnabled(settings),

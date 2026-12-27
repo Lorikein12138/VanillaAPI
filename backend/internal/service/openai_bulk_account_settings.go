@@ -24,7 +24,33 @@ func validateAstraAudioMode(platform, accountType string, extra map[string]any) 
 	return nil
 }
 
+const (
+	openAISpeechEnabledKey     = "openai_audio_speech_enabled"
+	openAIImageTasksEnabledKey = "openai_image_tasks_enabled"
+)
+
+func hasTaskEndpoint(extra map[string]any) bool {
+	return extra[openAISpeechEnabledKey] == true || extra[openAIImageTasksEnabledKey] == true || extra[OpenAIVideoGenerationsEnabledKey] == true
+}
+func updatesTaskEndpoint(extra map[string]any) bool {
+	for _, key := range []string{openAISpeechEnabledKey, openAIImageTasksEnabledKey, OpenAIVideoGenerationsEnabledKey} {
+		if _, exists := extra[key]; exists {
+			return true
+		}
+	}
+	return false
+}
 func validateCompatibleVideoExtra(platform, accountType string, extra map[string]any) error {
+	for _, key := range []string{openAISpeechEnabledKey, openAIImageTasksEnabledKey} {
+		if v := extra[key]; v != nil {
+			if _, ok := v.(bool); !ok {
+				return infraerrors.BadRequest("OPENAI_TASK_CAPABILITY_INVALID", key+" must be boolean or null")
+			}
+			if v == true && (platform != PlatformOpenAI || accountType != AccountTypeAPIKey) {
+				return infraerrors.BadRequest("OPENAI_TASK_ACCOUNT_INVALID", "Speech and image tasks require an OpenAI API-key account")
+			}
+		}
+	}
 	v, exists := extra[OpenAIVideoGenerationsEnabledKey]
 	if !exists {
 		return nil
@@ -85,7 +111,7 @@ func normalizeBulkOpenAISettings(input *BulkUpdateAccountsInput) (bulkOpenAISett
 		input.Credentials[openAIEndpointCapabilitiesCredentialKey] = capabilities
 	}
 
-	if _, settings.compatibleVideo = input.Extra[OpenAIVideoGenerationsEnabledKey]; settings.compatibleVideo {
+	if settings.compatibleVideo = updatesTaskEndpoint(input.Extra); settings.compatibleVideo {
 		if err := validateCompatibleVideoExtra(PlatformOpenAI, AccountTypeAPIKey, input.Extra); err != nil {
 			return settings, err
 		}
@@ -255,19 +281,22 @@ func validateBulkOpenAISettingsTargets(
 		}
 
 		if settings.compatibleVideo || baseChanged {
-			enabled := account.Extra[OpenAIVideoGenerationsEnabledKey]
-			if settings.compatibleVideo {
-				enabled = input.Extra[OpenAIVideoGenerationsEnabledKey]
+			effective := make(map[string]any, 3)
+			for _, key := range []string{openAISpeechEnabledKey, openAIImageTasksEnabledKey, OpenAIVideoGenerationsEnabledKey} {
+				effective[key] = account.Extra[key]
+				if override, changed := input.Extra[key]; changed {
+					effective[key] = override
+				}
 			}
-			if err := validateCompatibleVideoExtra(account.Platform, account.Type, map[string]any{OpenAIVideoGenerationsEnabledKey: enabled}); err != nil {
+			if err := validateCompatibleVideoExtra(account.Platform, account.Type, effective); err != nil {
 				return 0, invalidBulkOpenAITarget(accountID, err.Error())
 			}
 			base := account.GetCredential("base_url")
 			if baseChanged {
 				base, _ = input.Credentials["base_url"].(string)
 			}
-			if enabled == true && !validCompatibleVideoBaseURL(base) {
-				return 0, invalidBulkOpenAITarget(accountID, "video generations requires a custom HTTP(S) base URL")
+			if hasTaskEndpoint(effective) && !validCompatibleVideoBaseURL(base) {
+				return 0, invalidBulkOpenAITarget(accountID, "Media generation requires a custom HTTP(S) base URL")
 			}
 		}
 		if settings.endpointCapabilities || settings.responsesMode || settings.astraAudio {

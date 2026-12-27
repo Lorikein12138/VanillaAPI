@@ -581,6 +581,12 @@ func WithSeedanceAudioQuote(ctx context.Context, upstreamModel, billingModel str
 
 // WithSeedanceChannelMapping pins the routing model and original billing alias.
 func WithSeedanceChannelMapping(ctx context.Context, requested string, mapping ChannelMappingResult) context.Context {
+	return WithMediaChannelMapping(ctx, requested, mapping)
+}
+
+// WithMediaChannelMapping keeps requested-model restrictions intact while
+// the scheduler matches the channel alias against account model mappings.
+func WithMediaChannelMapping(ctx context.Context, requested string, mapping ChannelMappingResult) context.Context {
 	return context.WithValue(ctx, seedanceChannelMappingKey{}, seedanceChannelMapping{RequestedModel: requested, Mapping: mapping})
 }
 

@@ -402,6 +402,36 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.extra?.images_url_to_b64_json).toBe(true)
   })
 
+  it.each(['OpenAI'])('enables speech and music on %s independently of ordinary endpoint capabilities', async (platform) => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, platform)
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('media account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    const toggle = wrapper.get('[data-testid="openai-audio-speech-enabled"]')
+    await toggle.trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.openai_audio_speech_enabled).toBe(true)
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials?.openai_capabilities).toBeUndefined()
+  })
+
+
+  it.each(['OpenAI'])('enables native image tasks on %s independently of ordinary endpoint capabilities', async (platform) => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, platform)
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('media account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    const toggle = wrapper.get('[data-testid="openai-image-tasks-enabled"]')
+    await toggle.trigger('click')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.openai_image_tasks_enabled).toBe(true)
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials?.openai_capabilities).toBeUndefined()
+  })
+
+
   it.each(['OpenAI', 'Grok'])('enables compatible video on %s independently of ordinary endpoint capabilities', async (platform) => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, platform)

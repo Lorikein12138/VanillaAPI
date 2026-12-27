@@ -36,6 +36,12 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 	firstClient := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, firstDB)))
 	secondClient := dbent.NewClient(dbent.Driver(entsql.OpenDB(dialect.Postgres, secondDB)))
 	require.NoError(t, firstClient.Schema.Create(ctx))
+	for _, name := range []string{"047_add_user_group_rate_multipliers.sql", "127_add_user_group_rpm_override.sql"} {
+		raw, err := migrations.FS.ReadFile(name)
+		require.NoError(t, err)
+		_, err = firstDB.ExecContext(ctx, string(raw))
+		require.NoError(t, err)
+	}
 	migration, err := migrations.FS.ReadFile("253_account_temp_unschedulable_protection.sql")
 	require.NoError(t, err)
 	_, err = firstDB.ExecContext(ctx, `ALTER TABLE accounts DROP COLUMN temp_unschedulable_protected_until`)
@@ -396,8 +402,109 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 			require.ErrorIs(t, err, service.ErrDetectionLastAccount)
 			require.NoError(t, first.accounts.ClearModelRateLimit(ctx, backup, "fixture-model"))
 
+			for _, id := range []int64{groupID, otherGroupID} {
+				firstClient.Group.UpdateOneID(id).SetProfitControlEnabled(true).SetRateMultiplier(0.20).SaveX(ctx)
+			}
+			firstClient.Account.UpdateOneID(accountID).SetRateMultiplier(0.09).SaveX(ctx)
+			firstClient.Account.UpdateOneID(backup).SetRateMultiplier(0.12).SaveX(ctx)
+			t.Run("profit protection across bound groups", func(t *testing.T) {
+				user := firstClient.User.Create().SetEmail("fixture@example.org").SetPasswordHash("fixture").SaveX(ctx)
+				rates := NewUserGroupRateRepository(firstDB)
+				require.NoError(t, rates.SyncUserGroupRates(ctx, user.ID, map[int64]*float64{groupID: new(0.05), otherGroupID: new(0.10)}))
+				// A scoped admin already holding the backup account must still
+				// be able to acquire lockLiveGroups' shared lock while we wait.
+				editor, err := secondDB.BeginTx(ctx, nil)
+				require.NoError(t, err)
+				defer func() { _ = editor.Rollback() }()
+				_, err = editor.ExecContext(ctx, "SELECT id FROM accounts WHERE id=$1 FOR UPDATE", backup)
+				require.NoError(t, err)
+				done := make(chan error, 1)
+				go func() { _, err := first.Confirm(ctx, request); done <- err }()
+				require.Eventually(t, func() bool {
+					var waiting bool
+					err := editor.QueryRowContext(ctx, `SELECT EXISTS (
+						SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+					)`).Scan(&waiting)
+					return err == nil && waiting
+				}, 3*time.Second, 10*time.Millisecond)
+				_, err = editor.ExecContext(ctx, "SELECT id FROM groups WHERE id=$1 FOR SHARE NOWAIT", groupID)
+				require.NoError(t, err)
+				require.NoError(t, editor.Rollback())
+				require.ErrorIs(t, <-done, service.ErrDetectionLastAccount)
+				require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+				require.Equal(t, request.Guard.Snapshot, readLatest())
+				require.NoError(t, rates.SyncUserGroupRates(ctx, user.ID, map[int64]*float64{otherGroupID: nil}))
+				entry := firstClient.Group.Create().SetName("Claude Code entry").SetPlatform(service.PlatformAnthropic).
+					SetClaudeCodeOnly(true).SetFallbackGroupID(otherGroupID).SetRateMultiplier(0.10).SaveX(ctx)
+				_, err = first.Confirm(ctx, request)
+				require.ErrorIs(t, err, service.ErrDetectionLastAccount, "fallback uses the entry price")
+				firstClient.Group.UpdateOneID(entry.ID).SetRateMultiplier(0.15).SaveX(ctx)
+				require.NoError(t, rates.SyncUserGroupRates(ctx, user.ID, map[int64]*float64{entry.ID: new(0.10)}))
+				_, err = first.Confirm(ctx, request)
+				require.ErrorIs(t, err, service.ErrDetectionLastAccount, "fallback keeps the entry user's rate")
+				require.NoError(t, rates.SyncUserGroupRates(ctx, user.ID, map[int64]*float64{entry.ID: nil}))
+				invalid := firstClient.Group.Create().SetName("Invalid request entry").SetPlatform(service.PlatformAntigravity).
+					SetFallbackGroupIDOnInvalidRequest(entry.ID).SetRateMultiplier(0.10).SaveX(ctx)
+				firstClient.Group.UpdateOneID(entry.ID).SetStatus(service.StatusDisabled).SaveX(ctx)
+				_, err = first.Confirm(ctx, request)
+				require.ErrorIs(t, err, service.ErrDetectionLastAccount, "the original billing group survives both fallback hops")
+				firstClient.Group.UpdateOneID(entry.ID).SetStatus(service.StatusActive).SaveX(ctx)
+				firstClient.Group.UpdateOneID(invalid.ID).SetRateMultiplier(0.15).SaveX(ctx)
+				require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+				// Neither a Claude fallback nor a second invalid-request hop
+				// can inherit another entry's invalid-request fallback.
+				unreachable := firstClient.Group.Create().SetName("Legacy entry").SetPlatform(service.PlatformAnthropic).
+					SetClaudeCodeOnly(true).SetFallbackGroupID(invalid.ID).SetFallbackGroupIDOnInvalidRequest(invalid.ID).
+					SetRateMultiplier(0.10).SaveX(ctx)
+				// BindGroups holds shared group locks before replacing account
+				// bindings. A partial or completely locked pricing snapshot must
+				// reject promptly, leaving the same sample available for retry.
+				for _, all := range []bool{false, true} {
+					binder, err := secondDB.BeginTx(ctx, nil)
+					require.NoError(t, err)
+					defer func() { _ = binder.Rollback() }()
+					_, err = binder.ExecContext(ctx, "SELECT id FROM groups WHERE id=$1 OR $2 FOR SHARE", groupID, all)
+					require.NoError(t, err)
+					attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+					_, err = first.Confirm(attempt, request)
+					cancel()
+					require.ErrorIs(t, err, service.ErrDetectionChanged)
+					require.Nil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+					require.Equal(t, request.Guard.Snapshot, readLatest())
+					require.NoError(t, binder.Rollback())
+				}
+				// The target already fails the remaining 0.05 override. A 0.12
+				// replacement fits both 0.20 defaults and both 0.15 entries.
+				_, err = first.Confirm(ctx, request)
+				require.NoError(t, err)
+				require.NotNil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+				require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
+				require.NoError(t, rates.SyncUserGroupRates(ctx, user.ID, nil))
+				require.NoError(t, firstClient.Group.DeleteOneID(unreachable.ID).Exec(ctx))
+				require.NoError(t, firstClient.Group.DeleteOneID(invalid.ID).Exec(ctx))
+				require.NoError(t, firstClient.Group.DeleteOneID(entry.ID).Exec(ctx))
+			})
+			t.Run("automatic suspension with five eligible keys", func(t *testing.T) {
+				for i := range 3 {
+					extra := firstClient.Account.Create().SetName(fmt.Sprintf("Extra %d", i)).SetPlatform(service.PlatformOpenAI).
+						SetType(service.AccountTypeAPIKey).SetRateMultiplier(0.15).SetCredentials(map[string]any{"api_key": "fixture"}).SaveX(ctx)
+					defer firstClient.Account.DeleteOneID(extra.ID).ExecX(ctx)
+					firstClient.AccountGroup.Create().SetAccountID(extra.ID).SetGroupID(groupID).SaveX(ctx)
+				}
+				_, next := stage("policy", "policy", true)
+				publish(next)
+				paused := firstClient.Account.GetX(ctx, accountID)
+				require.NotNil(t, paused.TempUnschedulableUntil)
+				require.Equal(t, automaticDetectionSuspensionReason, *paused.TempUnschedulableReason)
+				remaining, err := first.accounts.ListSchedulableByGroupID(ctx, groupID)
+				require.NoError(t, err)
+				require.Len(t, remaining, 4)
+				require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
+			})
+
 			// Distinct samples identifying each of the two remaining accounts
 			// compete across coordinators. Only one may suspend its account.
+			request.Proof.SampleID = uuid.NewString()
 			backupProof := request.Proof
 			backupProof.AccountID, backupProof.SampleID = backup, uuid.NewString()
 			encoded, err := json.Marshal(map[string]any{
@@ -438,18 +545,20 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 				request.Proof.SampleID = uuid.NewString()
 				marked := service.ChannelDetectionSample{CheckedAt: time.Now().UTC(), Pelican: "generated", Review: &service.ChannelDetectionReview{Status: "complete", Source: "manual", Final: "obvious"}}
 				image := map[string]any{"model": selection.Model, "checked_at": marked.CheckedAt, "pelican_status": "generated", "svg": "<svg/>"}
-				raw, err := json.Marshal(map[string]any{
-					"proofs":                     map[int64]service.ChannelDetectionProof{groupID: request.Proof},
-					"samples":                    map[int64]service.ChannelDetectionSample{groupID: marked},
-					"images":                     map[int64]any{groupID: image},
-					"public_manual_completed_at": map[int64]time.Time{groupID: marked.CheckedAt},
-				})
-				require.NoError(t, err)
-				store := func() {
-					_, err := firstDB.ExecContext(ctx, "UPDATE settings SET value=$2 WHERE key=$1", service.SettingKeyChannelDetectionLatest, string(raw))
+				store := func() string {
+					t.Helper()
+					raw, err := json.Marshal(map[string]any{
+						"proofs":                     map[int64]service.ChannelDetectionProof{groupID: request.Proof},
+						"samples":                    map[int64]service.ChannelDetectionSample{groupID: marked},
+						"images":                     map[int64]any{groupID: image},
+						"public_manual_completed_at": map[int64]time.Time{groupID: marked.CheckedAt},
+					})
 					require.NoError(t, err)
+					_, err = firstDB.ExecContext(ctx, "UPDATE settings SET value=$2 WHERE key=$1", service.SettingKeyChannelDetectionLatest, string(raw))
+					require.NoError(t, err)
+					return string(raw)
 				}
-				store()
+				raw := store()
 				require.NoError(t, first.accounts.SetSchedulable(ctx, backup, false))
 				_, err = first.Confirm(ctx, request)
 				require.ErrorIs(t, err, service.ErrDetectionLastAccount)
@@ -468,7 +577,7 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 				require.NoError(t, err)
 				require.True(t, active[accountID].Equal(*issued.RecheckUntil))
 				reservation.Recheck = &issued
-				accepted, err := first.CompareAndSetSnapshot(ctx, groupID, "scheduled-worker", reservation, string(raw))
+				accepted, err := first.CompareAndSetSnapshot(ctx, groupID, "scheduled-worker", reservation, raw)
 				require.NoError(t, err)
 				require.True(t, accepted)
 				_, err = second.Confirm(ctx, request)
@@ -479,9 +588,34 @@ func TestPostgresChannelDetectionConfirmation(t *testing.T) {
 				require.NoError(t, err)
 				require.Empty(t, active)
 				reservation.Snapshot = readLatest()
-				accepted, err = first.CompareAndSetSnapshot(ctx, groupID, "scheduled-worker", reservation, string(raw))
+				accepted, err = first.CompareAndSetSnapshot(ctx, groupID, "scheduled-worker", reservation, raw)
 				require.ErrorIs(t, err, service.ErrDetectionRecheckExpired)
 				require.False(t, accepted)
+
+				// Turning off protection permits suspension, but cannot make an
+				// over-budget backup eligible for the anonymous recheck.
+				setPolicy(true, true, 35, "policy")
+				guard.Config = guard.Config[:len(guard.Config)-1] + `,"public_manual_enabled":true,"public_manual_cooldown_enabled":true,"public_manual_cooldown_minutes":60}`
+				_, err = firstDB.ExecContext(ctx, "UPDATE settings SET value=$2 WHERE key=$1", service.SettingKeyChannelDetectionConfig, guard.Config)
+				require.NoError(t, err)
+				request.Guard = guard
+				request.Proof.SampleID = uuid.NewString()
+				store()
+				firstClient.Group.UpdateOneID(groupID).SetRateMultiplier(0.10).SaveX(ctx)
+				_, err = first.Confirm(ctx, request)
+				require.NoError(t, err)
+				require.NotNil(t, firstClient.Account.GetX(ctx, accountID).TempUnschedulableUntil)
+				require.NotContains(t, readLatest(), "recheck_until")
+				require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
+				request.Proof.SampleID = uuid.NewString()
+				store()
+				firstClient.Group.UpdateOneID(groupID).SetRateMultiplier(0.20).SetRequirePrivacySet(true).SaveX(ctx)
+				firstClient.Account.UpdateOneID(accountID).SetExtra(map[string]any{"privacy_mode": service.PrivacyModeTrainingOff}).SaveX(ctx)
+				_, err = first.Confirm(ctx, request)
+				require.NoError(t, err)
+				require.NotContains(t, readLatest(), "recheck_until", "privacy requirements also apply to anonymous rechecks")
+				require.NoError(t, first.accounts.ClearTempUnschedulableManually(ctx, accountID))
+				firstClient.Group.UpdateOneID(groupID).SetRequirePrivacySet(false).SaveX(ctx)
 			})
 			require.NoError(t, firstClient.Account.DeleteOneID(backup).Exec(ctx))
 			// This fixture's scheduler events must not reach the following

@@ -398,6 +398,28 @@ type tnDeltaKind struct{ deltaType, field string }
 
 var tnKinds = []tnDeltaKind{{"text_delta", "text"}, {"input_json_delta", "partial_json"}}
 
+func TestToolNameStreamRestorer_BridgePreservesSignedThinking(t *testing.T) {
+	c, _, rw := newToolNameSplitContext(t)
+	r := newToolNameStreamRestorer(rw)
+	var out [2][]byte
+	require.Zero(t, r.restoreForBridge(c, tnDeltaJSON(t, 0, "text_delta", "text", toolNameSplitFake[:6]), &out))
+	for _, event := range [][]byte{
+		[]byte(`{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":"analyze_rea01","signature":"analyze_rea01"}}`),
+		[]byte(`{"type":"content_block_start","index":2,"content_block":{"type":"redacted_thinking","data":"analyze_rea01"}}`),
+		tnDeltaJSON(t, 1, "thinking_delta", "thinking", toolNameSplitFake),
+		tnDeltaJSON(t, 1, "signature_delta", "signature", "sig-"+toolNameSplitFake+toolNameSplitFake[:6]),
+		tnDeltaJSON(t, 1, "signature_delta", "signature", toolNameSplitFake[6:]+"=="),
+	} {
+		require.Equal(t, 1, r.restoreForBridge(c, event, &out))
+		require.Equal(t, event, out[0])
+	}
+	require.Equal(t, 1, r.restoreForBridge(c, tnDeltaJSON(t, 0, "text_delta", "text", toolNameSplitFake[6:]), &out))
+	require.Equal(t, "read", gjson.GetBytes(out[0], "delta.text").String())
+	require.Equal(t, 1, r.restoreForBridge(c, []byte(`{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","name":"analyze_rea01"}}`), &out))
+	require.Equal(t, "read", gjson.GetBytes(out[0], "content_block.name").String())
+	require.Empty(t, r.carry)
+}
+
 // 切分点落在假名每个字节位置：动态假名与静态假名、text 与 partial_json。
 func TestToolNameStreamRestorer_SplitAtEveryFakeByte(t *testing.T) {
 	for _, tc := range []struct {

@@ -34,6 +34,7 @@ var baselineV0216NewMigrationNames = []string{
 var baselineV0216CurrentMigrationNames = append([]string{
 	baselineV0228OllamaCloudMonitorMigration,
 	baselineV0232ImagePrice8KMigration,
+	baselineV0233ImageUsage8KMigration,
 	"246_enable_gemini_image_generation_groups.sql",
 	"247_scoped_admin_api_keys.sql",
 	"248_group_image_count_billing.sql",

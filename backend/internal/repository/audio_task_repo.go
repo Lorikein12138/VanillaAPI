@@ -167,7 +167,7 @@ func (r *audioTaskRepository) SaveVideo(ctx context.Context, id string, change s
  ) THEN 'va-video-' || (snapshot->>'ReconciliationID') ELSE $2 END
  WHERE video_id IS NULL AND state='pending'`
 		if change.ForceAlias {
-			query = `video_upstream_id=$2::text,video_id='va-video-' || (snapshot->>'ReconciliationID')
+			query = `video_upstream_id=$2::text,video_id=CASE WHEN snapshot#>>'{Video,Quote,Media,Version}'='1' THEN 'va-media-' ELSE 'va-video-' END || (snapshot->>'ReconciliationID')
  WHERE video_id IS NULL AND state='pending'`
 		}
 		if change.Decision == nil || change.Decision.Reason == "" {
@@ -226,7 +226,10 @@ func (r *audioTaskRepository) reserveVideoSupplement(ctx context.Context, id str
 	if current.Snapshot.Video == nil {
 		return nil, errors.New("video task snapshot missing")
 	}
-	if current.State != "ready" || current.Snapshot.Video.Additional != nil {
+	// A synchronous result has no retrieval path. Secure the supplement
+	// before the worker can ever see a billable observation.
+	synchronous := current.State == "pending" && current.IsProtocolMedia() && current.UpstreamID == "" && !current.Snapshot.Video.Preparing
+	if current.State != "ready" && !synchronous || current.Snapshot.Video.Additional != nil {
 		return current, nil
 	}
 	supplement, rollback, err := reserve(ctx, current, mediaChargeAdmissionReader{tx: tx})
@@ -275,4 +278,12 @@ func (r mediaChargeAdmissionReader) ActiveSubscription(ctx context.Context, user
 
 func (r mediaChargeAdmissionReader) GetRateLimitData(ctx context.Context, id int64) (*service.APIKeyRateLimitData, error) {
 	return readAPIKeyRateLimitData(ctx, r.tx, id)
+}
+
+// RefreshMediaLimits locks only the original owner's key for the duration
+// of admission. Limit changes apply to the extra amount without changing
+// the task's identity, prices, original entitlement or quota platform.
+func (r mediaChargeAdmissionReader) RefreshMediaLimits(ctx context.Context, key *service.APIKey) error {
+	return r.tx.QueryRowContext(ctx, `SELECT quota,rate_limit_5h,rate_limit_1d,rate_limit_7d
+ FROM api_keys WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR SHARE`, key.ID, key.UserID).Scan(&key.Quota, &key.RateLimit5h, &key.RateLimit1d, &key.RateLimit7d)
 }

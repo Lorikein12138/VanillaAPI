@@ -177,6 +177,7 @@ func workbenchVideoBounds(endpoint GrokMediaEndpoint) VideoOutputBounds {
 // VideoQuote is a serializable snapshot of the selected account and terms at
 // admission. The task ledger owns it after acceptance.
 type VideoQuote struct {
+	Media                *MediaPriceSnapshot `json:",omitempty"`
 	Input                VideoPricingInput
 	Customer             VideoPriceSelection
 	AccountSelection     *VideoPriceSelection

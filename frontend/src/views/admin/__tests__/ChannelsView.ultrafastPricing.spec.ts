@@ -153,6 +153,23 @@ describe('ChannelsView Ultra Fast pricing', () => {
     wrapper.unmount()
   })
 
+  it('allows a speech model with no reference-video price and keeps the choice on edit', async () => {
+    const wrapper = await createPricingForm('voice')
+    wrapper.getComponent(PricingEntryCard).getComponent(Select).vm.$emit('update:modelValue', 'audio')
+    await flushPromises()
+    await wrapper.get('input[data-testid="speech-only"]').setValue(true)
+    await wrapper.get('input[aria-label="admin.channels.form.audioSecondPrice"]').setValue('0.08')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(create.mock.lastCall?.[0].model_pricing[0]).toMatchObject({
+      billing_mode: 'audio', audio_second_price: 0.08, audio_reference_video_second_price: null
+    })
+    await clickButton(wrapper, 'common.edit')
+    await clickButton(wrapper, 'admin.groups.platforms.openai')
+    expect(wrapper.get<HTMLInputElement>('input[data-testid="speech-only"]').element.checked).toBe(true)
+    wrapper.unmount()
+  })
+
   it('saves and reopens both audio second prices and rejects a missing price', async () => {
     const wrapper = await createPricingForm('seed-audio-1.5')
     wrapper.getComponent(PricingEntryCard).getComponent(Select).vm.$emit('update:modelValue', 'audio')

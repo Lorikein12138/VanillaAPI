@@ -130,7 +130,7 @@ func (s *AccountTestService) ProbeOpenAIAPIKeyResponsesSupport(ctx context.Conte
 		logger.LegacyPrintf("service.openai_probe", "probe_load_account_failed: account_id=%d err=%v", accountID, err)
 		return
 	}
-	if account.Type != AccountTypeAPIKey || account.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+	if account.Type != AccountTypeAPIKey || hasTaskEndpoint(account.Extra) {
 		return
 	}
 	if account.RoutesProtocolByInbound() {
@@ -214,7 +214,12 @@ func (s *AccountTestService) ProbeOpenAIAPIKeyResponsesSupport(ctx context.Conte
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Accept", "application/json")
-	applyOpenAICodexProbeHeaders(req.Header)
+	// Official Keys backed by ChatGPT subscription API-credit promos reject Codex
+	// usage (#9506), so the official endpoint gets no synthetic Codex identity.
+	// Cascaded relays may require it, matching the account connectivity test.
+	if !isOfficialOpenAIModelsBaseURL(probeURL) {
+		applyOpenAICodexProbeHeaders(req.Header)
+	}
 
 	// 账号级请求头覆写：能力探测与真实转发保持一致的最终头
 	account.ApplyHeaderOverrides(req.Context(), req.Header)

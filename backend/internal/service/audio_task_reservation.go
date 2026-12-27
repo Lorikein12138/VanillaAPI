@@ -34,6 +34,7 @@ func (s *BillingCacheService) ReserveMediaCharge(ctx context.Context, user *User
 // MediaChargeAdmissionReader reads committed financial state using the task
 // transaction's connection during supplemental admission.
 type MediaChargeAdmissionReader interface {
+	RefreshMediaLimits(context.Context, *APIKey) error
 	UserBalance(context.Context, int64) (float64, error)
 	ActiveSubscription(context.Context, int64, int64) (*UserSubscription, error)
 	GetRateLimitData(context.Context, int64) (*APIKeyRateLimitData, error)

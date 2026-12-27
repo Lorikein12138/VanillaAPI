@@ -87,6 +87,52 @@ func (u *openAIImagesFailoverHTTPUpstream) calls() []int64 {
 	return append([]int64(nil), u.accountIDs...)
 }
 
+type localImageUpstream struct {
+	service.HTTPUpstream
+	calls []int64
+}
+
+func (u *localImageUpstream) Do(_ *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
+	u.calls = append(u.calls, accountID)
+	return (&openAIImagesStaticHTTPUpstream{status: http.StatusOK, body: `{"data":[{"url":"https://files.example/ok"}]}`}).Do(nil, "", accountID, 0)
+}
+
+func TestMediaLocalImageGatewaySkipsRemoteTasks(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		gin.SetMode(gin.TestMode)
+		accounts := []service.Account{}
+		for i := range 12 {
+			accounts = append(accounts, service.Account{ID: int64(i + 1), Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"base_url": "https://upstream.example", "api_key": "test"}, Extra: map[string]any{"openai_image_tasks_enabled": true}})
+		}
+		if mixed {
+			accounts = append(accounts, service.Account{ID: 13, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Priority: 20, Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "local-test"}})
+		}
+		cfg := &config.Config{RunMode: config.RunModeSimple}
+		upstream := &localImageUpstream{}
+		gateway := service.NewOpenAIGatewayService(openAIImagesFailoverAccountRepo{accounts: accounts}, nil, nil, nil, nil, nil, nil, cfg, nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil)
+		billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+		t.Cleanup(billing.Stop)
+		handler := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billing, service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+		async := NewAsyncImageHandler(nil, handler)
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewBufferString(`{"model":"gpt-image-1","prompt":"cat"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		securityAuditMediaTestMiddleware(c)
+		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: 7})
+		async.executeWithGateway(service.PlatformOpenAI, c)
+		require.Empty(t, rec.Header().Get("X-Media-Task-Ref"))
+		if mixed {
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Equal(t, []int64{13}, upstream.calls)
+			require.Contains(t, rec.Body.String(), "https://files.example/ok")
+		} else {
+			require.Empty(t, upstream.calls)
+			require.GreaterOrEqual(t, rec.Code, 400)
+		}
+	}
+}
+
 func TestOpenAIGatewayHandlerImages_ServerErrorFailsOverAndReturnsClearErrorWhenExhausted(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	groupID := int64(3130)

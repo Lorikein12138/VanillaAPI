@@ -57,7 +57,7 @@ func workbenchProtocol(ctx context.Context, g *Group, m PlazaModel, mapped strin
 			}
 			switch m.Platform {
 			case PlatformOpenAI:
-				if a.SupportsOpenAIImageCapability(OpenAIImagesCapabilityNative) {
+				if a.SupportsOpenAIImageCapability(OpenAIImagesCapabilitySync) {
 					return "images"
 				}
 			case PlatformGrok:

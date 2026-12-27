@@ -50,7 +50,7 @@ func (s *PaymentService) GetPublicOrderByResumeToken(ctx context.Context, token 
 		if result == checkPaidResultPaidUnconfirmed {
 			return nil, paymentVerificationUnavailable()
 		}
-		if result == checkPaidResultAlreadyPaid {
+		if result == checkPaidResultAlreadyPaid || result == checkPaidResultPaidUnfulfilled {
 			order, err = s.entClient.PaymentOrder.Get(ctx, order.ID)
 			if err != nil {
 				return nil, fmt.Errorf("reload order by resume token: %w", err)

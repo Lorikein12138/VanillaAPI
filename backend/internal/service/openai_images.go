@@ -61,6 +61,11 @@ const (
 	OpenAIImagesCapabilityNative OpenAIImagesCapability = "images-native"
 	// Compatible provider models require the API-key Images passthrough path.
 	OpenAIImagesCapabilityAPIKey OpenAIImagesCapability = "images-apikey"
+	// Local asynchronous tasks, the workbench and streaming requests cannot
+	// consume a remote task receipt. Exclude those accounts before slot acquisition.
+	OpenAIImagesCapabilitySync       OpenAIImagesCapability = "images-sync"
+	OpenAIImagesCapabilitySyncAPIKey OpenAIImagesCapability = "images-sync-apikey"
+	OpenAIImagesCapabilityTasks      OpenAIImagesCapability = "images-tasks"
 )
 
 type OpenAIImagesUpload struct {
@@ -73,6 +78,8 @@ type OpenAIImagesUpload struct {
 }
 
 type OpenAIImagesRequest struct {
+	RequiresImageTasks bool
+	SyncOnly           bool
 	Endpoint           string
 	ContentType        string
 	Multipart          bool
@@ -251,7 +258,8 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		if len(body) == 0 {
 			return nil, fmt.Errorf("request body is empty")
 		}
-		if !gjson.ValidBytes(body) {
+		validated, validationErr := canonicalCompatibleVideoJSON(body)
+		if validationErr != nil || hasMediaControls(gjson.ParseBytes(validated)) {
 			return nil, fmt.Errorf("failed to parse request body")
 		}
 		if parseErr := parseOpenAIImagesJSONRequest(body, req); parseErr != nil {
@@ -268,12 +276,19 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		}
 	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)
+	key := getAPIKeyFromContext(c)
+	req.SyncOnly = req.Stream || key != nil && key.WorkbenchJobID != ""
 	req.RequiredCapability = classifyOpenAIImagesCapability(req)
 	if err := validateCompatibleImagesModel(req.Model); err != nil {
 		if !s.isMappedSeedreamImagesModel(c.Request.Context(), req.Model, groupIDs) {
-			return nil, err
+			if req.SyncOnly || !s.mediaImageModel(c.Request.Context(), groupIDs, apiKeyGroup(key), req.Model) {
+				return nil, err
+			}
+			req.RequiresImageTasks = true
+			req.RequiredCapability = OpenAIImagesCapabilityTasks
+		} else {
+			req.RequiredCapability = OpenAIImagesCapabilityAPIKey
 		}
-		req.RequiredCapability = OpenAIImagesCapabilityAPIKey
 	}
 	return req, nil
 }
@@ -343,6 +358,22 @@ func parseOpenAIImagesJSONRequest(body []byte, req *OpenAIImagesRequest) error {
 		}
 	}
 	hasExplicitImagesField := false
+	for _, name := range []string{"reference_images", "reference_image", "image_url"} {
+		value := gjson.GetBytes(body, name)
+		if !value.Exists() || value.Type == gjson.Null {
+			continue
+		}
+		hasExplicitImagesField = true
+		for _, item := range value.Array() {
+			imageURL, err := extractOpenAIImagesJSONInputURL(item, name)
+			if err != nil {
+				return err
+			}
+			if imageURL != "" {
+				req.InputImageURLs = append(req.InputImageURLs, imageURL)
+			}
+		}
+	}
 	if images := gjson.GetBytes(body, "images"); images.Exists() && images.Type != gjson.Null {
 		hasExplicitImagesField = true
 		if !images.IsArray() {
@@ -462,6 +493,10 @@ func parseOpenAIImagesMultipartRequest(body []byte, contentType string, req *Ope
 			return fmt.Errorf("read multipart body: %w", err)
 		}
 		name := strings.TrimSpace(part.FormName())
+		if reservedMediaField(name) {
+			_ = part.Close()
+			return fmt.Errorf("invalid media request field")
+		}
 		if name == "" {
 			_ = part.Close()
 			continue
@@ -668,10 +703,20 @@ func validateCompatibleImagesModel(model string) error {
 // RequiredCapabilityForModel also applies the API-key-only fence when channel
 // mapping introduces a compatible provider model after request parsing.
 func (req *OpenAIImagesRequest) RequiredCapabilityForModel(model string) OpenAIImagesCapability {
-	if isGeminiCompatibleImageModel(model) || isSeedreamCompatibleImageModel(model) {
-		return OpenAIImagesCapabilityAPIKey
+	if req.RequiresImageTasks {
+		return OpenAIImagesCapabilityTasks
 	}
-	return req.RequiredCapability
+	capability := req.RequiredCapability
+	if isGeminiCompatibleImageModel(model) || isSeedreamCompatibleImageModel(model) {
+		capability = OpenAIImagesCapabilityAPIKey
+	}
+	if req.SyncOnly {
+		if capability == OpenAIImagesCapabilityAPIKey {
+			return OpenAIImagesCapabilitySyncAPIKey
+		}
+		return OpenAIImagesCapabilitySync
+	}
+	return capability
 }
 
 func normalizeOpenAIImagesEndpointPath(path string) string {
@@ -957,6 +1002,9 @@ func (s *OpenAIGatewayService) handleOpenAIImagesAPIKeyErrorStatus(
 ) (*OpenAIForwardResult, error) {
 	respBody := s.readUpstreamErrorBody(resp)
 	_ = resp.Body.Close()
+	if id, e := mediaTaskIdentity(gjson.ParseBytes(respBody)); id != "" || e != nil {
+		return nil, errMediaReceipt
+	}
 	respBody = s.redactAgentIdentitySensitiveBody(upstreamCtx, account, respBody)
 	resp.Body = io.NopCloser(bytes.NewReader(respBody))
 	upstreamMsg := strings.TrimSpace(extractUpstreamErrorMessage(respBody))
@@ -1162,6 +1210,9 @@ func (s *OpenAIGatewayService) handleOpenAIImagesNonStreamingResponse(
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
 		return OpenAIUsage{}, 0, nil, err
+	}
+	if !IsSynchronousImageResult(resp.StatusCode, body) {
+		return OpenAIUsage{}, 0, nil, errMediaReceipt
 	}
 	body = s.backfillOpenAIImagesB64JSON(ctx, account, parsed, body)
 	responseheaders.WriteFilteredHeaders(c.Writer.Header(), resp.Header, s.responseHeaderFilter)

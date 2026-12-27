@@ -68,6 +68,34 @@ func blockingHandlerPromptEngine() *handlerPromptEngine {
 	}}
 }
 
+func TestMediaSpeechPromptGuardRunsBeforeSubmission(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := blockingHandlerPromptEngine()
+	h := &OpenAIGatewayHandler{
+		securityAuditCoordinator: securityaudit.NewCoordinator(nil, engine),
+		gatewayService:           &service.OpenAIGatewayService{},
+		apiKeyService:            &service.APIKeyService{},
+		billingCacheService:      &service.BillingCacheService{},
+		concurrencyHelper:        &ConcurrencyHelper{concurrencyService: &service.ConcurrencyService{}},
+	}
+	router := gin.New()
+	router.Use(securityAuditMediaTestMiddleware)
+	router.POST(service.SpeechPath, h.Speech)
+	request := httptest.NewRequest(http.MethodPost, service.SpeechPath, strings.NewReader(`{"model":"music","prompt":"first prompt","lyrics":"blocked verse","styles":["smooth jazz","slow"]}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	require.Contains(t, recorder.Body.String(), securityaudit.ErrorCodeBlocked)
+	require.Empty(t, recorder.Header().Get("X-Media-Task-Ref"))
+	evaluated, _, requests := engine.snapshot()
+	require.Equal(t, 1, evaluated)
+	require.Len(t, requests, 1)
+	for _, text := range []string{"first prompt", "blocked verse", "smooth jazz", "slow"} {
+		require.Contains(t, string(requests[0].Body), text)
+	}
+}
+
 func TestAsyncImagePromptGuardRunsBeforeTaskCreation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store := &asyncImageMemoryStore{tasks: map[string]*service.ImageTaskRecord{}}
