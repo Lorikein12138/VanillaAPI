@@ -2,9 +2,9 @@
   <div class="wb-retention" :data-retention="place">
     <Icon name="download" size="sm" />
     <div>
-      <strong>{{ t('workbench.saveNow') }}</strong>
+      <strong>{{ t('workbench.saveNow') + ' ' }}</strong>
       <template v-if="place === 'history' || (place !== 'files' && s.kind === 'text')">
-        {{ t('workbench.chatRetention', { count: storage?.max_conversations ?? 10, days: storage?.conversation_retention_days ?? 7 }) }}
+        {{ t('workbench.chatRetention', { count: storage?.max_conversations ?? 10, days: storage?.conversation_retention_days ?? 7 }) + ' ' }}
       </template>
       <template v-if="place === 'history' || place === 'files' || s.kind !== 'text'">
         {{ t('workbench.retention', { count, days }) }}

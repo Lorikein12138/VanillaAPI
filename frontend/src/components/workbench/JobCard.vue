@@ -1,6 +1,8 @@
 <template>
-  <article class="wb-card wb-stack wb-job" :class="{ 'wb-featured': featured }">
-    <div class="wb-between">
+  <article class="wb-card wb-stack wb-job" :class="{ 'wb-featured': featured, 'wb-exchange': turn || featured }">
+    <p v-if="turn || featured" class="wb-prose wb-bubble" data-message="user">{{ job.input.prompt }}</p>
+    <div class="wb-between wb-response-meta">
+      <span v-if="turn || featured" class="wb-model-icon" aria-hidden="true"><ModelIcon :model="job.model" size="20px" /></span>
       <div class="wb-grow">
         <small>{{ job.group_name }} · {{ t('workbench.operation.' + job.operation) }} · {{ date(job.created_at) }}</small>
         <h3 class="wb-break">{{ job.model }}</h3>
@@ -13,11 +15,12 @@
         <span v-if="isActive(job) && job.progress_chars == null" class="wb-progress"></span>{{ t('workbench.status.' + job.status) }}
       </span>
     </div>
-    <p class="wb-prose wb-bubble">{{ job.input.prompt }}</p>
+    <p v-if="!turn && !featured" class="wb-prose wb-bubble">{{ job.input.prompt }}</p>
     <div v-if="text">
-      <p class="wb-prose" :class="{ 'wb-preview': !expanded && !featured && !turn }">{{ text }}</p>
-      <div class="wb-row">
-        <button v-if="!turn && !featured && text.length > 140" class="wb-btn wb-link" @click="expanded = !expanded">
+      <ChatReply v-if="turn || featured" :text="text" />
+      <p v-else class="wb-prose" data-message="assistant" :class="{ 'wb-preview': !expanded }">{{ text }}</p>
+      <div v-if="!turn" class="wb-row">
+        <button v-if="!featured && text.length > 140" class="wb-btn wb-link" @click="expanded = !expanded">
           {{ t(expanded ? 'workbench.less' : 'workbench.expand') }}
         </button>
         <button class="wb-btn" @click="copyToClipboard(text)"><Icon name="copy" size="sm" />{{ t('workbench.copy') }}</button>
@@ -31,7 +34,32 @@
     <div v-if="job.assets?.length" class="wb-gallery">
       <MediaCard v-for="asset in job.assets" :key="asset.id" :asset="asset" :auto="featured" hide-expiry />
     </div>
-    <JobSettlement :job="job" :turn="turn" />
+    <JobSettlement :job="job" :turn="turn">
+      <template v-if="turn && text" #actions>
+        <div class="wb-turn-buttons">
+          <button class="wb-btn" :aria-label="t('workbench.copy')" :title="t('workbench.copy')" @click="copyToClipboard(text)">
+            <Icon name="copy" size="sm" /><span class="sr-only">{{ t('workbench.copy') }}</span>
+          </button>
+          <button class="wb-btn" :aria-label="t('workbench.downloadReply')" :title="t('workbench.downloadReply')" @click="saveText">
+            <Icon name="download" size="sm" /><span class="sr-only">{{ t('workbench.downloadReply') }}</span>
+          </button>
+          <button v-if="targets.length" class="wb-btn" data-action="reuse-reply" :aria-expanded="panel === 'reuse'"
+            :aria-label="t('workbench.reuseReply')" :title="t('workbench.reuseReply')" @click="toggle('reuse')">
+            <Icon name="sparkles" size="sm" />
+          </button>
+          <button class="wb-btn" data-action="turn-detail" :aria-expanded="panel === 'details'"
+            :aria-label="t('workbench.details')" :title="t('workbench.details')" @click="toggle('details')">
+            <Icon name="infoCircle" size="sm" />
+          </button>
+        </div>
+      </template>
+    </JobSettlement>
+    <div v-if="turn && text && panel === 'reuse'" class="wb-row" role="group" :aria-label="t('workbench.reuseReply')">
+      <button v-for="target in targets" :key="target.operation" class="wb-btn wb-choice" :data-reuse="target.operation"
+        @click="s.stage({ kind: target.kind, prompt: text, optionId: target.id })">
+        {{ t('workbench.operation.' + target.operation) }}<Icon name="arrowRight" size="sm" />
+      </button>
+    </div>
     <div v-if="!turn" class="wb-row">
       <button v-if="!s.recordsOnly && job.kind === 'text' && job.conversation_id && text"
         class="wb-btn wb-choice" data-action="continue" @click="s.continueJob(job)">
@@ -51,9 +79,10 @@
         <Icon name="trash" size="sm" />{{ t('workbench.remove') }}
       </button>
     </div>
-    <details>
-      <summary>{{ t('workbench.details') }}</summary>
+    <component :is="turn ? 'div' : 'details'" v-if="!turn || panel === 'details'" :class="{ 'wb-turn-detail': turn }">
+      <summary v-if="!turn">{{ t('workbench.details') }}</summary>
       <div class="wb-summary">
+        <small v-if="turn">{{ t('workbench.estimate') }} {{ money(job.estimated_cost) }}</small>
         <small class="wb-break">{{ t('workbench.jobId') }} · {{ job.id }}</small>
         <small v-if="job.status !== 'succeeded'">{{ t('workbench.expires', { time: date(job.expires_at) }) }}</small>
         <div class="wb-row">
@@ -63,7 +92,7 @@
           <span v-for="file in job.input.assets" :key="file.id + file.role" class="wb-pill">{{ t('workbench.slot.' + file.role) }} · {{ file.id }}</span>
         </div>
       </div>
-    </details>
+    </component>
   </article>
 </template>
 
@@ -71,12 +100,14 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import ModelIcon from '@/components/common/ModelIcon.vue'
 import { settledText, type Job } from '@/api/workbench'
 import { useClipboard } from '@/composables/useClipboard'
 import { useWorkbench } from './useWorkbench'
-import { date, download, isActive } from './creation'
+import { date, download, isActive, money } from './creation'
 import MediaCard from './MediaCard.vue'
 import JobSettlement from './JobSettlement.vue'
+import ChatReply from './ChatReply.vue'
 
 const props = defineProps<{ job: Job; featured?: boolean; turn?: boolean }>()
 const conversationTurn = computed(() => props.job.status === 'succeeded' && !!props.job.conversation_id)
@@ -85,6 +116,10 @@ const s = useWorkbench()
 const lib = s.collection
 const { copyToClipboard } = useClipboard()
 const expanded = ref(false)
+const panel = ref<'reuse' | 'details'>()
+function toggle(name: 'reuse' | 'details') {
+  panel.value = panel.value === name ? undefined : name
+}
 const busy = computed(() => lib.updating.has(props.job.id))
 const text = computed(() => settledText(props.job) ?? '')
 const targets = computed(() => !s.recordsOnly && props.job.kind === 'text' && text.value

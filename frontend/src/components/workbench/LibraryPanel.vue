@@ -52,7 +52,7 @@
         </div>
         <p v-if="typeof draft.data.prompt === 'string'" class="wb-prose wb-preview">{{ draft.data.prompt }}</p>
         <div class="wb-row">
-          <button v-if="!s.recordsOnly && isKind(draft.kind)" class="wb-btn wb-choice" @click="s.restore(draft.kind, draft.data)">{{ t('workbench.restore') }}</button>
+          <button v-if="!s.recordsOnly && isKind(draft.kind)" class="wb-btn wb-choice" @click="s.restore(draft.kind, draft.data, true)">{{ t('workbench.restore') }}</button>
           <button class="wb-btn" @click="exportDraft(draft)"><Icon name="download" size="sm" />{{ t('workbench.export') }}</button>
           <button class="wb-btn wb-danger" @click="lib.deleting = { type: 'drafts', id: draft.kind, name: t('workbench.kind.' + draft.kind) }">
             <Icon name="trash" size="sm" />{{ t('workbench.remove') }}

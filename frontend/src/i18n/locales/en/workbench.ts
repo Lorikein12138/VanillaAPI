@@ -1,4 +1,33 @@
 export default {
+  backDashboard: 'Back to dashboard',
+  modelLibrary: 'Models',
+  openNavigation: 'Open workspace navigation',
+  chatActions: 'Conversation actions',
+  chatStream: 'Prompts and responses',
+  latestReply: 'Jump to latest',
+  enterQuote: 'Enter to review the price, Shift + Enter for a new line',
+  attachments: 'Add attachments',
+  turnBill: 'Usage',
+  chooseModel: 'Choose a model',
+  sendForQuote: 'Send',
+  operationTag: { text: 'Chat', image: 'Create', edit: 'Edit', audio: 'Audio', tts: 'Speech', video: 'Video' },
+  confirmBeforeSending: 'Confirm cost before sending',
+  writeDraft: 'Write a draft…',
+  shortHint: {
+    text: 'Write a message…',
+    image: 'Describe an image…',
+    edit: 'Describe the edit…',
+    audio: 'Describe a sound…',
+    tts: 'Text to read aloud…',
+    video: 'Describe a scene…'
+  },
+  reuseReply: 'Use this reply to create',
+  continuePrompt: 'Continue the conversation…',
+  showHistory: 'History',
+  shortTools: 'Tools',
+  workspace: 'Studio',
+  dashboard: 'Dashboard',
+  clearSearch: 'Clear search',
   writing: '{n} characters generated. You can read the text once billing is complete.',
   settlingText: 'Billing is in progress. Your text will be available once billing is complete.',
   inputRate: 'Input',
@@ -25,7 +54,7 @@ export default {
   anotherCharge: 'This is a separate paid creation. Your previous submission may also succeed and incur a charge.',
   limitedStorage: 'Browser storage is restricted. Recovery may be unavailable after closing or refreshing. Check your history and charges first.',
   ceiling: 'Maximum charge',
-  holdHint: 'This amount is reserved before generation. You pay for the actual duration produced. The remaining hold is released when the job finishes.',
+  holdHint: 'This amount is reserved before generation. Any unused portion is released after settlement.',
   avatar: 'Upload avatar',
   avatarHint: 'PNG, JPEG or WebP, up to 2 MiB. Avatars use file storage and revert to initials after expiry.',
   samples: 'Choose a scene to fill the prompt',
@@ -313,6 +342,7 @@ export default {
   continue: 'Continue chat',
   reopen: 'Reuse settings',
   copy: 'Copy',
+  copyCode: 'Copy code',
   expand: 'Show full text',
   less: 'Show less',
   details: 'Job details',
@@ -445,10 +475,11 @@ export default {
     video: 'Describe the scene, action and camera movement. Add a first frame if needed…'
   },
   example: {
+    text3: 'Start a story',
     image3: 'Harbor at dusk',
     audio3: 'Sea breeze',
     video3: 'Sailing home',
-    text1: 'Draft an invitation',
+    text1: 'Introduce a photo book',
     text2: 'Examine an idea',
     image1: 'Still life',
     image2: 'Mountain poster',
@@ -462,10 +493,11 @@ export default {
     video2: 'Tracking shot'
   },
   sample: {
+    text3: 'Write a short story of up to 300 words. An abandoned lighthouse comes on after years of darkness. Tell the story in the voice of the keeper’s daughter, ending with a clue about the source of the light.',
     image3: 'A red and white lighthouse casts a soft beam on a deep blue harbor at dusk. A white sail passes in the distance. Vintage screen-printed travel poster.',
     audio3: 'A harbor at dusk. Nearby waves lap against the sea wall, wind whistles through the rigging and a distant gull calls occasionally. No voices.',
     video3: 'A white sailboat crosses the harbor from left to right at dusk. Pan slowly toward shore as the lighthouse switches on and a warm beam sweeps the dark blue water.',
-    text1: 'Write a short invitation to a neighborhood book swap. Invite each guest to bring a book and leave a note for its next reader.',
+    text1: 'Write a brief introduction to my photo book, Where the Light Falls. It follows one mountain trail through four seasons. Keep it under 100 words and make it sound like a postcard to an old friend.',
     text2: 'Examine the idea that a phone-free half day each week improves focus. Give reasons, counterexamples and a two-week experiment.',
     image1: 'An amber glass on warm gray linen. Afternoon sidelight casts a golden shape onto paper. Close still-life photography with tiny bubbles visible in the glass.',
     image2: 'A vintage screen print of forest-green ridges under an apricot sky with a vermilion sunset. Negative space above, subtle paper grain, no text.',
@@ -477,5 +509,41 @@ export default {
     audio2: 'A quiet kitchen at dawn. A kettle hums, water pours into a ceramic mug, then a teaspoon taps its rim.',
     video1: 'Slow push-in on a cup of tea by a window. Steam curls in the backlight as distant leaves sway. A single continuous shot in warm natural light.',
     video2: 'Track a bicycle around a rain-washed corner from a low angle. The wheels cross a puddle reflecting amber streetlights at dusk. Smooth movement.'
+  },
+  welcome: {
+    ideas: 'Inspiration',
+    previous: 'Previous idea',
+    next: 'Next idea',
+    insert: 'Insert “{name}” into the composer',
+    heading: {
+      text: 'What’s on your mind?',
+      image: 'What would you like to draw?',
+      edit: 'What would you like to change?',
+      tts: 'What would you like to hear?',
+      audio: 'What does this moment sound like?',
+      video: 'Set a scene in motion'
+    },
+    art: {
+      sky: 'First light in the valley', cup: 'Afternoon tea', mountain: 'Sundown in the hills',
+      harbor: 'The lighthouse at dusk', station: 'Rain on the platform', bike: 'Reflections on the corner'
+    },
+    caption: {
+      text1: 'Four seasons on a mountain trail, in a postcard to a friend',
+      text2: 'Does a phone-free afternoon improve focus?',
+      text3: 'An abandoned lighthouse suddenly lights up',
+      image1: 'Afternoon light through an amber glass',
+      image2: 'A screen print of the sun setting over the hills',
+      image3: 'A sailboat passing a lighthouse at dusk',
+      edit1: 'Set the subject on cream paper and keep the shadows',
+      edit2: 'Turn harsh light into a soft window glow',
+      tts1: 'Open a weekend reading with a letter to the coast',
+      tts2: 'Say good night as the rain subsides',
+      audio1: 'Rain on a tin roof and a train pulling away',
+      audio2: 'A humming kettle and a spoon tapping a cup',
+      audio3: 'Layer waves, whistling wind and distant gulls',
+      video1: 'Move in on a steaming cup of tea by the window',
+      video2: 'Follow a cyclist around a rain-washed corner',
+      video3: 'Pan from a white sail to the lighthouse at dusk'
+    }
   }
 }
