@@ -21,13 +21,14 @@
       <p v-if="lib.retrievalFailures.has(job.id)" class="wb-danger" role="alert">{{ t('workbench.retrieveFailed') }}</p>
     </template>
   </div>
-  <div class="wb-between wb-footer">
+  <div class="wb-between wb-footer" :class="{ 'wb-turn-tools': turn }">
+    <slot v-if="turn" name="actions" />
     <span class="wb-row">
-      <small>{{ t('workbench.estimate') }} {{ money(job.estimated_cost) }}</small>
+      <small v-if="!turn">{{ t('workbench.estimate') }} {{ money(job.estimated_cost) }}</small>
       <b>{{ t('workbench.billing.' + job.billing_status) }} {{ job.actual_cost != null && job.billing_status === 'settled' ? money(job.actual_cost) : '' }}</b>
     </span>
     <RouterLink class="wb-btn wb-link" :to="{ path: '/usage', query: { source: 'workbench', workbench_job_id: job.id } }">
-      {{ t('workbench.bill') }}<Icon name="arrowRight" size="sm" />
+      {{ t(turn ? 'workbench.turnBill' : 'workbench.bill') }}<Icon name="arrowRight" size="sm" />
     </RouterLink>
   </div>
 </template>

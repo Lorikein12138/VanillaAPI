@@ -1,5 +1,5 @@
 <template>
-  <AppLayout>
+  <component :is="standalone ? 'div' : AppLayout">
     <div v-if="loginChanged" class="card mx-auto max-w-xl space-y-5 p-8 text-center" role="alert">
       <p>{{ t('workbench.changedLogin') }}</p>
       <button class="btn btn-primary" @click="reload">{{ t('workbench.refresh') }}</button>
@@ -19,7 +19,7 @@
         <button class="btn btn-secondary" @click="refresh">{{ t('workbench.retry') }}</button>
       </div>
     </div>
-  </AppLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -55,6 +55,7 @@ watch(() => auth.sessionIdentity, () => {
 }, { flush: 'sync' })
 const enabled = computed(() => !auth.isSimpleMode && !unavailable.value &&
   resolveFeatureFlag(app.cachedPublicSettings, FeatureFlags.workbench))
+const standalone = computed(() => !props.recordsOnly && !loginChanged.value && auth.isAuthenticated && enabled.value)
 
 function disable() {
   unavailable.value = true

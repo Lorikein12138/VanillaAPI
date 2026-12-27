@@ -24,7 +24,7 @@ const auth = reactive({
 })
 vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
-vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div data-dashboard-layout><slot /></div>' } }))
 
 const storage = { used_bytes: 1, limit_bytes: 1000000, retention_days: 30 }
 const option = {
@@ -99,6 +99,201 @@ beforeEach(() => {
   http.patch.mockReset()
 })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+describe('standalone chat workspace', () => {
+  it('gives the editor its own navigation, message scroll area and persistent composer outside the dashboard', async () => {
+    const view = await open()
+    expect(view.find('[data-dashboard-layout]').exists()).toBe(false)
+    const rail = view.get('.wb-rail')
+    expect(rail.findAll('[data-kind]').map(button => button.attributes('data-kind')).sort()).toEqual(['audio', 'image', 'text', 'video'])
+    for (const panel of ['create', 'tools', 'canvas', 'files', 'drafts']) expect(rail.get('[data-panel="' + panel + '"]').exists()).toBe(true)
+    expect(view.get('.wb-toolbar [data-action="new-conversation"]').exists()).toBe(true)
+    expect(view.get('.wb-toolbar [data-panel="history"]').exists()).toBe(true)
+    expect(view.get('.wb-stream').find('#studio-prompt').exists()).toBe(false)
+    expect(view.get('.wb-compose #studio-prompt').attributes('readonly')).toBeUndefined()
+    expect(view.get('.wb-compose [data-action="quote"]').attributes('disabled')).toBeDefined()
+    expect(view.get('.wb-compose [data-action="quote"]').text()).toContain('发送')
+    expect(view.get('#studio-review').text()).toContain('确认费用')
+    const records = await open(true)
+    expect(records.find('[data-dashboard-layout]').exists()).toBe(true)
+    expect(records.find('.wb-rail, .wb-compose').exists()).toBe(false)
+  })
+  it('searches real catalog entries, selects by option ID, and preserves the draft across history navigation', async () => {
+    const view = await open()
+    await view.get('#studio-prompt').setValue('My current idea')
+    const rail = view.get('.wb-rail')
+    const search = rail.get('input[type="search"]')
+    expect(rail.findAll('[data-option-id]')).toHaveLength(2)
+    await search.setValue(' rED ')
+    expect(rail.findAll('[data-option-id]').map(button => button.attributes('data-option-id'))).toEqual(['second'])
+    await rail.get('[data-option-id="second"]').trigger('click')
+    expect(rail.get('[data-option-id="second"]').attributes('aria-pressed')).toBe('true')
+    await view.get('[data-panel="history"]').trigger('click')
+    await flushPromises()
+    await view.get('[data-panel="create"]').trigger('click')
+    expect(view.get<HTMLTextAreaElement>('#studio-prompt').element.value).toBe('My current idea')
+    expect(http.post).not.toHaveBeenCalled()
+    await view.get('#studio-prompt').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(http.post.mock.calls[0].slice(0, 2)).toEqual(['/workbench/quote', { prompt: 'My current idea', option_id: 'second', assets: [], parameters: {} }])
+  })
+  it('respects IME and line breaks, then quotes once on plain Enter and waits for explicit confirmation', async () => {
+    const view = await open()
+    const input = view.get('#studio-prompt')
+    await input.setValue('你好')
+    await input.trigger('compositionstart')
+    await input.trigger('keydown', { key: 'Enter' })
+    await input.trigger('compositionend')
+    for (const event of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }, { shiftKey: true }]) {
+      await input.trigger('keydown', { key: 'Enter', ...event })
+    }
+    expect(http.post).not.toHaveBeenCalled()
+    await input.trigger('keydown', { key: 'Enter' })
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote'])
+    await view.get('[data-action="confirm"]').trigger('click')
+    await flushPromises()
+    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote', '/workbench/jobs'])
+    expect(view.get('.wb-stream').text()).toContain(job.text)
+    expect(view.get<HTMLTextAreaElement>('.wb-compose #studio-prompt').element.value).toBe('')
+  })
+  it('keeps an unavailable mode editable and draftable across catalog refreshes but blocks sending', async () => {
+    http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options: [option] }) : get(url))
+    const view = await open()
+    await view.get('.wb-rail [data-kind="audio"]').trigger('click')
+    expect(view.get('.wb-stream').text()).toContain(zh.workbench.noModels)
+    const input = view.get<HTMLTextAreaElement>('#studio-prompt')
+    await input.setValue('Save this narration')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
+    http.put.mockImplementation(async (url, payload) => body({ kind: 'audio', data: payload.data, revision: 1 }))
+    await view.get('[data-action="save-draft"]').trigger('click')
+    await flushPromises()
+    expect(http.put.mock.calls[0][1].data).toEqual({ prompt: 'Save this narration', option_id: '', assets: [], parameters: {} })
+    await view.get('[data-action="reload-catalog"]').trigger('click')
+    await flushPromises()
+    expect(view.get('.wb-rail [data-kind="audio"]').attributes('aria-pressed')).toBe('true')
+    expect(view.get<HTMLTextAreaElement>('#studio-prompt').element.value).toBe('Save this narration')
+    await view.get('.wb-stream [data-switch-kind="text"]').trigger('click')
+    expect(view.find('.wb-compose #studio-prompt').exists()).toBe(true)
+    await view.get('[data-kind="audio"]').trigger('click')
+    await view.get('#studio-prompt').setValue('')
+    await view.get('[data-action="restore-current"]').trigger('click')
+    expect(view.get<HTMLTextAreaElement>('#studio-prompt').element.value).toBe('Save this narration')
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
+    expect(http.post).not.toHaveBeenCalled()
+  })
+  it('keeps keyboard height and mobile model selection independent of a pending draft', async () => {
+    vi.stubGlobal('innerWidth', 350)
+    const visual = Object.assign(new EventTarget(), { scale: 1, height: 510, offsetTop: 0 })
+    vi.stubGlobal('visualViewport', visual)
+    const view = await open(false, 'en')
+    const prompt = view.get<HTMLTextAreaElement>('#studio-prompt')
+    expect(view.get('#studio-review').text()).toContain(en.workbench.saveNow)
+    expect(view.get('#studio-review').text()).not.toContain(en.workbench.downloadSoon)
+    await prompt.setValue('Still writing')
+    const menu = view.get('.wb-toolbar [aria-controls="studio-rail"]')
+    await menu.trigger('click')
+    expect(menu.attributes('aria-expanded')).toBe('true')
+    expect(view.get('.wb-main').attributes('inert')).toBeDefined()
+    const drawer = view.get('.wb-rail[role="dialog"]')
+    await drawer.trigger('keydown', { key: 'Escape' })
+    expect(menu.attributes('aria-expanded')).toBe('false')
+    await menu.trigger('click')
+    await drawer.get('[data-option-id="second"]').trigger('click')
+    expect(view.find('.wb-rail[role="dialog"]').exists()).toBe(false)
+    expect(view.get('.wb-main').attributes('inert')).toBeUndefined()
+    visual.height = 298
+    visual.offsetTop = 26
+    visual.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    const workspace = view.get<HTMLElement>('.wb-workspace').element
+    expect(workspace.style.getPropertyValue('--wb-height')).toBe('298px')
+    expect(workspace.style.getPropertyValue('--wb-top')).toBe('26px')
+    expect(view.get('#studio-review').text()).not.toContain(en.workbench.saveNow)
+    expect(view.get('#studio-review').text()).toContain(en.workbench.downloadSoon)
+    expect(view.get('#studio-review').text()).toContain(en.workbench.confirmBeforeSending)
+    expect(prompt.element.value).toBe('Still writing')
+    expect(http.post).not.toHaveBeenCalled()
+  })
+  it.each([['zh', '生图', '编辑'], ['en', 'Create', 'Edit']] as const)(
+    'distinguishes same-model create and edit options independently of the group name in %s',
+    async (locale, generate, edit) => {
+      const original = { ...choices[2], group_name: 'A group name much wider than a typical model card' }
+      const create = { ...original, operation: 'image', id: 'photo-create', inputs: [] }
+      http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options: [create, original] }) : get(url))
+      const view = await open(false, locale)
+      const options = view.findAll('.wb-catalog-entry')
+      expect(options.map(entry => entry.get('.wb-operation').text())).toEqual([generate, edit])
+      expect(options.map(entry => entry.get('.wb-catalog-group').text())).toEqual([original.group_name, original.group_name])
+      await options[1].trigger('click')
+      expect(view.get('.wb-compose-model .wb-operation').text()).toBe(edit)
+      expect(view.find('[aria-controls="studio-attachments"]').exists()).toBe(true)
+      expect(http.post).not.toHaveBeenCalled()
+    })
+  it('exposes language switching in the drawer and keeps a single parameter control and readable rates', async () => {
+    vi.stubGlobal('innerWidth', 360)
+    const change = vi.spyOn(await import('@/i18n'), 'setLocale').mockResolvedValue()
+    try {
+      const priced = { ...option, unit: 'million_tokens', input_unit_price: 0.96, output_unit_price: 2.88 }
+      http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options: [priced] }) : get(url))
+      const view = await open(false, 'en')
+      expect(view.get('#studio-review').text()).toContain('finishes. Text')
+      expect(view.findAll('.wb-compose-actions button')).toHaveLength(3)
+      await view.get('.wb-menu').trigger('click')
+      const price = view.get('.wb-catalog-meta small')
+      expect(price.text()).toContain('million tokens')
+      expect(price.classes()).not.toContain('wb-ellipsis')
+      await view.get('.wb-drawer [data-action="language"]').trigger('click')
+      expect(change).toHaveBeenCalledWith('zh')
+    } finally {
+      change.mockRestore()
+    }
+  })
+  it('retains the composer while refreshing an empty catalog and preserves edits to a retired draft', async () => {
+    let finish!: (response: unknown) => void
+    const draft = { kind: 'text', revision: 1, data: { ...job.input, option_id: 'retired' } }
+    http.get.mockImplementation(async url => {
+      if (url.endsWith('/catalog')) return body({ storage, options: [] })
+      if (url.endsWith('/drafts')) return body({ items: [draft] })
+      return get(url)
+    })
+    const view = await open()
+    await view.get('[data-action="restore-current"]').trigger('click')
+    const input = view.get<HTMLTextAreaElement>('#studio-prompt')
+    expect(input.element.value).toBe('brief')
+    http.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await view.get('[data-action="reload-catalog"]').trigger('click')
+    expect(view.get('#studio-prompt').element).toBe(input.element)
+    await input.setValue('still editing')
+    finish(body({ storage, options: [choices[1]] }))
+    await flushPromises()
+    expect(view.get('#studio-prompt').element).toBe(input.element)
+    expect(input.element.value).toBe('still editing')
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
+    await view.get('[data-option-id="second"]').trigger('click')
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeUndefined()
+    expect(http.post).not.toHaveBeenCalled()
+  })
+  it('keeps parameter and attachment pickers dismissible without losing text or quoting', async () => {
+    const view = await open()
+    await view.get('[data-kind="image"]').trigger('click')
+    const prompt = view.get<HTMLTextAreaElement>('#studio-prompt')
+    await prompt.setValue('A rainy evening')
+    const settings = view.get('[aria-controls="studio-controls"]')
+    const files = view.get('[aria-controls="studio-attachments"]')
+    await settings.trigger('click')
+    await files.trigger('click')
+    expect(settings.attributes('aria-expanded')).toBe('false')
+    expect(files.attributes('aria-expanded')).toBe('true')
+    await files.trigger('keydown', { key: 'Escape' })
+    expect(files.attributes('aria-expanded')).toBe('false')
+    await prompt.trigger('keydown', { key: 'Enter' })
+    expect(prompt.element.value).toBe('A rainy evening')
+    expect(http.post).not.toHaveBeenCalled()
+  })
+})
 
 describe('settlement before text delivery', () => {
   it('keeps unconfirmed text out of the shared collection on every job response', async () => {
@@ -507,8 +702,108 @@ describe('private text conversations', () => {
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
   }
+  it.each([false, true])('preserves reading during a delayed earlier page, including a thread change (%s)', async switchChat => {
+    const other = { ...first, id: 'chat-2', title: 'New thread', latest_job_id: 'other-21' }
+    list.push(other)
+    const original = http.get.getMockImplementation()!
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    http.get.mockImplementation(async (url, config) => {
+      if (url === path && config.params.before) await pending
+      if (url === base + '/' + other.id) {
+        const items = Array.from({ length: 20 }, (_, i) => ({
+          ...turn(i + 2), conversation_id: other.id, id: 'other-' + (i + 2)
+        }))
+        return body({ conversation: other, items, has_more: true })
+      }
+      return original(url, config)
+    })
+    const view = await enter()
+    const stream = view.get<HTMLElement>('.wb-stream')
+    const node = stream.element
+    Object.defineProperties(node, {
+      clientHeight: { value: 500 },
+      scrollHeight: { get: () => node.querySelectorAll('[data-turn]').length * 100 }
+    })
+    node.scrollTop = 12
+    await stream.trigger('scroll')
+    const older = view.get('[data-action="earlier"]')
+    await older.trigger('click')
+    expect(view.get('[data-action="earlier"]').element).toBe(older.element)
+    expect(older.attributes('disabled')).toBeDefined()
+    if (switchChat) {
+      await view.get('[aria-controls="studio-recent"]').trigger('click')
+      await view.get('[data-conversation="chat-2"]').trigger('click')
+      await flushPromises()
+      expect(view.get('[data-thread]').text()).toContain(other.title)
+    }
+    node.scrollTop = 420
+    await stream.trigger('scroll')
+    finish()
+    await flushPromises()
+    expect(node.querySelectorAll('[data-turn]')).toHaveLength(switchChat ? 20 : 21)
+    expect(node.scrollTop).toBe(switchChat ? 420 : 520)
+    expect(http.post).not.toHaveBeenCalled()
+  })
+  it('preserves the reader position when earlier turns arrive and when the conversation metadata changes', async () => {
+    const view = await open()
+    const recent = view.get('[aria-controls="studio-recent"]')
+    await recent.trigger('click')
+    expect(recent.attributes('aria-expanded')).toBe('true')
+    await view.get('[data-conversation="chat-1"]').trigger('click')
+    await flushPromises()
+    expect(recent.attributes('aria-expanded')).toBe('false')
+    const stream = view.get<HTMLElement>('.wb-stream')
+    const node = stream.element
+    Object.defineProperties(node, {
+      clientHeight: { value: 500 },
+      scrollHeight: { get: () => node.querySelectorAll('[data-turn]').length * 100 }
+    })
+    node.scrollTop = 12
+    await stream.trigger('scroll')
+    await view.get('[data-action="earlier"]').trigger('click')
+    await flushPromises()
+    expect(node.scrollTop).toBe(112)
+    await view.get('[aria-controls="studio-actions"]').trigger('click')
+    http.patch.mockResolvedValueOnce(body({ ...first, favorite: true }))
+    await view.get('[data-action="favorite-conversation"]').trigger('click')
+    await flushPromises()
+    expect(node.scrollTop).toBe(112)
+    await view.get('.wb-jump button').trigger('click')
+    expect(node.scrollTop).toBe(node.scrollHeight)
+    expect(http.post).not.toHaveBeenCalled()
+  })
+  it('keeps completed chats in history and provides compact but traceable per-turn actions', async () => {
+    jobs = [turn(21)]
+    const view = await open()
+    expect(view.find('[data-welcome]').exists()).toBe(true)
+    expect(view.find('.wb-previous').exists()).toBe(false)
+    await view.get('[data-conversation="chat-1"]').trigger('click')
+    await flushPromises()
+    const answer = view.get('[data-turn="21"]')
+    const actions = answer.get('.wb-turn-tools')
+    expect(actions.find('[aria-label="' + zh.workbench.copy + '"]').exists()).toBe(true)
+    expect(actions.find('[aria-label="' + zh.workbench.downloadReply + '"]').exists()).toBe(true)
+    expect(actions.text()).toContain('实扣')
+    expect(actions.text()).not.toContain(zh.workbench.estimate)
+    expect(actions.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/usage', query: { source: 'workbench', workbench_job_id: 'turn-21' } })
+    const reuse = actions.get('[data-action="reuse-reply"]')
+    expect(reuse.attributes('aria-expanded')).toBe('false')
+    await reuse.trigger('click')
+    expect(reuse.attributes('aria-expanded')).toBe('true')
+    expect(answer.get('[data-reuse="video"]').isVisible()).toBe(true)
+    await actions.get('[data-action="turn-detail"]').trigger('click')
+    expect(reuse.attributes('aria-expanded')).toBe('false')
+    expect(answer.get('.wb-turn-detail').text()).toContain(zh.workbench.estimate)
+    expect(answer.get('.wb-turn-detail').text()).toContain('turn-21')
+    expect(http.post).not.toHaveBeenCalled()
+  })
   it('opens the latest page without generating, then prepends older turns and only sends an ID and revision', async () => {
     const view = await enter()
+    expect(view.get('.wb-stream [data-turn="21"] [data-message="user"]').text()).toBe('Question 21')
+    expect(view.get('.wb-stream [data-turn="21"] [data-message="assistant"]').text()).toBe('Answer 21')
+    expect(view.findAll('[data-turn="21"]')).toHaveLength(1)
+    expect(view.get('.wb-compose #studio-prompt').attributes('readonly')).toBeUndefined()
     expect(http.get.mock.calls.find(([url]) => url.endsWith('/jobs'))?.[1].params.view).toBe('history')
     const thread = view.get('[data-thread]')
     expect(thread.text()).toContain('Answer 21')
@@ -1056,7 +1351,7 @@ describe('limited retention of completed generations', () => {
     await view.get('[data-panel="files"]').trigger('click')
     await flushPromises()
     expect(view.get('.wb-caption small').text()).toMatch(/^7 Bytes · .+ 到期$/)
-    expect(view.get('img').attributes('src')).toBe('blob:old')
+    expect(view.get('.wb-media img').attributes('src')).toBe('blob:old')
     await vi.advanceTimersByTimeAsync(4100)
     await flushPromises()
     const files = view.text()
@@ -1434,6 +1729,33 @@ describe('catalog pricing and linked specifications', () => {
   function catalog(options: unknown[], balance = 12) {
     http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, balance, options }) : get(url))
   }
+  it.each([
+    ['zh', 'token chat', { ...option, unit: 'million_tokens', input_unit_price: 0.96, output_unit_price: 2.88 }, ''],
+    ['en', 'chat without a unit', option, ''],
+    ['en', 'per-request chat', { ...option, unit: 'request' }, ''],
+    ['zh', 'speech', { ...choices[3], unit: 'million_chars' }, ''],
+    ['en', 'audio', { ...choices[3], operation: 'audio', unit: 'second' }, ''],
+    ['zh', 'image', { ...choices[2], operation: 'image', unit: 'image', inputs: [] }, ''],
+    ['zh', 'per-second video', film, '720p'],
+    ['en', 'per-request video', film, '1080p']
+  ] as const)('shows only the quoted hold and awaits confirmation for %s %s', async (locale, _case, entry, resolution) => {
+    catalog([entry])
+    // The quote is priced against a fresh catalog but carries no billing unit.
+    http.post.mockResolvedValueOnce(body({ ...quote, reservation_cost: 1.25 }))
+    const view = await open(false, locale)
+    if (resolution) await view.get('[data-resolution="' + resolution + '"]').trigger('click')
+    await view.get('#studio-prompt').setValue('brief')
+    await view.get('[data-action="quote"]').trigger('click')
+    await flushPromises()
+    const dialog = view.get('[role="dialog"]')
+    const hint = dialog.get('[data-charge-limit] + small').text()
+    expect(hint).not.toMatch(/时长|duration/i)
+    expect(hint).toBe((locale === 'zh' ? zh : en).workbench.holdHint)
+    expect(dialog.get('[data-charge-limit]').text()).toContain('1.25')
+    if (resolution) expect(dialog.text()).toContain(resolution)
+    expect(dialog.get<HTMLButtonElement>('[data-action="confirm"]').element.disabled).toBe(false)
+    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote'])
+  })
   it.each([undefined, 0.02])('combines an identical estimate and ceiling once with reservation %s', async reservation_cost => {
     http.post.mockResolvedValueOnce(body({ ...quote, reservation_cost, balance: 129.123456789 }))
     catalog([option], 129.123456789)
@@ -1564,9 +1886,12 @@ describe('workbench creation', () => {
     http.get.mockResolvedValueOnce(body({ storage, balance: 12, options: [] }))
     await view.get('[data-action="reload-catalog"]').trigger('click')
     await flushPromises()
-    const copy = view.get<HTMLTextAreaElement>('textarea[readonly]')
+    const copy = view.get<HTMLTextAreaElement>('#studio-prompt')
     expect(copy.element.value).toBe('private draft')
-    expect(view.find('[data-action="quote"]').exists()).toBe(false)
+    expect(copy.element.readOnly).toBe(false)
+    expect(view.get<HTMLButtonElement>('[data-action="quote"]').element.disabled).toBe(true)
+    await copy.trigger('keydown', { key: 'Enter' })
+    expect(http.post).not.toHaveBeenCalled()
     http.get.mockResolvedValueOnce(body({ storage, balance: 12, options: [choices[1]] }))
     await view.get('[data-action="reload-catalog"]').trigger('click')
     await flushPromises()
@@ -1721,7 +2046,7 @@ describe('workbench creation', () => {
       const view = await open()
       await view.get('[data-panel="files"]').trigger('click')
       await flushPromises()
-      expect(view.get('img').attributes('src')).toBe('blob:owned')
+      expect(view.get('.wb-media img').attributes('src')).toBe('blob:owned')
       const call = http.get.mock.calls.find(([url]) => url.endsWith('/content'))
       expect(call?.[1]).toMatchObject({ responseType: 'blob', signal: expect.any(AbortSignal) })
       const input = view.get('input[type="file"]')

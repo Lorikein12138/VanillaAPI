@@ -124,9 +124,9 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
         const previous = forms[type]
         const match = options.value.find(item => item.kind === type && item.id === previous.option_id)
         const initial = options.value.find(item => item.kind === type)
-        if (previous.option_id && !match) {
+        if (!match && (previous.option_id || previous.prompt || previous.assets.length || type === 'text' && thread.summary)) {
           // Keep the user's text. A replacement model must be chosen explicitly.
-          if (kind.value === type) report('unavailable')
+          if (kind.value === type && (previous.option_id || initial)) report('unavailable')
           continue
         }
         const next = newInput(match ?? initial, previous)
@@ -137,7 +137,8 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
         )) notice.value = 'updatedFields'
         forms[type] = next
       }
-      if (!forms[kind.value].option_id && options.value[0]) kind.value = options.value[0].kind
+      if (!input.value.option_id && !input.value.prompt && !input.value.assets.length &&
+        !thread.summary && options.value[0]) kind.value = options.value[0].kind
     } catch (err) {
       if (request === catalogRequest) {
         options.value = []
@@ -213,9 +214,14 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     })
   }
 
-  function restore(type: Kind, data: Partial<Create>) {
+  function restore(type: Kind, data: Partial<Create>, draft = false) {
     const target = options.value.find(item => item.kind === type && item.id === data.option_id)
-    if (!target) return report('unavailable')
+    // An offline model must not make its draft inaccessible. Carry only the
+    // editable prompt until the user explicitly selects a usable option.
+    if (!target) {
+      if (!draft || typeof data.prompt !== 'string') return report('unavailable')
+      return prepare({ kind: type, input: newInput(undefined, { prompt: data.prompt }) })
+    }
     prepare({ kind: type, input: newInput(target, data) })
   }
 
