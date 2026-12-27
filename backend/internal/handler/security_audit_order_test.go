@@ -19,6 +19,11 @@ type promptAuditOrderCase struct {
 }
 
 func TestPromptAuditGatePrecedesAccountBillingAndUpstreamSideEffects(t *testing.T) {
+	t.Run("openai_images.go/Images", func(t *testing.T) {
+		source := goFunctionSource(t, "openai_images.go", "Images")
+		require.Equal(t, "func (h *OpenAIGatewayHandler) Images(c *gin.Context) { h.images(c, false) }",
+			strings.Join(strings.Fields(source), " "), "the public Images entry point must only delegate to the audited handler")
+	})
 	tests := []promptAuditOrderCase{
 		{file: "gateway_handler.go", function: "Messages", auditToken: "checkSecurityAudit"},
 		{file: "gateway_handler_chat_completions.go", function: "ChatCompletions", auditToken: "checkSecurityAudit"},
@@ -28,7 +33,8 @@ func TestPromptAuditGatePrecedesAccountBillingAndUpstreamSideEffects(t *testing.
 		{file: "openai_gateway_handler.go", function: "Responses", auditToken: "checkSecurityAudit"},
 		{file: "openai_gateway_handler.go", function: "Messages", auditToken: "checkSecurityAudit"},
 		{file: "openai_chat_completions.go", function: "ChatCompletions", auditToken: "checkSecurityAudit"},
-		{file: "openai_images.go", function: "Images", auditToken: "checkSecurityAudit"},
+		{file: "openai_images.go", function: "images", auditToken: "checkSecurityAudit"},
+		{file: "media_generation.go", function: "Speech", auditToken: "checkSecurityAudit"},
 		{file: "grok_media.go", function: "handleGrokMedia", auditToken: "checkSecurityAudit"},
 		{file: "openai_embeddings.go", function: "Embeddings", auditToken: "checkSecurityAudit"},
 		{file: "openai_alpha_search.go", function: "AlphaSearch", auditToken: "checkSecurityAudit"},
@@ -39,6 +45,7 @@ func TestPromptAuditGatePrecedesAccountBillingAndUpstreamSideEffects(t *testing.
 		"CheckBillingEligibility(", "SelectAccount", ".Forward", "acquireResponsesUserSlot(",
 		"AcquireUserSlot", "TryAcquireUserSlot", "acquireImageGenerationSlot(",
 		"h.tasks.Create(", "h.service.Submit(",
+		"acquireResponsesAccountSlot(", ".QuoteMedia(", ".createMedia(", ".CreateMedia(",
 	}
 	for _, tt := range tests {
 		t.Run(tt.file+"/"+tt.function, func(t *testing.T) {

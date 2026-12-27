@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -15,14 +16,103 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestChannelDetectionAlternativeWithinGroupBudget(t *testing.T) {
+	group := &Group{ID: 1, Platform: PlatformOpenAI, ProfitControlEnabled: true, RateMultiplier: 0.20}
+	candidate := &Account{Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeAPIKey, RateMultiplier: new(0.12)}
+	available := func(overrides ...float64) bool {
+		pricing := &DetectionProfitPricing{UserRates: map[int64][]float64{group.ID: overrides}}
+		limit, ok := DetectionAlternativeProfitLimit(group, 0.09, pricing, at(10, 0), at(11, 0))
+		return ok && DetectionAlternativeAccountAvailable(t.Context(), candidate, "fixture-model", group, PlatformOpenAI, limit, "")
+	}
+	require.True(t, available())
+	require.True(t, available(0.05), "a price already unavailable to the target must not block suspension")
+	require.False(t, available(0.05, 0.10), "the second price would lose its only eligible account")
+	require.False(t, available(0.09))
+	require.False(t, available(math.NaN()))
+	require.True(t, available(0.12))
+	candidate.Credentials = map[string]any{"model_mapping": map[string]any{"other-model": "fixture-model"}}
+	require.False(t, available())
+	candidate.Credentials = map[string]any{"model_mapping": map[string]any{"fixture-model": "other-model"}}
+	group.ProfitMinMargin, group.ProfitSafetyBuffer = 0.30, 0.10
+	require.True(t, available(), "exactly at the margin and buffer threshold")
+	candidate.RateMultiplier = new(0.1201)
+	require.False(t, available())
+	for _, rate := range []*float64{nil, new(-1.0), new(math.Inf(1)), new(math.NaN())} {
+		candidate.RateMultiplier = rate
+		require.False(t, available())
+	}
+	candidate.RateMultiplier = new(0.0)
+	require.True(t, available())
+	group.ProfitMinMargin = 0.90
+	require.False(t, available())
+	group.ProfitMinMargin, group.ProfitSafetyBuffer = 0, 0
+	group.RateMultiplier = 0
+	require.True(t, available())
+	candidate.RateMultiplier = new(0.0001)
+	require.False(t, available())
+	group.RateMultiplier = 0.20
+	for _, platform := range []string{PlatformOpenAI, PlatformGrok, PlatformAnthropic, PlatformGemini, PlatformAntigravity} {
+		group.Platform = platform
+		pricing := &DetectionProfitPricing{UserRates: map[int64][]float64{group.ID: {0.05, 0.15}}}
+		limit, ok := DetectionAlternativeProfitLimit(group, 0.09, pricing, at(10, 0), at(11, 0))
+		require.True(t, ok, platform)
+		require.Equal(t, 0.15, limit, platform)
+	}
+	group.Platform = PlatformComposite
+	_, ok := DetectionAlternativeProfitLimit(group, 0.09, nil, at(10, 0), at(11, 0))
+	require.False(t, ok)
+}
+
+func TestChannelDetectionAlternativePeakWindow(t *testing.T) {
+	group := newPeakGroup(true, "10:00", "11:00", 2)
+	group.Platform, group.ProfitControlEnabled, group.RateMultiplier = PlatformOpenAI, true, 0.10
+	limit, ok := DetectionAlternativeProfitLimit(group, 0.09, nil, at(10, 15), at(11, 0))
+	require.True(t, ok)
+	require.Equal(t, 0.20, limit)
+	limit, ok = DetectionAlternativeProfitLimit(group, 0.09, nil, at(10, 15), at(11, 1))
+	require.True(t, ok)
+	require.Equal(t, 0.10, limit)
+	pricing := &DetectionProfitPricing{UserRates: map[int64][]float64{group.ID: {0.05}}}
+	limit, ok = DetectionAlternativeProfitLimit(group, 0.09, pricing, at(9, 59), at(11, 1))
+	require.True(t, ok)
+	require.Equal(t, 0.10, limit)
+	group.PeakRateMultiplier = 0.5
+	limit, ok = DetectionAlternativeProfitLimit(group, 0.04, nil, at(9, 59), at(11, 1))
+	require.True(t, ok)
+	require.Equal(t, 0.05, limit, "the entire discounted interval is inside the suspension")
+	limit, ok = DetectionAlternativeProfitLimit(group, 0.04, nil, at(9, 59), time.Time{})
+	require.True(t, ok)
+	require.Equal(t, 0.10, limit, "a recheck uses the current default only")
+}
+
+func TestChannelDetectionFallbackPricing(t *testing.T) {
+	group := &Group{ID: 1, Platform: PlatformAnthropic, ProfitControlEnabled: true, RateMultiplier: 0.20, ProfitMinMargin: 0.20}
+	entry := newPeakGroup(true, "10:00", "11:00", 0.5)
+	entry.ID, entry.RateMultiplier = 2, 0.25
+	pricing := &DetectionProfitPricing{FallbackSources: map[int64][]*Group{group.ID: {entry}}}
+	limit, ok := DetectionAlternativeProfitLimit(group, 0.09, pricing, at(9, 59), at(10, 1))
+	require.True(t, ok)
+	require.InDelta(t, 0.10, limit, 1e-9, "entry peak factor and destination margin")
+	entry.RateMultiplier = 0.05
+	limit, ok = DetectionAlternativeProfitLimit(group, 0.09, pricing, at(9, 59), at(10, 1))
+	require.True(t, ok)
+	require.InDelta(t, 0.16, limit, 1e-9, "the target cannot serve the discounted entry at either price")
+}
+
 func TestChannelDetectionAlternativeAccountEligibility(t *testing.T) {
 	ctx := context.Background()
-	group := &Group{Platform: PlatformOpenAI}
+	group := &Group{Platform: PlatformOpenAI, RateMultiplier: 1}
 	candidate := &Account{Platform: PlatformOpenAI, Status: StatusActive, Schedulable: true, Type: AccountTypeAPIKey, RateMultiplier: new(0.5)}
 	available := func(model, thresholds string) bool {
-		return DetectionAlternativeAccountAvailable(ctx, candidate, model, group, PlatformOpenAI, 1, thresholds)
+		limit, ok := DetectionAlternativeProfitLimit(group, 1, nil, time.Now(), time.Time{})
+		return ok && DetectionAlternativeAccountAvailable(ctx, candidate, model, group, PlatformOpenAI, limit, thresholds)
 	}
 	require.True(t, available("fixture-model", ""))
+	group.RequirePrivacySet = true
+	require.False(t, available("fixture-model", ""), "a backup without privacy confirmation is not schedulable")
+	candidate.Extra = map[string]any{"privacy_mode": PrivacyModeTrainingOff}
+	require.True(t, available("fixture-model", ""))
+	group.RequirePrivacySet = false
 	reset := time.Now().Add(time.Hour).Format(time.RFC3339)
 	candidate.Extra = map[string]any{"model_rate_limits": map[string]any{"fixture-model": map[string]any{"rate_limit_reset_at": reset}}}
 	require.False(t, available("fixture-model", ""))

@@ -17,6 +17,7 @@ const (
 	baselineV0223MigrationCount                 = baselineV0222MigrationCount + 1
 	accountTempUnschedulableProtectionMigration = "253_account_temp_unschedulable_protection.sql"
 	accountTempUnschedulableRevisionMigration   = "254_account_temp_unschedulable_revision.sql"
+	baselineV0233ImageUsage8KMigration          = "254_allow_8k_image_usage.sql"
 	groupLifecycleMigration                     = "255_group_lifecycle_cleanup.sql"
 	baselineV0232ImagePrice8KMigration          = "253_group_image_price_8k.sql"
 	baselineV0228OllamaCloudMonitorMigration    = "243_ollama_cloud_channel_monitor_provider.sql"
@@ -35,7 +36,7 @@ const (
 	videoBillingMetadataMigration               = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration                 = "269_video_task_ownership.sql"
 	supportTicketMessageEditsMigration          = "270_support_ticket_message_edits.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 20 + len(workbenchMigrations)
+	currentMigrationCount                       = baselineV0223MigrationCount + 21 + len(workbenchMigrations)
 )
 
 var workbenchMigrations = [...]string{
@@ -67,6 +68,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		accountTempUnschedulableProtectionMigration,
 		baselineV0232ImagePrice8KMigration,
 		accountTempUnschedulableRevisionMigration,
+		baselineV0233ImageUsage8KMigration,
 		groupLifecycleMigration,
 		extendedMediaResolutionPricingMigration,
 		groupModelTypeMigration,
@@ -83,7 +85,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		videoBillingMetadataMigration,
 		videoTaskOwnershipMigration,
 		supportTicketMessageEditsMigration,
-	}, workbenchMigrations[:]...), names[len(names)-20-len(workbenchMigrations):])
+	}, workbenchMigrations[:]...), names[len(names)-21-len(workbenchMigrations):])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
@@ -130,4 +132,14 @@ func TestBaselineV0232MigrationIdentity(t *testing.T) {
 	names, err := fs.Glob(FS, "253_*.sql")
 	require.NoError(t, err)
 	require.Equal(t, []string{accountTempUnschedulableProtectionMigration, baselineV0232ImagePrice8KMigration}, names)
+}
+
+func TestBaselineV0233MigrationIdentity(t *testing.T) {
+	names, err := fs.Glob(FS, "254_*.sql")
+	require.NoError(t, err)
+	require.Equal(t, []string{accountTempUnschedulableRevisionMigration, baselineV0233ImageUsage8KMigration}, names)
+	content, err := FS.ReadFile(baselineV0233ImageUsage8KMigration)
+	require.NoError(t, err)
+	sum := sha256.Sum256(content)
+	require.Equal(t, "98b5ea7a0c04d0186d6969432a425321ac02dfea9d3a39584b131552f02ac968", hex.EncodeToString(sum[:]))
 }

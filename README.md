@@ -36,7 +36,7 @@ VanillaAPI 是一个 AI API 网关平台，用于分发和管理 AI 产品订阅
 - **智能调度** - 智能账号选择，支持粘性会话
 - **并发控制** - 用户级和账号级并发限制
 - **速率限制** - 可配置的请求和 Token 速率限制
-- **内置支付系统** - 支持 EasyPay 易支付、支付宝官方、微信官方、Stripe，用户自助充值，无需独立部署支付服务（[配置指南](https://github.com/Wei-Shaw/sub2api/blob/v0.2.32/docs/PAYMENT_CN.md)）
+- **内置支付系统** - 支持 EasyPay 易支付、支付宝官方、微信官方、Stripe，用户自助充值，无需独立部署支付服务（[配置指南](https://github.com/Wei-Shaw/sub2api/blob/v0.2.33/docs/PAYMENT_CN.md)）
 - **管理后台** - Web 界面进行监控和管理
 - **外部系统集成** - 支持通过 iframe 嵌入外部系统（如工单等），扩展管理后台功能
 
@@ -67,6 +67,8 @@ VanillaAPI 基于 [Sub2API](https://github.com/Wei-Shaw/sub2api) 二次开发，
 ### 网关与管理能力
 
 - **多媒体协议适配** - 扩展 OpenAI 兼容网关的音频、视频和文件处理能力，支持 GPT-6.3 Astra 多媒体输入、参考图上传及相关账号能力配置。
+- **语音合成与音乐生成** - 在配置了自定义上游地址的 OpenAI API Key 账号中按需开启此能力，默认关闭。使用 `POST /v1/audio/speech`，按模型价卡对音乐按次计费，对语音按上游可信回执中的实际秒数计费。`format` 指定文件格式，`response_format=sync` 或 `wait=true` 请求同步等待。收到 `task_no` 后，用原 API Key 调用 `GET /v1/tasks/{task_no}` 查询结果，调用 `GET /v1/tasks/{task_no}/events` 查询事件，勿重复提交。
+- **上游异步图片任务** - OpenAI API Key 账号可单独开启此能力，默认关闭。使用 `POST /v1/images/generations` 或 `POST /v1/images/edits`，按模型价卡和实际成功生成的张数结算。收到 `task_no` 后沿用上述任务和事件接口查询，勿重复提交。本站原有的 `/images/generations/async` 和 `/images/edits/async` 仍使用同步图片账号，按返回的 `poll_url` 查询。
 - **通用视频生成** - 支持通用视频生成协议的上游可使用 `POST /v1/video/generations` 创建视频，并使用 `GET /v1/tasks/{task_no}` 和 `GET /v1/tasks/{task_no}/events` 查询状态和事件。管理员需为有自定义上游地址的 OpenAI 或 Grok API Key 账号开启视频生成能力，并配置该模型的按次或按秒价格。支持 OpenAI、Grok 和混合分组，复用对应平台的模型映射、分组/渠道售价和账号成本价；兼容能力需要管理员明确启用。异步任务使用原上游账号及创建时的认证身份查询。按秒计费时，实际输出分辨率若缺少已冻结的秒价，沿用请求时的秒价计算可信实际时长。视频按次阶梯支持模型、分辨率（360p、480p、608p、720p、768p、896p、960p、1080p、1088p、1280p、1440p、2K 和 2160p/4K，其中 2K 与 1440p 独立定价）、时长组合（最小时长不含、最大时长含，最大时长可留空），按创建时的实际请求规格冻结价格。按秒计费必须明确提交时长与分辨率，按时长阶梯计费必须明确提交时长；仅当省略分辨率仍能确定统一的按次价格时才允许使用上游默认分辨率。兼容账号的连接测试只查询模型列表，渠道监控仅支持配额模式。遇到上游受理结果未知时，可通过响应中的 `X-Video-Task-Ref` 向管理员提供对账引用。管理员可用 `GET /api/v1/admin/usage/video-tasks/{ref}` 查询状态，并在核实上游结果后通过 `POST /api/v1/admin/usage/video-tasks/{ref}/reconcile` 补绑任务（`bind`）或确认未受理（`reject`）。受限管理密钥需分别授权全局 `usage.video_tasks.read` 和 `usage.video_tasks.reconcile`，普通用量查询权限不包含这些操作。
 - **模型与分组管理** - 支持分组模型白名单自动汇总、分组展示分类、批量删除分组与 API Key，并优化账号连接测试的模型能力识别。
 - **原生工单系统** - 支持用户提交工单、分类与优先级、负责人分配、公开回复与内部备注、附件、业务记录关联、未读提醒、服务统计及邮件通知。

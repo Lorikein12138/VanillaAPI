@@ -902,8 +902,8 @@ func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 
 func checkBillingModeRequirements(p ChannelModelPricing) error {
 	if p.BillingMode == BillingModeAudio {
-		if p.AudioSecondPrice == nil || p.AudioReferenceVideoSecondPrice == nil || len(p.Intervals) != 0 {
-			return infraerrors.BadRequest("BILLING_MODE_MISSING_PRICE", "audio billing requires both second prices and no intervals")
+		if p.AudioSecondPrice == nil || len(p.Intervals) != 0 {
+			return infraerrors.BadRequest("BILLING_MODE_MISSING_PRICE", "audio billing requires a per-second price and no intervals")
 		}
 	} else if p.AudioSecondPrice != nil || p.AudioReferenceVideoSecondPrice != nil {
 		return infraerrors.BadRequest("INVALID_AUDIO_PRICING", "audio second prices require audio billing mode")

@@ -1198,6 +1198,38 @@ describe('EditAccountModal', () => {
     expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('images_url_to_b64_json')
   })
 
+  it.each(['openai'] as const)('loads and disables speech and music on %s independently of other extra settings', async (platform) => {
+    const account = buildAccount()
+    account.platform = platform
+    account.extra = { openai_audio_speech_enabled: true, custom_marker_key: 'kept' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="openai-audio-speech-enabled"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('openai_audio_speech_enabled')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.custom_marker_key).toBe('kept')
+  })
+
+
+  it.each(['openai'] as const)('loads and disables native image tasks on %s independently of other extra settings', async (platform) => {
+    const account = buildAccount()
+    account.platform = platform
+    account.extra = { openai_image_tasks_enabled: true, custom_marker_key: 'kept' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const toggle = wrapper.get('[data-testid="openai-image-tasks-enabled"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('openai_image_tasks_enabled')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra?.custom_marker_key).toBe('kept')
+  })
+
+
   it.each(['openai', 'grok'] as const)('loads and disables compatible video on %s independently of other extra settings', async (platform) => {
     const account = buildAccount()
     account.platform = platform

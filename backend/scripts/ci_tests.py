@@ -34,6 +34,7 @@ DUAL = {
     "TestPostgresReferenceImagePricingAndSettlement",
     "TestPostgresVideoTaskSettlement",
     "TestPostgresCompatibleVideoTaskSettlement",
+    "TestPostgresMediaTaskSettlement",
 }
 GATEWAY = {
     MIDDLEWARE: {"TestRateLimiterSetsTTLAndDoesNotRefresh", "TestRateLimiterFixesMissingTTL"},

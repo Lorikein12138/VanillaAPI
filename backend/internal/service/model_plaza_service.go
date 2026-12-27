@@ -35,6 +35,7 @@ type PlazaModel struct {
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
 	TimePricing                   *TimePricingSchedule
+	MediaEndpoints                []string
 	VideoPricingEndpoint          string
 	VideoPriceReasoning           map[string]map[string]float64
 	CompatibleVideoPricing        *ChannelModelPricing
@@ -146,6 +147,12 @@ func (s *ModelPlazaService) ListDisplayPlatformIcons(ctx context.Context, visibl
 //
 // 可见性过滤（专属分组）不在此层做，由 handler 按登录态裁剪。
 func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing bool) ([]PlazaGroup, error) {
+	return s.ListGroupsWithRates(ctx, showOfficialPricing, nil)
+}
+
+// ListGroupsWithRates uses the same effective group rates for admission and
+// display. Anonymous requests use the group defaults.
+func (s *ModelPlazaService) ListGroupsWithRates(ctx context.Context, showOfficialPricing bool, rates map[int64]float64) ([]PlazaGroup, error) {
 	channels, err := s.channelRepo.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
@@ -159,11 +166,18 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context, showOfficialPricing 
 		return nil, err
 	}
 
+	for i := range groups {
+		g := &groups[i]
+		rate, ok := rates[g.ID]
+		if !ok {
+			rate = g.RateMultiplier
+		}
+		directories[g.ID].rate = rate
+	}
 	return s.listCatalogGroups(ctx, showOfficialPricing, channels, groups, directories)
 }
 
-// listCatalogGroups accepts a caller-owned snapshot. The public plaza includes
-// paused accounts; creation supplies only authorized, schedulable members.
+// listCatalogGroups accepts a caller-owned directory and preserves workbench eligibility rules.
 func (s *ModelPlazaService) listCatalogGroups(ctx context.Context, showOfficialPricing bool, channels []Channel, groups []Group, directories map[int64]*plazaGroupDirectory) ([]PlazaGroup, error) {
 	sort.SliceStable(channels, func(i, j int) bool {
 		return strings.ToLower(channels[i].Name) < strings.ToLower(channels[j].Name)
@@ -212,6 +226,27 @@ func (s *ModelPlazaService) listCatalogGroups(ctx context.Context, showOfficialP
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
+		// A pricing key can be directly callable even when it is also a
+		// channel mapping target. Resolve the effective mode after group
+		// overrides, then require a live member and a concrete media endpoint.
+		legacyCount := len(supported)
+		for i := range ch.ModelPricing {
+			p := &ch.ModelPricing[i]
+			if p.Platform != PlatformOpenAI {
+				continue
+			}
+			for _, name := range p.Models {
+				if strings.Contains(name, "*") {
+					continue
+				}
+				for _, target := range ch.ModelMapping[p.Platform] {
+					if strings.EqualFold(name, target) {
+						supported = append(supported, SupportedModel{Platform: p.Platform, Name: name, Pricing: p})
+						break
+					}
+				}
+			}
+		}
 		// 全局回落会替换 Pricing 指针，保留原始渠道条目用于价格对照。
 		configured := slices.Clone(supported)
 		fillGlobalPricingFallback(s.pricingService, supported)
@@ -236,7 +271,15 @@ func (s *ModelPlazaService) listCatalogGroups(ctx context.Context, showOfficialP
 					continue
 				}
 				// 组来源过滤先于同名索引：未获声明的候选不能占据索引或借价影响合法候选。
-				if !directories[gid].allows(m.Platform, m.Name) {
+				var endpoints []string
+				dir := directories[gid]
+				if dir.live {
+					var eligible bool
+					m.Pricing, endpoints, eligible = s.availablePlazaPricing(ctx, dir, groupEnt[gid], ch, m)
+					if !eligible || j >= legacyCount && len(endpoints) == 0 {
+						continue
+					}
+				} else if j >= legacyCount || !dir.allows(m.Platform, m.Name) {
 					continue
 				}
 				key := modelKey{platform: m.Platform, name: m.Name}
@@ -251,6 +294,7 @@ func (s *ModelPlazaService) listCatalogGroups(ctx context.Context, showOfficialP
 				idx[key] = len(pg.Models)
 				pg.Models = append(pg.Models, PlazaModel{
 					Name:            m.Name,
+					MediaEndpoints:  endpoints,
 					Platform:        m.Platform,
 					Pricing:         m.Pricing,
 					OriginalPricing: configured[j].Pricing,
@@ -305,6 +349,12 @@ func (s *ModelPlazaService) listCatalogGroups(ctx context.Context, showOfficialP
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group, directory *plazaGroupDirectory) {
+	if len(m.MediaEndpoints) > 0 {
+		if m.OriginalPricing == nil {
+			m.OriginalPricing = m.Pricing
+		}
+		return
+	}
 	referencePricing := m.Pricing
 	if s.fillVideoDisplayPricing(ctx, m, g, directory) {
 		return

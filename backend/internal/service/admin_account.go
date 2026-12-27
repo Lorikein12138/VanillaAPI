@@ -325,10 +325,10 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	if err := validateCompatibleVideoExtra(input.Platform, input.Type, input.Extra); err != nil {
 		return nil, err
 	}
-	if input.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+	if hasTaskEndpoint(input.Extra) {
 		base, _ := input.Credentials["base_url"].(string)
 		if !validCompatibleVideoBaseURL(base) {
-			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+			return nil, errors.New("media generation requires an explicit HTTP(S) base URL")
 		}
 	}
 	if err := validateAstraAudioMode(input.Platform, input.Type, input.Extra); err != nil {
@@ -596,10 +596,10 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := validateCompatibleVideoExtra(input.Platform, input.Type, input.Extra); err != nil {
 		return nil, err
 	}
-	if input.Extra[OpenAIVideoGenerationsEnabledKey] == true {
+	if hasTaskEndpoint(input.Extra) {
 		base, _ := input.Credentials["base_url"].(string)
 		if !validCompatibleVideoBaseURL(base) {
-			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+			return nil, errors.New("media generation requires an explicit HTTP(S) base URL")
 		}
 	}
 	if err := validateAstraAudioMode(input.Platform, input.Type, input.Extra); err != nil {
@@ -796,14 +796,14 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if err := validateCompatibleVideoExtra(account.Platform, effectiveVideoType, effectiveVideoExtra); err != nil {
 		return nil, err
 	}
-	if effectiveVideoExtra[OpenAIVideoGenerationsEnabledKey] == true {
+	if hasTaskEndpoint(effectiveVideoExtra) {
 		base := account.GetCredential("base_url")
 		if len(input.Credentials) > 0 {
 			// Single PUT replaces non-sensitive fields; omitted base_url is removed.
 			base, _ = input.Credentials["base_url"].(string)
 		}
 		if !validCompatibleVideoBaseURL(base) {
-			return nil, errors.New("video generations requires an explicit HTTP(S) base URL")
+			return nil, errors.New("media generation requires an explicit HTTP(S) base URL")
 		}
 	}
 	previousTierEndpoint := account.GetCredential("base_url")
@@ -1213,7 +1213,7 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		loadedAccount = account
 		return loadedAccount, nil
 	}
-	if _, exists := updates[OpenAIVideoGenerationsEnabledKey]; exists {
+	if updatesTaskEndpoint(updates) {
 		account, err := loadAccount()
 		if err != nil {
 			return err
@@ -1221,8 +1221,8 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 		if err = validateCompatibleVideoExtra(account.Platform, account.Type, updates); err != nil {
 			return err
 		}
-		if updates[OpenAIVideoGenerationsEnabledKey] == true && !validCompatibleVideoBaseURL(account.GetCredential("base_url")) {
-			return errors.New("video generations requires an explicit HTTP(S) base URL")
+		if hasTaskEndpoint(updates) && !validCompatibleVideoBaseURL(account.GetCredential("base_url")) {
+			return errors.New("media generation requires an explicit HTTP(S) base URL")
 		}
 	}
 	if _, exists := updates[astraAudioModeKey]; exists {

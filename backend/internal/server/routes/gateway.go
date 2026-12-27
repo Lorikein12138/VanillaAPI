@@ -284,6 +284,7 @@ func RegisterGatewayRoutes(
 			}
 			h.OpenAIGateway.Embeddings(c)
 		})
+		gateway.POST("/audio/speech", h.OpenAIGateway.Speech)
 		gateway.POST("/images/generations", imagesHandler)
 		gateway.POST("/images/edits", imagesHandler)
 		gateway.POST("/images/generations/async", h.AsyncImage.Submit)
@@ -619,7 +620,7 @@ func gatewayAdaptiveIngressRoute(c *gin.Context) (operation, transport string) {
 			strings.HasSuffix(path, "/systemone"), strings.HasSuffix(path, "/responses"),
 			strings.HasSuffix(path, "/chat/completions"), strings.HasSuffix(path, "/embeddings"),
 			strings.HasSuffix(path, "/alpha/search"), strings.HasSuffix(path, "/web_search"),
-			strings.HasSuffix(path, "/x_search"), strings.HasSuffix(path, "/tts"),
+			strings.HasSuffix(path, "/x_search"), strings.HasSuffix(path, "/tts"), strings.HasSuffix(path, "/audio/speech"),
 			strings.HasSuffix(path, "/stt"), strings.HasSuffix(path, "/custom-voices"),
 			strings.HasSuffix(path, "/images/generations"), strings.HasSuffix(path, "/images/edits"),
 			strings.HasSuffix(path, "/images/batches"), strings.HasSuffix(path, "/video/generations"), strings.HasSuffix(path, "/videos"),

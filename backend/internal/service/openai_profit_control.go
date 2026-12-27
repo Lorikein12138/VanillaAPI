@@ -259,14 +259,17 @@ func (s *OpenAIGatewayService) resolveOpenAIProfitControlGate(ctx context.Contex
 	}
 	downstream *= billingGroup.PeakMultiplierAt(pricingAt)
 
-	deduction := group.ProfitMinMargin + group.ProfitSafetyBuffer
-	threshold := clampProfitControlThreshold(downstream * (1 - deduction))
 	return &openAIProfitControlGate{
 		groupID:   *groupID,
 		platform:  group.Platform,
-		threshold: threshold,
+		threshold: openAIProfitThreshold(group, downstream),
 		pricingAt: pricingAt,
 	}
+}
+
+func openAIProfitThreshold(group *Group, downstream float64) float64 {
+	deduction := group.ProfitMinMargin + group.ProfitSafetyBuffer
+	return clampProfitControlThreshold(downstream * (1 - deduction))
 }
 
 // attachSelectionProfitGate 把调度上下文里生效的利润门记录到选号结果上。门在

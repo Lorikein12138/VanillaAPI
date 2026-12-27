@@ -62,6 +62,13 @@ func TestGroupModelMembersProjection(t *testing.T) {
 	got, err := repo.ListGroupModelMembers(ctx, append(ids, ids[0]))
 	require.NoError(t, err)
 	require.Equal(t, 1, counter.calls)
+	plaza, err := repo.ListPlazaModelMembers(ctx, ids)
+	require.NoError(t, err)
+	require.Equal(t, 2, counter.calls)
+	require.Len(t, plaza[ids[0]], 3)
+	require.False(t, plaza[ids[0]][0].IsSchedulable())
+	require.NotContains(t, plaza[ids[0]][0].Credentials, "api_key")
+	require.NotContains(t, plaza[ids[0]][0].Extra, "unused")
 	require.Empty(t, got[ids[2]])
 	for _, id := range ids[:2] {
 		rows := got[id]

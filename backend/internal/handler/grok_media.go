@@ -252,6 +252,15 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		return
 	}
 
+	if videoTask.IsProtocolMedia() {
+		result, readErr := tasks.ReadMedia(c.Request.Context(), videoTask, endpoint == service.CompatibleVideoEvents)
+		if readErr != nil {
+			h.mediaTaskError(c, readErr, videoTask.PublicID)
+			return
+		}
+		c.Data(result.Status, result.ContentType, result.Body)
+		return
+	}
 	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
 	inflightDone, inflightErr := inflightNoop, error(nil)
 	if videoTask == nil && !endpoint.IsSeedance() && !endpoint.IsVideoCreate() {
@@ -796,7 +805,7 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 					return
 				}
 				switchCount++
-				if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+				if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 					h.handleFailoverExhausted(c, failoverErr, false)
 					return
 				}

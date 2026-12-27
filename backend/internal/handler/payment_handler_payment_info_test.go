@@ -45,6 +45,7 @@ type paymentInfoHTTPFixture struct {
 	providerConfig map[string]string
 	creates        atomic.Int32
 	status         atomic.Value
+	queryMoney     atomic.Value
 	refunds        chan string
 }
 
@@ -53,6 +54,7 @@ func newPaymentInfoHTTPFixture(t *testing.T, info json.RawMessage, safeCashier b
 	t.Setenv("PAYMENT_RESUME_SIGNING_KEY", "payment-info-test-signing-key")
 	f := &paymentInfoHTTPFixture{refunds: make(chan string, 2)}
 	f.status.Store("pending")
+	f.queryMoney.Store("1.00")
 	var err error
 	f.db, err = sql.Open("sqlite", "file:"+url.QueryEscape(t.Name())+"?mode=memory&cache=shared")
 	require.NoError(t, err)
@@ -82,7 +84,7 @@ func newPaymentInfoHTTPFixture(t *testing.T, info json.RawMessage, safeCashier b
 			if status == "paid" {
 				paid = 1
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 1, "status": paid, "order_status": status, "money": "1.00", "trade_no": "gateway-trade"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 1, "status": paid, "order_status": status, "money": f.queryMoney.Load(), "trade_no": "gateway-trade"})
 		case r.URL.Path == "/api.php" && r.URL.Query().Get("act") == "refund":
 			f.refunds <- r.FormValue("money")
 			_, _ = w.Write([]byte(`{"code":1,"msg":"success"}`))
@@ -213,6 +215,33 @@ func TestPaymentInfoHTTPNoCashierDoesNotFailOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, service.OrderStatusPending, stored.Status)
 	require.Equal(t, "1.01", service.PaymentOrderPaymentPresentation(stored).PaymentInfo.ActualAmount)
+}
+
+func TestPaymentInfoReconciliationRequiresOriginalMoney(t *testing.T) {
+	for _, actual := range []string{"1.01", "0.99"} {
+		t.Run(actual, func(t *testing.T) {
+			ctx := context.Background()
+			f := newPaymentInfoHTTPFixture(t, json.RawMessage(`{"version":1,"actual_amount":"`+actual+`","qr_content":"secret-code"}`), true)
+			created := f.create(t)
+			f.status.Store("paid")
+			f.queryMoney.Store(actual)
+			recovered, err := f.svc.ReconcilePendingPaymentOrders(ctx)
+			require.NoError(t, err)
+			require.Zero(t, recovered)
+			order, err := f.client.PaymentOrder.Get(ctx, created.OrderID)
+			require.NoError(t, err)
+			require.Equal(t, service.OrderStatusPending, order.Status)
+			require.Equal(t, 1.0, order.PayAmount)
+			user, err := f.client.User.Get(ctx, f.user.ID)
+			require.NoError(t, err)
+			require.Zero(t, user.Balance)
+
+			f.queryMoney.Store("1.00")
+			recovered, err = f.svc.ReconcilePendingPaymentOrders(ctx)
+			require.NoError(t, err)
+			require.Equal(t, 1, recovered)
+		})
+	}
 }
 
 func TestPaymentInfoSettlementAndRefundIsolation(t *testing.T) {

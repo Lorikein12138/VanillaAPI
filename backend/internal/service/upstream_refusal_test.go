@@ -130,11 +130,15 @@ func TestUpstreamRefusalAcrossAnthropicOutgoingPaths(t *testing.T) {
 					require.Contains(t, rec.Body.String(), `"stop_reason":"refusal"`)
 					require.Contains(t, rec.Body.String(), `"category":"general_harms"`)
 				} else if protocol == "responses" {
-					require.Contains(t, rec.Body.String(), `"status":"completed"`)
-					require.NotContains(t, rec.Body.String(), "content_filter")
+					require.Contains(t, rec.Body.String(), `"status":"incomplete"`)
+					require.Contains(t, rec.Body.String(), `"incomplete_details":{"reason":"content_filter"}`)
+					require.NotContains(t, rec.Body.String(), `"status":"completed"`)
+					if stream {
+						require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.incomplete\n"))
+					}
 				} else {
-					require.Contains(t, rec.Body.String(), `"finish_reason":"stop"`)
-					require.NotContains(t, rec.Body.String(), "content_filter")
+					require.Equal(t, 1, strings.Count(rec.Body.String(), `"finish_reason":"content_filter"`))
+					require.NotContains(t, rec.Body.String(), `"finish_reason":"stop"`)
 				}
 				require.Eventually(t, func() bool {
 					active, _, err := rules.List(ctx, 0, 5)

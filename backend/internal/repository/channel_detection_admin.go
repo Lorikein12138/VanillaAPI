@@ -238,6 +238,9 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 		return existing, nil
 	}
 
+	// The settings lease serializes manual and automatic suspensions. Read
+	// pricing and eligibility under the same transaction's membership locks.
+	protectLast := plan.ProtectLastAccount != nil && *plan.ProtectLastAccount
 	lockedGroups, err := lockDetectionMembershipGroups(ctx, client, proof.AccountID)
 	if err != nil {
 		return receipt, err
@@ -303,10 +306,16 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 	if !slices.Contains(service.ResolveEffectiveGroupModelAllowlist(group.ModelAllowlist, members).Models, input.Selection.Model) {
 		return receipt, service.ErrDetectionChanged
 	}
-	// Confirmation and automatic publication share the settings lease lock.
-	// Read eligibility from the transaction so a previously committed detection
-	// suspension cannot still count as an available alternative.
-	protectLast := plan.ProtectLastAccount != nil && *plan.ProtectLastAccount
+	// Freeze the deadline used for both peak-window checks and the final
+	// write. Lock waits must not extend the suspension into an unchecked rate.
+	pricingAt := now
+	until := pricingAt.Add(time.Duration(plan.minutes()) * time.Minute)
+	if currentUntil.Valid && currentUntil.Time.After(until) {
+		if automatic {
+			return receipt, service.ErrDetectionProtected
+		}
+		until = currentUntil.Time
+	}
 	// Only a newly suspended, manually marked sample can bypass an existing
 	// public cooldown. The receipt replay path above never grants another turn.
 	cooldownEnd := plan.PublicCooldownEnd(latest.PublicManualCompletedAt[groupID])
@@ -319,21 +328,40 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return receipt, err
 		}
+		var affectedGroups []*service.Group
+		var profitGroupIDs []int64
+		lockedCandidates := make(map[int64][]int64)
 		for _, id := range lockedGroups {
 			if !protectLast && id != groupID {
 				continue
 			}
-			affected, err := groups.GetByIDLite(ctx, id)
-			if err != nil {
-				return receipt, err
+			affected := group
+			if id != groupID {
+				affected, err = groups.GetByIDLite(ctx, id)
+				if err != nil {
+					return receipt, err
+				}
 			}
 			if !affected.IsActive() {
 				continue
 			}
-			lockedCandidates, err := lockDetectionAlternativeAccounts(ctx, client, id, proof.AccountID)
+			// Scoped admin edits lock accounts before acquiring a shared group
+			// lock. Lock all candidates before upgrading any group lock.
+			lockedCandidates[id], err = lockDetectionAlternativeAccounts(ctx, client, id, proof.AccountID)
 			if err != nil {
 				return receipt, err
 			}
+			affectedGroups = append(affectedGroups, affected)
+			if protectLast && affected.ProfitControlEnabled {
+				profitGroupIDs = append(profitGroupIDs, id)
+			}
+		}
+		pricing, err := lockDetectionPricing(ctx, client, profitGroupIDs)
+		if err != nil {
+			return receipt, err
+		}
+		for _, affected := range affectedGroups {
+			id := affected.ID
 			candidates, err := accounts.ListSchedulableByGroupID(ctx, id)
 			if err != nil {
 				return receipt, err
@@ -354,16 +382,20 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 					models = allowed
 				}
 			}
-			hasAlternative := func(requested []string) bool {
+			hasAlternative := func(requested []string, prices *service.DetectionProfitPricing, deadline time.Time) bool {
+				limit, ok := service.DetectionAlternativeProfitLimit(affected, account.RateMultiplier, prices, pricingAt, deadline)
+				if !ok {
+					return false
+				}
 				return slices.ContainsFunc(candidates, func(candidate service.Account) bool {
-					return slices.Contains(lockedCandidates, candidate.ID) && slices.ContainsFunc(requested, func(requestedModel string) bool {
-						return service.DetectionAlternativeAccountAvailable(ctx, &candidate, requestedModel, affected, account.Platform, account.RateMultiplier, thresholds)
+					return slices.Contains(lockedCandidates[id], candidate.ID) && slices.ContainsFunc(requested, func(requestedModel string) bool {
+						return service.DetectionAlternativeAccountAvailable(ctx, &candidate, requestedModel, affected, account.Platform, limit, thresholds)
 					})
 				})
 			}
 			// The safety policy still checks the original model in every group.
 			// Only recheck eligibility follows the explicit Responses rewrite.
-			if protectLast && !hasAlternative(models) {
+			if protectLast && !hasAlternative(models, pricing, until) {
 				return receipt, service.ErrDetectionLastAccount
 			}
 			if grant && id == groupID {
@@ -372,10 +404,9 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 					if err != nil {
 						return receipt, err
 					}
-					grant = routed != "" && hasAlternative([]string{routed})
-				} else if !protectLast {
-					grant = hasAlternative(models)
+					model = routed
 				}
+				grant = model != "" && hasAlternative([]string{model}, nil, time.Time{})
 			}
 		}
 	}
@@ -392,16 +423,9 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 		return receipt, service.ErrDetectionProtected
 	}
 
-	until := now.Add(time.Duration(plan.minutes()) * time.Minute)
 	reason := channelDetectionSuspensionReason
 	if automatic {
 		reason = automaticDetectionSuspensionReason
-	}
-	if currentUntil.Valid && currentUntil.Time.After(until) {
-		if automatic {
-			return receipt, service.ErrDetectionProtected
-		}
-		until = currentUntil.Time
 	}
 	changed, err := setTempUnschedulable(ctx, client, proof.AccountID, until, reason)
 	if err != nil {
@@ -419,7 +443,7 @@ func (r *channelDetectionCoordinator) applyDetectionConfirmation(ctx context.Con
 	if err := enqueueTempUnschedulable(ctx, client, proof.AccountID); err != nil {
 		return receipt, err
 	}
-	if grant && changed && cooldownEnd.After(now) {
+	if grant && changed && cooldownEnd.After(now) && (!group.ProfitControlEnabled || group.PeakMultiplierAt(pricingAt) == group.PeakMultiplierAt(now)) {
 		if _, err := client.ExecContext(ctx, `UPDATE settings SET value=jsonb_set(value::jsonb,
 			ARRAY['proofs', $1::text, 'recheck_until'], to_jsonb($2::timestamptz))::text, updated_at = clock_timestamp()
 			WHERE key = $3`, groupID, until, service.SettingKeyChannelDetectionLatest); err != nil {
@@ -471,6 +495,89 @@ func lockDetectionMembershipGroups(ctx context.Context, client *dbent.Client, ac
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+func lockDetectionPricing(ctx context.Context, client *dbent.Client, groupIDs []int64) (*service.DetectionProfitPricing, error) {
+	if len(groupIDs) == 0 {
+		return nil, nil
+	}
+	// Walk Claude fallbacks backwards, then add one invalid-request hop:
+	// only the original API key's group can initiate that retry. UNION stops
+	// legacy cycles. An inactive intermediate may still lead to a live entry.
+	// Rate upserts acquire FOR SHARE via lockLiveGroups, so upgrade in ID
+	// order before reading overrides in a fresh statement snapshot. BindGroups
+	// may already hold that share lock while waiting for our membership rows.
+	// Skip contested locks and reject the entire snapshot if any row is missing.
+	rows, err := client.QueryContext(ctx, `
+		WITH RECURSIVE claude_routes(destination, source) AS (
+			SELECT id, id FROM groups WHERE id = ANY($1)
+			UNION
+			SELECT r.destination, g.id FROM claude_routes r JOIN groups g ON g.fallback_group_id = r.source
+			WHERE g.deleted_at IS NULL AND g.claude_code_only
+		), routes(destination, source) AS (
+			SELECT destination, source FROM claude_routes
+			UNION
+			SELECT r.destination, g.id FROM claude_routes r JOIN groups g ON g.fallback_group_id_on_invalid_request = r.source
+			WHERE g.deleted_at IS NULL
+		)
+		SELECT r.destination, g.id, g.status, g.rate_multiplier, g.subscription_type,
+			g.peak_rate_enabled, g.peak_start, g.peak_end, g.peak_rate_multiplier,
+			(SELECT count(*) FROM routes)
+		FROM routes r JOIN groups g ON g.id = r.source
+		ORDER BY g.id FOR NO KEY UPDATE OF g SKIP LOCKED`, pq.Array(groupIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	pricing := &service.DetectionProfitPricing{FallbackSources: make(map[int64][]*service.Group)}
+	var billingIDs []int64
+	var locked, expected int
+	for rows.Next() {
+		var id int64
+		var billing service.Group
+		if err := rows.Scan(&id, &billing.ID, &billing.Status, &billing.RateMultiplier, &billing.SubscriptionType,
+			&billing.PeakRateEnabled, &billing.PeakStart, &billing.PeakEnd, &billing.PeakRateMultiplier, &expected); err != nil {
+			return nil, err
+		}
+		locked++
+		if !billing.IsActive() {
+			continue
+		}
+		if billing.ID != id {
+			pricing.FallbackSources[id] = append(pricing.FallbackSources[id], &billing)
+		}
+		billingIDs = append(billingIDs, billing.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if locked == 0 || locked != expected {
+		return nil, service.ErrDetectionChanged
+	}
+	pricing.UserRates, err = detectionUserRates(ctx, client, slices.Compact(billingIDs))
+	return pricing, err
+}
+
+func detectionUserRates(ctx context.Context, client *dbent.Client, groupIDs []int64) (map[int64][]float64, error) {
+	rows, err := client.QueryContext(ctx, `
+		SELECT DISTINCT r.group_id, r.rate_multiplier
+		FROM user_group_rate_multipliers r JOIN users u ON u.id = r.user_id
+		WHERE r.group_id = ANY($1) AND r.rate_multiplier IS NOT NULL
+			AND u.deleted_at IS NULL AND u.status = $2`, pq.Array(groupIDs), service.StatusActive)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	rates := make(map[int64][]float64)
+	for rows.Next() {
+		var id int64
+		var rate float64
+		if err := rows.Scan(&id, &rate); err != nil {
+			return nil, err
+		}
+		rates[id] = append(rates[id], rate)
+	}
+	return rates, rows.Err()
 }
 
 func lockDetectionMemberships(ctx context.Context, client *dbent.Client, accountID int64) error {

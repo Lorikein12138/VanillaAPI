@@ -21,6 +21,10 @@ import (
 // POST /v1/images/generations
 // POST /v1/images/edits
 func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
+	h.images(c, false)
+}
+
+func (h *OpenAIGatewayHandler) images(c *gin.Context, localTask bool) {
 	streamStarted := false
 	defer h.recoverResponsesPanic(c, &streamStarted)
 
@@ -73,6 +77,13 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
+	if localTask {
+		if parsed.RequiresImageTasks {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "This model requires the direct image endpoint")
+			return
+		}
+		parsed.SyncOnly = true
+	}
 	requestModel := parsed.Model
 	ensureCompositeTargetPlatform(c, apiKey, requestModel)
 	clientRequestModel := clientRequestedModel(c, requestModel)
@@ -115,6 +126,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(parsed.Stream, false)))
 
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
+	requiredCapability := parsed.RequiredCapabilityForModel(channelMapping.MappedModel)
 
 	if h.errorPassthroughService != nil {
 		service.BindErrorPassthroughService(c, h.errorPassthroughService)
@@ -143,22 +155,22 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		return
 	}
 
-	// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
-	inflightDone, inflightErr := reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{Model: routingModel, BodyBytes: len(body), Kind: service.InflightEstimateImage, Units: parsed.N})
-	if inflightErr != nil {
-		status, code, message, retryAfter := billingErrorDetails(inflightErr)
-		if retryAfter > 0 {
-			c.Header("Retry-After", strconv.Itoa(retryAfter))
+	var inflightDone func()
+	defer func() {
+		if inflightDone != nil {
+			inflightDone()
 		}
-		h.handleStreamingAwareError(c, status, code, message, streamStarted)
-		return
-	}
-	defer inflightDone()
+	}()
 
 	sessionHash := h.gatewayService.GenerateExplicitSessionHash(c, body)
 	adaptiveCtx := service.WithAdaptiveImageInput(c.Request.Context(), body, parsed)
 	requestCtx := service.WithOpenAIImageSizeRouting(service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(adaptiveCtx)), parsed.Size)
 
+	selectionModel := routingModel
+	if parsed.RequiresImageTasks || channelMapping.Mapped {
+		requestCtx = service.WithMediaChannelMapping(requestCtx, routingModel, channelMapping)
+		selectionModel = channelMapping.MappedModel
+	}
 	maxAccountSwitches := h.maxAccountSwitches
 	switchCount := 0
 	profitVetoCount := 0
@@ -176,9 +188,9 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 			requestCtx,
 			apiKey.GroupID,
 			sessionHash,
-			routingModel,
+			selectionModel,
 			failedAccountIDs,
-			parsed.RequiredCapabilityForModel(channelMapping.MappedModel),
+			requiredCapability,
 		)
 		if err != nil {
 			if failoverClientGone(c) {
@@ -194,7 +206,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
 			if len(failedAccountIDs) == 0 {
-				if tier, unsupported := h.gatewayService.OpenAIImageSizeTierUnsupported(c.Request.Context(), apiKey.GroupID, routingModel, parsed.Size, "", parsed.RequiredCapabilityForModel(channelMapping.MappedModel)); unsupported {
+				if tier, unsupported := h.gatewayService.OpenAIImageSizeTierUnsupported(requestCtx, apiKey.GroupID, selectionModel, parsed.Size, "", requiredCapability); unsupported {
 					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 					h.handleStreamingAwareError(c, http.StatusBadRequest, "invalid_request_error", service.OpenAIImageSizeTierUnsupportedMessage(parsed.Size, tier), streamStarted)
 					return
@@ -261,6 +273,50 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 		}
 
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
+
+		native := !parsed.SyncOnly && account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityImageTasks)
+		if native || parsed.RequiresImageTasks {
+			if native {
+				quote, quoteErr := h.gatewayService.QuoteMedia(requestCtx, apiKey, account, routingModel, parsed, 0)
+				if quoteErr == nil {
+					if accountReleaseFunc != nil {
+						defer accountReleaseFunc()
+					}
+					if inflightDone != nil {
+						inflightDone()
+						inflightDone = nil
+					}
+					stopJSONKeepalive()
+					h.createMedia(requestCtx, c, apiKey, account, quote, parsed, body)
+					return
+				}
+			}
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+			if !recordOpenAIProfitVeto(failedAccountIDs, account.ID, &profitVetoCount) {
+				h.handleOpenAIProfitVetoExhausted(c, streamStarted, reqLog, profitVetoCount)
+				return
+			}
+			continue
+		}
+		if inflightDone == nil {
+			// 余额模式在途预留（与计费同口径估算；计费任务扣减余额缓存后才释放）。
+			var inflightErr error
+			inflightDone, inflightErr = reserveInflightBalance(c, h.billingCacheService, h.gatewayService, apiKey, subscription, service.InflightEstimateRequest{Model: routingModel, BodyBytes: len(body), Kind: service.InflightEstimateImage, Units: parsed.N})
+			if inflightErr != nil {
+				if accountReleaseFunc != nil {
+					accountReleaseFunc()
+				}
+				status, code, message, retryAfter := billingErrorDetails(inflightErr)
+				if retryAfter > 0 {
+					c.Header("Retry-After", strconv.Itoa(retryAfter))
+				}
+				h.handleStreamingAwareError(c, status, code, message, streamStarted)
+				return
+			}
+
+		}
 		if !parsed.Stream && !jsonKeepaliveStarted {
 			stopJSONKeepalive = service.StartOpenAIImagesJSONKeepalive(c, h.openAIImagesJSONKeepaliveInterval())
 			jsonKeepaliveStarted = true
@@ -363,7 +419,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}

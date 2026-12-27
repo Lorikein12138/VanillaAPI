@@ -859,6 +859,10 @@ export default {
         imageSizeTiersDesc:
           '限制本账号承接的生图尺寸档位：最长边 ≤1024 为 1K，≤2048 为 2K，更大归入 4K 调度档。指定尺寸的请求只会调度到允许该档位的账号。未传尺寸或使用 auto 时，优先调度到不限档位的账号，再依次选择允许 4K、2K、1K 的账号。全选即不限，对 Images 接口和 Responses 生图工具生效。',
         imageSizeTiersAtLeastOne: '至少保留一个档位',
+        audioSpeech: "语音合成与音乐生成",
+        audioSpeechDesc: "启用 /v1/audio/speech 和任务查询。请在渠道按模型设置语音每秒价格或音乐每次价格。",
+        imageTasks: "上游异步图片任务",
+        imageTasksDesc: "使用上游图片生成和编辑接口提交任务，通过 /v1/tasks/:task_no 查询结果，按实际产出张数计费。",
         videoGenerations: "通用视频生成",
         videoGenerationsDesc: "启用兼容上游的 /v1/video/generations 和任务状态、事件接口。连接测试仅查询 /v1/models，渠道主动探测不可用。",
         videoGenerationsTestHint: "仅查询上游模型列表（GET /v1/models），不发送生成请求。",
@@ -1219,7 +1223,7 @@ export default {
 	  autoPauseThresholdHint: '留空或填 0 表示使用全局默认阈值（在运维设置中配置）；填具体值则覆盖全局默认。达到阈值后仅在调度时跳过账号，不修改 schedulable。',
 	  autoPause5hDisabled: '禁用 5h 自动暂停',
 	  autoPause7dDisabled: '禁用 7d 自动暂停',
-	  autoPauseDisabledHint: '开启后该账号永不进入自动暂停（即使全局默认阈值已配置）。',
+	  autoPauseDisabledHint: '开启后该账号不会因对应的 5h/7d 用量窗口自动暂停（同时作用于平台自动停调阈值和 OpenAI 配额自动暂停）；其他限流或错误仍可能触发临时不可调度。',
 	  claudeResetCredits: {
 	    count: '次数',
 	    countTooltipLoad: '点击查询 Claude 剩余重置次数（只读，不会消耗）',

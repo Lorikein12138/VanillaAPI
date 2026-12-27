@@ -426,7 +426,7 @@ const uploadAudioDataURL = ref('')
 const uploadAudioName = ref('')
 const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
-const isCompatibleVideoAccount = computed(() => props.account?.extra?.openai_video_generations_enabled === true)
+const isCompatibleVideoAccount = computed(() => props.account?.extra?.openai_video_generations_enabled === true || props.account?.extra?.openai_audio_speech_enabled === true || props.account?.extra?.openai_image_tasks_enabled === true)
 const isOpenAIAccount = computed(() => !isCompatibleVideoAccount.value && props.account?.platform === 'openai')
 const isGrokAccount = computed(() => !isCompatibleVideoAccount.value && props.account?.platform === 'grok')
 const openAITestModeOptions = computed(() => [
