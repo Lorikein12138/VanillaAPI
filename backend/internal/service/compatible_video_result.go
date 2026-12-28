@@ -4,16 +4,63 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
+
+// A malformed output may still carry an unambiguous pollable identity. Never
+// recover the actual result, any duplicate task number, or a duplicate parent.
+type duplicateVideoSpecError struct {
+	taskID     string
+	completed  bool
+	failed     bool
+	incomplete bool
+}
+
+func (*duplicateVideoSpecError) Error() string { return "duplicate video specification" }
+
+func videoSpecPending(id string) gin.H {
+	return gin.H{"task_no": id, "poll_url": "/v1/tasks/" + id, "status": "pending", "warning": "video_output_spec_pending_verification"}
+}
+
+var errVideoSpecPending = errors.New("video output specification pending verification")
+
+func videoSpecFailed(c *gin.Context, id string) (*OpenAIForwardResult, error) {
+	if c != nil {
+		c.JSON(http.StatusOK, gin.H{"task_no": id, "status": "failed", "error_code": "video_output_spec_unverified"})
+	}
+	return &OpenAIForwardResult{}, nil
+}
+
+// A confirmed but unpriceable result may be corrected by the next GET.
+// Only fresh conflicting evidence on a pending task can expire the hold.
+// Ordinary pending responses and transport errors use the existing recovery path.
+func (s *AudioTaskService) handleVideoSpecConflict(ctx context.Context, c *gin.Context, t *VideoTask) (*OpenAIForwardResult, error) {
+	if t.State != audioPending {
+		return nil, errVideoConflict
+	}
+	if GrokVideoE2EDuration(t.Snapshot.Quote.CreatedAt, time.Now()) >= 24*time.Hour {
+		if err := s.ObserveVideo(ctx, t, VideoObservation{Failed: true, InvalidSpec: true}); err != nil {
+			return nil, err
+		}
+		return videoSpecFailed(c, t.PublicID)
+	}
+	if c == nil {
+		return nil, errVideoSpecPending
+	}
+	c.JSON(http.StatusAccepted, videoSpecPending(t.PublicID))
+	return &OpenAIForwardResult{}, nil
+}
 
 // Reject duplicate object members before interpreting or relaying a result, so
 // all consumers use exactly the same task IDs, status and artifacts.
@@ -23,6 +70,9 @@ func canonicalCompatibleVideoJSON(body []byte) ([]byte, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.UseNumber()
+	duplicateSpec := false
+	var taskID string
+	ambiguousID := false
 	var read func(int) (any, error)
 	read = func(depth int) (any, error) {
 		if depth > 64 {
@@ -45,11 +95,23 @@ func canonicalCompatibleVideoJSON(body []byte) ([]byte, error) {
 					return nil, errVideoConflict
 				}
 				if _, ok = object[key]; ok {
-					return nil, errVideoConflict
+					switch key {
+					case "resolution", "size", "width", "height", "duration", "duration_seconds":
+						duplicateSpec = true
+					default:
+						return nil, errVideoConflict
+					}
 				}
 				value, err := read(depth + 1)
 				if err != nil {
 					return nil, err
+				}
+				if key == "task_no" && value != nil {
+					id, valid := value.(string)
+					if !valid || !isSafeUpstreamPathSegment(id) || taskID != "" && id != taskID {
+						ambiguousID = true
+					}
+					taskID = id
 				}
 				object[key] = value
 			}
@@ -77,6 +139,20 @@ func canonicalCompatibleVideoJSON(body []byte) ([]byte, error) {
 	if _, ok := value.(map[string]any); !ok {
 		return nil, errVideoConflict
 	}
+	if duplicateSpec {
+		id := compatibleVideoID(body)
+		if ambiguousID || taskID != id {
+			return nil, errVideoConflict
+		}
+		status := gjson.GetBytes(body, "status").String()
+		duplicate := &duplicateVideoSpecError{taskID: id, completed: status == "succeeded", incomplete: compatibleVideoIncomplete(body)}
+		if compatibleVideoFailureStatus(status) {
+			// Only definitive, artifact-free failure can release a hold.
+			empty, obsErr := compatibleVideoObservation(body, id, false)
+			duplicate.failed = obsErr == nil && empty.Failed
+		}
+		return nil, duplicate
+	}
 	return json.Marshal(value)
 }
 
@@ -91,9 +167,27 @@ func compatibleVideoArtifact(raw string) bool {
 	return err == nil && u.User == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http")
 }
 
-func compatibleOutputSpec(v gjson.Result, fallback gjson.Result) VideoOutputSpec {
+// Old snapshots must reproduce the original observation exactly, including
+// unknown tiers and the absence of separate width/height fields.
+func legacyCompatibleResolution(raw string) (string, bool) {
+	if strings.Contains(raw, "×") {
+		return "", false
+	}
+	if width, height, ok := strings.Cut(strings.ToLower(strings.TrimSpace(raw)), "x"); ok {
+		w, e1 := strconv.Atoi(width)
+		h, e2 := strconv.Atoi(height)
+		if e1 != nil || e2 != nil || w <= 0 || h <= 0 {
+			return "", false
+		}
+		raw = strconv.Itoa(min(w, h))
+	}
+	res, ok := LookupVideoBillingResolution(raw)
+	return res, ok && !customVideoResolution(res)
+}
+
+func compatibleOutputSpec(strict bool, root gjson.Result, nodes ...gjson.Result) VideoOutputSpec {
 	var spec VideoOutputSpec
-	for _, node := range []gjson.Result{v, fallback} {
+	for _, node := range nodes {
 		for _, name := range []string{"duration", "duration_seconds"} {
 			value := node.Get(name)
 			if !value.Exists() {
@@ -107,18 +201,38 @@ func compatibleOutputSpec(v gjson.Result, fallback gjson.Result) VideoOutputSpec
 			}
 			spec.DurationSeconds = n
 		}
+		if strict {
+			continue
+		}
 		for _, name := range []string{"resolution", "size"} {
-			value := node.Get(name)
-			if !value.Exists() {
-				continue
+			if value := node.Get(name); value.Exists() {
+				r, ok := legacyCompatibleResolution(value.String())
+				if !ok || spec.Resolution != "" && spec.Resolution != r {
+					spec.InvalidSpec = true
+					spec.Resolution = ""
+					return spec
+				}
+				spec.Resolution = r
 			}
-			r, ok := compatibleVideoResolution(value.String())
-			if !ok || spec.Resolution != "" && spec.Resolution != r {
+		}
+	}
+	if !strict {
+		return spec
+	}
+	for _, node := range append(nodes, root) {
+		size := compatibleVideoSize{resolution: spec.Resolution}
+		for _, name := range []string{"resolution", "size", "width", "height"} {
+			value := node.Get(name)
+			if value.Exists() && !size.add(name, value) {
 				spec.InvalidSpec = true
 				spec.Resolution = ""
 				return spec
 			}
-			spec.Resolution = r
+		}
+		var ok bool
+		if spec.Resolution, ok = size.resolve(); !ok {
+			spec.InvalidSpec = true
+			return spec
 		}
 	}
 	return spec
@@ -138,6 +252,10 @@ func compatibleVideoSuccessfulOutput(v gjson.Result) bool {
 }
 
 func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoObservation, error) {
+	return compatibleVideoObservationForSnapshot(body, rawID, create, true)
+}
+
+func compatibleVideoObservationForSnapshot(body []byte, rawID string, create, strict bool) (VideoObservation, error) {
 	var o VideoObservation
 	v := gjson.ParseBytes(body)
 	if !gjson.ValidBytes(body) || !v.IsObject() {
@@ -177,7 +295,7 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 				return o, errVideoConflict
 			}
 			allowed[u.String()] = true
-			outputs = append(outputs, compatibleOutputSpec(item, output))
+			outputs = append(outputs, compatibleOutputSpec(strict, v, item, output))
 		}
 	}
 	single := output.Get("video_url")
@@ -186,7 +304,7 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 			return o, errVideoConflict
 		}
 		allowed[single.String()] = true
-		outputs = append(outputs, compatibleOutputSpec(output, gjson.Result{}))
+		outputs = append(outputs, compatibleOutputSpec(strict, v, output))
 	}
 	if len(outputs) > 0 && !compatibleVideoSuccessfulOutput(output) {
 		return o, errVideoConflict
@@ -256,6 +374,10 @@ func compatibleVideoObservation(body []byte, rawID string, create bool) (VideoOb
 // Event payload is untrusted. Admit only the documented structured snapshot
 // fields and validate result-bearing fields against the settled status.
 func validateCompatibleVideoEvents(events, status []byte, o VideoObservation) error {
+	return validateCompatibleVideoSnapshotEvents(events, status, o, true)
+}
+
+func validateCompatibleVideoSnapshotEvents(events, status []byte, o VideoObservation, strict bool) error {
 	v := gjson.ParseBytes(events)
 	if !gjson.ValidBytes(events) || !v.IsObject() {
 		return errVideoConflict
@@ -268,19 +390,20 @@ func validateCompatibleVideoEvents(events, status []byte, o VideoObservation) er
 	output := authoritative.Get("output")
 	allowed := map[string]VideoOutputSpec{}
 	if u := output.Get("video_url").String(); u != "" {
-		allowed[u] = compatibleOutputSpec(output, gjson.Result{})
+		allowed[u] = compatibleOutputSpec(strict, authoritative, output)
 	}
 	for _, item := range output.Get("videos").Array() {
 		if u := item.Get("url").String(); u != "" {
-			allowed[u] = compatibleOutputSpec(item, output)
+			allowed[u] = compatibleOutputSpec(strict, authoritative, item, output)
 		}
 	}
-	validator := compatibleVideoEventValidator{observation: o, outputs: allowed, status: authoritative.Get("status").String()}
+	validator := compatibleVideoEventValidator{observation: o, outputs: allowed, status: authoritative.Get("status").String(), strict: strict}
 	_, err := validator.validate(v, false)
 	return err
 }
 
 type compatibleVideoEventValidator struct {
+	strict      bool
 	observation VideoObservation
 	outputs     map[string]VideoOutputSpec
 	status      string
@@ -295,7 +418,7 @@ func (v compatibleVideoEventValidator) validate(node gjson.Result, terminal bool
 	}
 	eventType := node.Get("event_type").String()
 	terminal = terminal || eventType == "completed" || eventType == "succeeded" || node.Get("status").String() == "succeeded"
-	spec := compatibleOutputSpec(node, gjson.Result{})
+	spec := compatibleOutputSpec(v.strict, gjson.Result{}, node)
 	if spec.InvalidSpec {
 		return false, errVideoConflict
 	}
@@ -337,6 +460,8 @@ func (v compatibleVideoEventValidator) validate(node gjson.Result, terminal bool
 			child, err := v.validate(value, terminal)
 			hasResult = hasResult || child
 			return err == nil
+		case "width", "height":
+			return v.strict
 		case "url", "video_url", "duration", "duration_seconds", "resolution", "size":
 			return true // validated above, including presence and types
 		case "status":
@@ -556,6 +681,10 @@ func (s *AudioTaskService) DeliverCompatibleVideoCreate(ctx context.Context, c *
 			}
 		}
 		if err = s.ObserveVideo(ctx, task, observation); err != nil {
+			if raw != "" && err == errVideoSpecPending {
+				c.JSON(http.StatusOK, videoSpecPending(task.PublicID))
+				return nil
+			}
 			if raw == "" {
 				s.MarkVideoUnknownAfterError(ctx, task, raw, err)
 			}

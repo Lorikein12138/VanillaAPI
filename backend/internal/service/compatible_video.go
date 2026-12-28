@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -132,22 +133,47 @@ func compatibleVideoInteger(raw json.RawMessage) (int, error) {
 	return int(v), nil
 }
 
-// The wire body retains provider-specific fields and aliases. Conflicting
-// aliases and duplicate fields cannot establish a reliable pricing contract.
-func compatibleVideoResolution(raw string) (string, bool) {
-	if resolution, ok := LookupVideoBillingResolution(raw); ok {
-		return resolution, true
+// Parse the same resolution aliases in a request and each completed output.
+// Keep numbers in their wire representation to reject fractions and exponents.
+type compatibleVideoSize struct {
+	resolution    string
+	width, height int
+}
+
+func (s *compatibleVideoSize) add(name string, value gjson.Result) bool {
+	raw := value.Raw
+	if value.Type == gjson.String {
+		raw = value.Str
+	} else if value.Type != gjson.Number {
+		return false
 	}
-	width, height, ok := strings.Cut(strings.ToLower(strings.TrimSpace(raw)), "x")
-	if !ok {
+	if name == "width" || name == "height" {
+		n, ok := videoPixels(strings.TrimSpace(raw))
+		if name == "width" {
+			s.width = n
+		} else {
+			s.height = n
+		}
+		return ok
+	}
+	r, ok := LookupVideoBillingResolution(raw)
+	if !ok || s.resolution != "" && s.resolution != r {
+		return false
+	}
+	s.resolution = r
+	return true
+}
+
+func (s compatibleVideoSize) resolve() (string, bool) {
+	if s.width == 0 && s.height == 0 {
+		return s.resolution, true
+	}
+	short := min(s.width, s.height)
+	r := strconv.Itoa(short) + "p"
+	if short == 0 || s.resolution != "" && s.resolution != r {
 		return "", false
 	}
-	w, e1 := strconv.Atoi(width)
-	h, e2 := strconv.Atoi(height)
-	if e1 != nil || e2 != nil || w <= 0 || h <= 0 {
-		return "", false
-	}
-	return LookupVideoBillingResolution(strconv.Itoa(min(w, h)))
+	return r, true
 }
 
 func parseCompatibleVideoSpec(contentType string, body []byte) (VideoPricingInput, error) {
@@ -162,6 +188,7 @@ func parseCompatibleVideoSpec(contentType string, body []byte) (VideoPricingInpu
 		return input, fmt.Errorf("video generations requires a JSON object")
 	}
 	seen := map[string]bool{}
+	var size compatibleVideoSize
 	for d.More() {
 		key, err := d.Token()
 		if err != nil {
@@ -190,16 +217,10 @@ func parseCompatibleVideoSpec(contentType string, body []byte) (VideoPricingInpu
 				return input, fmt.Errorf("invalid or conflicting video duration")
 			}
 			input.DurationSeconds = v
-		case "size", "resolution":
-			var value string
-			if json.Unmarshal(raw, &value) != nil {
-				return input, fmt.Errorf("invalid video resolution")
-			}
-			v, ok := compatibleVideoResolution(value)
-			if !ok || input.Resolution != "" && input.Resolution != v {
+		case "size", "resolution", "width", "height":
+			if !size.add(name, gjson.ParseBytes(raw)) {
 				return input, fmt.Errorf("invalid or conflicting video resolution")
 			}
-			input.Resolution = v
 		case "n", "count":
 			v, err := compatibleVideoInteger(raw)
 			other := "n"
@@ -215,6 +236,11 @@ func parseCompatibleVideoSpec(contentType string, body []byte) (VideoPricingInpu
 	if input.Model == "" {
 		return input, fmt.Errorf("model is required")
 	}
+	resolution, ok := size.resolve()
+	if !ok {
+		return input, fmt.Errorf("invalid or conflicting video resolution")
+	}
+	input.Resolution = resolution
 	return input, nil
 }
 
@@ -318,9 +344,26 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 		return nil, errVideoConflict
 	}
 	if endpoint != CompatibleVideoCreate {
+		strict := task.Snapshot.Video.Quote.StrictResolution
+		if o := task.Snapshot.Video.Observation; strict && o != nil && o.Failed && o.InvalidSpec {
+			return videoSpecFailed(c, task.PublicID)
+		}
 		statusBody, statusResponse, err := s.compatibleVideoGET(ctx, account, base, key, "/v1/tasks/"+task.UpstreamID)
 		if err != nil {
-			return nil, err
+			var duplicate *duplicateVideoSpecError
+			if !strict || !errors.As(err, &duplicate) || duplicate.taskID != "" && duplicate.taskID != task.UpstreamID {
+				return nil, err
+			}
+			if duplicate.completed {
+				return s.audioTasks.handleVideoSpecConflict(ctx, c, task)
+			}
+			if !duplicate.failed {
+				return nil, err
+			}
+			statusBody, err = json.Marshal(gin.H{"task_no": task.UpstreamID, "status": "failed"})
+			if err != nil {
+				return nil, err
+			}
 		}
 		if statusResponse.StatusCode != http.StatusOK {
 			if c == nil {
@@ -333,7 +376,7 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 		if err != nil {
 			return nil, err
 		}
-		observation, err := compatibleVideoObservation(statusBody, task.UpstreamID, false)
+		observation, err := compatibleVideoObservationForSnapshot(statusBody, task.UpstreamID, false, strict)
 		if err != nil {
 			return nil, err
 		}
@@ -344,6 +387,9 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 			}
 		}
 		if err = s.audioTasks.ObserveVideo(ctx, task, observation); err != nil {
+			if errors.Is(err, errVideoSpecPending) {
+				return s.audioTasks.handleVideoSpecConflict(ctx, c, task)
+			}
 			return nil, err
 		}
 		response := statusResponse
@@ -355,7 +401,7 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 			if response.StatusCode != http.StatusOK {
 				return nil, errVideoConflict
 			}
-			if err = validateCompatibleVideoEvents(responseBody, statusBody, observation); err != nil {
+			if err = validateCompatibleVideoSnapshotEvents(responseBody, statusBody, observation, strict); err != nil {
 				return nil, err
 			}
 			responseBody, err = rewriteCompatibleVideoBody(responseBody, task.UpstreamID, task.PublicID)
@@ -434,6 +480,19 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 		return nil, unknownVideoCreateOutcome(quote, response, nil, "unreadable response")
 	}
 	responseBody, err = canonicalCompatibleVideoJSON(responseBody)
+	var duplicate *duplicateVideoSpecError
+	if errors.As(err, &duplicate) && duplicate.taskID != "" {
+		// Recover only safe protocol metadata. The duplicate fields never
+		// reach the caller, the observation ledger or the cost calculator.
+		metadata := videoSpecPending(duplicate.taskID)
+		switch {
+		case response.StatusCode == http.StatusGatewayTimeout && duplicate.incomplete:
+			metadata["error_code"] = "task_incomplete"
+		case response.StatusCode < 300 && duplicate.failed:
+			metadata = gin.H{"task_no": duplicate.taskID, "status": "failed"}
+		}
+		responseBody, err = json.Marshal(metadata)
+	}
 	if err != nil {
 		return nil, unknownVideoCreateOutcome(quote, response, nil, "invalid response JSON")
 	}

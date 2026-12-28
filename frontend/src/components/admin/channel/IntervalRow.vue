@@ -69,6 +69,22 @@
       </div>
     </template>
 
+    <template v-else-if="mode === 'video'">
+      <label class="min-w-0 flex-1 text-xs text-gray-400">
+        {{ t('admin.channels.form.videoResolution') }}
+        <input :value="interval.tier_label"
+          @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
+          type="text" class="input mt-0.5 text-xs" placeholder="704p / 1408×704" />
+      </label>
+      <label class="min-w-0 flex-1 text-xs text-gray-400">
+        {{ t('admin.channels.form.perSecondPrice') }}
+        <span class="text-gray-300">{{ priceSymbol }} {{ t('modelPlaza.table.perUnitSecond') }}</span>
+        <input :value="interval.per_request_price"
+          @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
+          type="number" step="any" min="0" class="input mt-0.5 text-xs" />
+      </label>
+    </template>
+
     <!-- Per-request / Image mode: tier label + context range + price -->
     <template v-else>
       <div class="w-24">

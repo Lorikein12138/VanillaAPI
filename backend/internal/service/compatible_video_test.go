@@ -3,11 +3,13 @@
 package service
 
 import (
-	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/require"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCompatibleVideoProtocol(t *testing.T) {
@@ -366,4 +368,128 @@ func TestCompatibleVideoExtendedResolutionDoesNotUseNativeFallback(t *testing.T)
 	require.NoError(t, err)
 	require.True(t, price.Explicit)
 	require.Equal(t, .7, price.UnitPrice)
+}
+
+func TestCompatibleVideoCustomResolution(t *testing.T) {
+	for _, fields := range []string{`"resolution":704`, `"resolution":"704P"`, `"size":"1256x704"`, `"size":"704 × 1256"`, `"width":704,"height":"1256","resolution":"704"`} {
+		t.Run(fields, func(t *testing.T) {
+			input, err := parseCompatibleVideoSpec("application/json", []byte(`{"model":"video",`+fields+`}`))
+			require.NoError(t, err)
+			require.Equal(t, "704p", input.Resolution)
+			o, err := compatibleVideoObservation([]byte(`{"status":"succeeded","output":{"video_url":"https://result.test/file",`+fields+`}}`), "", false)
+			require.NoError(t, err)
+			require.False(t, o.InvalidSpec)
+			require.Equal(t, "704p", o.Resolution)
+			o, err = compatibleVideoObservation([]byte(`{"status":"succeeded","output":{"video_url":"https://result.test/file"},`+fields+`}`), "", false)
+			require.NoError(t, err)
+			require.False(t, o.InvalidSpec)
+			require.Equal(t, "704p", o.Resolution)
+		})
+	}
+	for _, fields := range []string{`"resolution":0`, `"resolution":1.2`, `"resolution":704.0`, `"resolution":1e3`, `"resolution":"0704p"`, `"resolution":"-1"`, `"resolution":"10pp"`, `"resolution":1000000000`, `"width":704`, `"height":"704p","width":1256`, `"size":"704x0"`, `"resolution":704,"width":928,"height":1536`} {
+		_, err := parseCompatibleVideoSpec("application/json", []byte(`{"model":"video",`+fields+`}`))
+		require.Error(t, err, fields)
+	}
+	for _, value := range []string{"704p", "1280x720"} {
+		_, ok := lookupNativeVideoBillingResolution(value)
+		require.False(t, ok)
+	}
+	for _, field := range []string{"resolution", "size", "width", "height"} {
+		duplicate := `"` + field + `":704,"` + field + `":928`
+		_, err := parseCompatibleVideoSpec("application/json", []byte(`{"model":"video",`+duplicate+`}`))
+		require.ErrorContains(t, err, "duplicate video field")
+		_, err = canonicalCompatibleVideoJSON([]byte(`{"status":"succeeded","output":{"videos":[{"url":"https://result.test/file",` + duplicate + `}]}}`))
+		require.Error(t, err)
+	}
+}
+
+func TestCompatibleVideoCustomPricing(t *testing.T) {
+	billing := &BillingService{}
+	card := &ChannelModelPricing{BillingMode: BillingModeVideo, PerRequestPrice: new(.01), VideoRequestPriceTiers: []VideoRequestPriceTier{{PerRequestPrice: new(.02), MaxDurationSeconds: new(2)}}}
+	for _, resolution := range []string{"672", "704", "928", "1536", "999999999"} {
+		card.Intervals = append(card.Intervals, PricingInterval{TierLabel: resolution, PerRequestPrice: new(.3)})
+		card.VideoRequestPriceTiers = append(card.VideoRequestPriceTiers, VideoRequestPriceTier{Resolution: resolution + "P", MinDurationSeconds: 2, MaxDurationSeconds: new(5), PerRequestPrice: new(.9)})
+	}
+	prices := videoSecondPrices(card, "704p")
+	for _, resolution := range []string{"672p", "704p", "928p", "1536p", "999999999p"} {
+		require.Equal(t, .3, prices[resolution])
+		for duration, unit := range map[int]string{2: VideoPricingUnitPerSecond, 3: VideoPricingUnitPerRequest, 5: VideoPricingUnitPerRequest, 6: VideoPricingUnitPerSecond} {
+			selection := SelectVideoCardPricing(card, VideoPricingInput{Resolution: resolution, DurationSeconds: duration}, PricingSourceChannel)
+			require.True(t, selection.Matched)
+			require.Equal(t, unit, selection.Unit)
+			require.Greater(t, selection.UnitPrice, .02)
+		}
+	}
+	g := &Group{VideoPrice480P: new(.001)}
+	for _, duration := range []int{1, 4, 10} {
+		selection, err := billing.selectVideoPricingForEndpoint(t.Context(), VideoPricingInput{Resolution: "888p", Model: "video", DurationSeconds: duration}, g, card, CompatibleVideoCreate)
+		require.True(t, err != nil || !selection.Explicit)
+	}
+	out, _, _ := billing.plazaVideoPricing(t.Context(), g, []videoPricingCandidate{{model: "video", channel: card}}, CompatibleVideoCreate)
+	for _, res := range []string{"672p", "704p", "928p", "1536p"} {
+		require.Equal(t, .3, videoSecondPrices(out, res)[res])
+		require.Equal(t, &VideoRequestPriceTier{Resolution: res, MinDurationSeconds: 2, MaxDurationSeconds: new(5), PerRequestPrice: new(.9)}, matchVideoRequestPriceTier(out.VideoRequestPriceTiers, res, 5))
+	}
+	_, err := normalizeVideoRequestPriceTiers(BillingModeVideo, []VideoRequestPriceTier{{Resolution: "704p", PerRequestPrice: new(.1)}, {Resolution: "1256x704", PerRequestPrice: new(.1)}})
+	require.ErrorContains(t, err, "overlapping")
+	require.Error(t, ValidateIntervals([]PricingInterval{{TierLabel: "704", PerRequestPrice: new(.1)}, {TierLabel: "704p", PerRequestPrice: new(.2)}}, BillingModeVideo))
+}
+
+func TestCompatibleVideoCustomOmittedResolution(t *testing.T) {
+	billing := &BillingService{}
+	card := &ChannelModelPricing{BillingMode: BillingModeVideo, VideoRequestPriceTiers: []VideoRequestPriceTier{
+		{PerRequestPrice: new(.1)}, {Resolution: "928p", PerRequestPrice: new(.4)},
+	}}
+	input := VideoPricingInput{Model: "alias", DurationSeconds: 5}
+	_, err := billing.selectVideoPricingForEndpoint(t.Context(), input, nil, card, CompatibleVideoCreate)
+	require.ErrorIs(t, err, ErrVideoPriceNotFound)
+	card.VideoRequestPriceTiers = card.VideoRequestPriceTiers[:1]
+	group := &Group{VideoModelPrices: map[string]map[string]float64{"alias": {"704p": .2}, "other": {"672p": .3}}}
+	_, err = billing.selectVideoPricingForEndpoint(t.Context(), input, group, card, CompatibleVideoCreate)
+	require.ErrorIs(t, err, ErrVideoPriceNotFound)
+	out, _, _ := billing.plazaVideoPricing(t.Context(), group, []videoPricingCandidate{{model: "alias", channel: card}}, CompatibleVideoCreate)
+	require.Equal(t, []PricingInterval{{TierLabel: "704p", PerRequestPrice: new(.2)}}, out.Intervals)
+}
+
+func TestCompatibleVideoCustomFrozenPrices(t *testing.T) {
+	gid := int64(1)
+	group := &Group{ID: gid, Platform: PlatformOpenAI, RateMultiplier: 2}
+	key := &APIKey{GroupID: &gid, Group: group, User: &User{ID: 1}}
+	account := &Account{ID: 25, Platform: PlatformOpenAI, RateMultiplier: new(1.)}
+	card := func(price float64) ChannelModelPricing {
+		return ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{"provider"}, BillingMode: BillingModeVideo, PerRequestPrice: new(.001), Intervals: []PricingInterval{
+			{TierLabel: "1256x704", PerRequestPrice: &price}, {TierLabel: "1536", PerRequestPrice: new(price * 2)},
+		}}
+	}
+	channel := Channel{ID: 2, Status: StatusActive, GroupIDs: []int64{gid}, ModelPricing: []ChannelModelPricing{card(.2)}, AccountStatsPricingRules: []AccountStatsPricingRule{{AccountIDs: []int64{account.ID}, Pricing: []ChannelModelPricing{card(.05)}}}}
+	channels := newTestChannelService(makeStandardRepo(channel, map[int64]string{gid: PlatformOpenAI}))
+	billing := &BillingService{}
+	svc := &OpenAIGatewayService{billingService: billing, channelService: channels, resolver: NewModelPricingResolver(channels, billing)}
+	q, err := svc.resolveVideoQuote(t.Context(), key, account, CompatibleVideoCreate, "alias", "mapped", "provider", "application/json", []byte(`{"model":"provider","resolution":704,"duration":5}`))
+	require.NoError(t, err)
+	require.InDelta(t, 2, q.ReservedAmount, 1e-9)
+	b, err := json.Marshal(q)
+	require.NoError(t, err)
+	var restored VideoQuote
+	require.NoError(t, json.Unmarshal(b, &restored))
+	require.True(t, restored.StrictResolution)
+	require.Equal(t, map[string]float64{"704p": .2, "1536p": .4}, restored.CustomerSecondPrices)
+	require.Equal(t, map[string]float64{"704p": .05, "1536p": .1}, restored.AccountSecondPrices)
+	for _, actual := range []string{"928p", "480p"} {
+		_, err = restored.CustomerCost(1, actual, 5)
+		require.ErrorIs(t, err, ErrVideoPriceNotFound)
+		require.Nil(t, restored.AccountCost(1, actual, 5))
+	}
+	restored.CompletedOutputs = []VideoOutputSpec{{Resolution: "704p", DurationSeconds: 5}, {Resolution: "1536p", DurationSeconds: 10}}
+	for range 8 {
+		t.Run("reader", func(t *testing.T) {
+			t.Parallel()
+			cost, err := restored.CustomerCost(2, "", 0)
+			require.NoError(t, err)
+			require.InDelta(t, 10, cost.ActualCost, 1e-9)
+			accountCost := restored.AccountCost(2, "", 0)
+			require.NotNil(t, accountCost)
+			require.InDelta(t, 1.25, *accountCost, 1e-9)
+		})
+	}
 }

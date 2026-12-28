@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import PricingEntryCard from '../PricingEntryCard.vue'
-import { formVideoTiersToAPI, validateVideoTiers, type PricingFormEntry } from '../types'
+import { apiIntervalsToForm, formVideoTiersToAPI, validateVideoTiers, type PricingFormEntry } from '../types'
 import channelsAPI from '@/api/admin/channels'
 
 vi.mock('@/api/admin/channels', () => ({
@@ -226,4 +226,47 @@ describe('video request tiers', () => {
     await tierRow.trigger('click')
     expect((wrapper.emitted('update')!.at(-1)![0] as PricingFormEntry).video_request_price_tiers).toEqual([])
   })
+})
+
+describe('custom video resolution tiers', () => {
+  it('normalizes custom labels before comparing duration ranges', () => {
+    const entry = { ...createEntry('video'), video_request_price_tiers: [
+      { resolution: '672', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '1' },
+      { resolution: '1408 × 704', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '2' },
+      { resolution: '928P', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '3' },
+      { resolution: '1536p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '4' },
+      { resolution: '2K', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '5' },
+      { resolution: '1440p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '6' },
+    ] }
+    expect(validateVideoTiers(entry, key => key)).toBeNull()
+    expect(formVideoTiersToAPI(entry).map(tier => tier.resolution)).toEqual(['672p', '704p', '928p', '1536p', '2k', '1440p'])
+    entry.video_request_price_tiers.push({ resolution: '704p', min_duration_seconds: 4, max_duration_seconds: 6, per_request_price: '7' })
+    expect(validateVideoTiers(entry, key => key)).toBe('admin.channels.form.videoTierOverlap')
+    entry.video_request_price_tiers[6].resolution = '704i'
+    expect(validateVideoTiers(entry, key => key)).toBe('admin.channels.form.videoTierInvalid')
+  })
+
+  it('reads and edits a saved custom resolution', async () => {
+    const wrapper = shallowMount(PricingEntryCard, { props: { entry: { ...createEntry('video'), video_request_price_tiers: [
+      { resolution: '1536p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: '1' },
+    ] } } })
+    const field = wrapper.get<HTMLInputElement>('[data-testid="video-request-resolution"]')
+    expect(field.element.value).toBe('1536p')
+    await field.setValue('928')
+    const entry = wrapper.emitted('update')!.at(-1)![0] as PricingFormEntry
+    expect(formVideoTiersToAPI(entry)[0].resolution).toBe('928p')
+  })
+})
+
+it('preserves a stored legacy label but rejects new malformed labels and conflicting aliases', () => {
+  const intervals = apiIntervalsToForm([
+    { min_tokens: 0, max_tokens: null, tier_label: '704i', per_request_price: 1 },
+    { min_tokens: 0, max_tokens: null, tier_label: '1408×704', per_request_price: 2 }
+  ])
+  const entry = { ...createEntry('video'), intervals }
+  expect(validateVideoTiers(entry, key => key)).toBeNull()
+  intervals[0].tier_label = '928i'
+  expect(validateVideoTiers(entry, key => key)).toBe('admin.channels.form.videoSecondTierInvalid')
+  intervals[0].tier_label = '704p'
+  expect(validateVideoTiers(entry, key => key)).toBe('admin.channels.form.videoSecondTierConflict')
 })

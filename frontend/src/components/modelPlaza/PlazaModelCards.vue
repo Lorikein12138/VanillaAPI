@@ -163,6 +163,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
 import { currencySymbol, getSiteCurrencySymbol, getSiteDisplayCurrency } from '@/utils/siteCurrency'
 import { platformLabel } from '@/utils/platformColors'
+import { VIDEO_RESOLUTIONS } from '@/utils/videoResolution'
 import {
   BILLING_MODE_TOKEN,
   BILLING_MODE_PER_REQUEST,
@@ -530,9 +531,11 @@ function videoComparisonFields(model: PlazaModel, includeCommonReasoning = false
       const paidSpecific = payable.find(tier => tier.resolution === resolution)
       const originalSpecific = official.find(tier => tier.resolution === resolution)
       if (!paidSpecific && !originalSpecific) continue
-      const paid = paidSpecific ?? paidDefault
-      if (paid && !originalSpecific && originalDefault) usedOfficialDefault = true
-      add(resolution, paid, originalSpecific ?? originalDefault)
+      const allowDefault = VIDEO_RESOLUTIONS.some(legacy => legacy === resolution)
+      const paid = paidSpecific ?? (allowDefault ? paidDefault : undefined)
+      const base = originalSpecific ?? (allowDefault ? originalDefault : undefined)
+      if (paid && !originalSpecific && base) usedOfficialDefault = true
+      add(resolution, paid, base)
     }
     if (paidDefault || !usedOfficialDefault) add('', paidDefault, originalDefault)
 

@@ -1312,3 +1312,39 @@ describe('PlazaModelCards Max 与 AG thinking 分组响应', () => {
     expect(text).not.toContain('modelPlaza.table.perUnitSecond')
   })
 })
+
+it('displays custom duration tiers and per-second prices together', async () => {
+  const model = tokenModel({ name: 'custom-video', platform: 'openai' })
+  model.pricing = {
+    ...model.pricing!,
+    billing_mode: 'video',
+    video_request_price_tiers: [
+      { resolution: '704p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 1.2 },
+      { resolution: '704p', min_duration_seconds: 5, max_duration_seconds: 10, per_request_price: 2.4 },
+      { resolution: '928p', min_duration_seconds: 0, max_duration_seconds: 10, per_request_price: 3.6 }
+    ],
+    intervals: [
+      { tier_label: '672p', min_tokens: 0, max_tokens: null, per_request_price: 0.23 },
+      { tier_label: '1536p', min_tokens: 0, max_tokens: null, per_request_price: 0.45 }
+    ]
+  }
+  const paid = (await openDetails(mountCards([model], 1))).get(section('paid'))
+  expect(paid.get(price('video-704p-0-5')).text()).toContain('$1.20')
+  expect(paid.get(price('video-704p-5-10')).text()).toContain('$2.40')
+  expect(paid.get(price('video-928p-0-10')).text()).toContain('$3.60')
+  expect(paid.get(price('second-672p')).text()).toContain('$0.23')
+  expect(paid.get(price('second-1536p')).text()).toContain('$0.45')
+})
+
+it('keeps a custom resolution separate from the opposite price card fallback', async () => {
+  const model = tokenModel({ name: 'custom-video', platform: 'openai', original_currency: 'CNY' })
+  model.pricing = { ...model.pricing!, billing_mode: 'video', video_request_price_tiers: [
+    { resolution: '704p', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 1.2 }
+  ] }
+  model.original_pricing = { ...model.pricing, video_request_price_tiers: [
+    { resolution: '', min_duration_seconds: 0, max_duration_seconds: 5, per_request_price: 2.4 }
+  ] }
+  const paid = (await openDetails(mountCards([model], 1))).get(section('paid'))
+  expect(paid.get('[data-original-field="video-704p-0-5"]').text()).toBe('-')
+  expect(paid.get('[data-original-field="video--0-5"]').text()).toContain('¥2.40')
+})

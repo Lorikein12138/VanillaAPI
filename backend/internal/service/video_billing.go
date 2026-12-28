@@ -130,15 +130,20 @@ func NormalizeVideoModelPrices(in map[string]map[string]float64) map[string]map[
 	return out
 }
 
+func videoPriceFamily(model string) string {
+	family := CanonicalGrokImagineVideoPriceFamily(model)
+	if family == "" {
+		family = strings.ToLower(strings.TrimSpace(model))
+	}
+	return family
+}
+
 // LookupVideoModelPrice returns a per-second price from a model×resolution map, or nil.
 func LookupVideoModelPrice(prices map[string]map[string]float64, model, resolution string) *float64 {
 	if len(prices) == 0 {
 		return nil
 	}
-	family := CanonicalGrokImagineVideoPriceFamily(model)
-	if family == "" {
-		family = strings.ToLower(strings.TrimSpace(model))
-	}
+	family := videoPriceFamily(model)
 	if family == "" {
 		return nil
 	}

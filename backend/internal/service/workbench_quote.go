@@ -252,7 +252,7 @@ func (o WorkbenchOption) reservation(in WorkbenchCreate, amount float64) (float6
 	case "video":
 		endpoint := map[string]GrokMediaEndpoint{"grok_video": GrokMediaEndpointVideosGenerations, "compatible_video": CompatibleVideoCreate, "ark_video": SeedanceEndpointCreate}[o.protocol]
 		res, seconds := in.option("resolution"), in.number("duration")
-		q := VideoQuote{Input: VideoPricingInput{Model: o.billingModel, Resolution: res, DurationSeconds: seconds, Count: 1, RateMultiplier: o.multiplier}, Customer: o.videoSelection(res, seconds), CustomerSecondPrices: videoSecondPrices(o.pricing), Endpoint: endpoint, OutputBounds: workbenchVideoBounds(endpoint)}
+		q := VideoQuote{Input: VideoPricingInput{Model: o.billingModel, Resolution: res, DurationSeconds: seconds, Count: 1, RateMultiplier: o.multiplier}, Customer: o.videoSelection(res, seconds), CustomerSecondPrices: videoSecondPrices(o.pricing, res), Endpoint: endpoint, OutputBounds: workbenchVideoBounds(endpoint)}
 		if err := q.freezeCustomerAmounts(); err != nil {
 			return 0, ErrWorkbenchInvalid
 		}
