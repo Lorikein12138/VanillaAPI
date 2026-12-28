@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	middleware "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -342,6 +343,212 @@ func TestCompatibleVideoGrokDurationTier(t *testing.T) {
 			log := <-u.usage.created
 			require.InDelta(t, .24, log.ActualCost, 1e-8)
 			slots.assertReleased(t)
+		})
+	}
+}
+
+func TestCompatibleVideoCustomResolutionLedger(t *testing.T) {
+	for _, scenario := range []string{"per-second", "per-request", "unpriced", "failed", "adjusted", "duplicate-spec", "conflicting-spec", "duplicate-id", "duplicate-parent", "conflicting-id", "expired", "expired-duplicate", "duplicate-504", "duplicate-failed", "duplicate-get-failed"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, slots, _, u := newGrokMediaSlotHandler(t, false, false, service.PlatformOpenAI)
+			ledger := &testAudioLedger{transientInsert: true, transientBind: true}
+			service.NewAudioTaskService(ledger, h.gatewayService, h.apiKeyService)
+			for i := range u.accounts {
+				u.accounts[i].Credentials["base_url"] = "https://mock.test/v1"
+				u.accounts[i].Credentials["model_mapping"] = map[string]any{"video-alias": "video-provider"}
+				u.accounts[i].Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: true}
+			}
+			posts := 0
+			var result string
+			u.call = func(req *http.Request, _ int64) (*http.Response, error) {
+				if req.Method == http.MethodPost {
+					posts++
+					b, err := io.ReadAll(req.Body)
+					require.NoError(t, err)
+					require.JSONEq(t, `{"model":"video-provider","duration":5,"resolution":704}`, string(b))
+					switch scenario {
+					case "duplicate-spec":
+						return audioTaskResponse(`{"data":{"task_no":"job"},"status":"succeeded","output":{"video_url":"https://result.test/private","resolution":704,"resolution":928}}`)
+					case "duplicate-504":
+						resp, _ := audioTaskResponse(`{"error":{"code":"task_incomplete","task_no":"job"},"size":704,"size":928}`)
+						resp.StatusCode = http.StatusGatewayTimeout
+						return resp, nil
+					case "duplicate-failed":
+						return audioTaskResponse(`{"task_no":"job","status":"failed","resolution":704,"resolution":928}`)
+					case "conflicting-spec":
+						return audioTaskResponse(`{"task_no":"job","status":"succeeded","output":{"video_url":"https://result.test/private","resolution":704,"size":"928p"}}`)
+					case "duplicate-id":
+						return audioTaskResponse(`{"task_no":"job","task_no":"job","resolution":704,"resolution":928}`)
+					case "duplicate-parent":
+						return audioTaskResponse(`{"data":{"task_no":"job"},"data":{},"resolution":704,"resolution":928}`)
+					case "conflicting-id":
+						return audioTaskResponse(`{"task_no":"job","data":{"task_no":"other"},"resolution":704,"resolution":928}`)
+					}
+					return audioTaskResponse(`{"task_no":"job","status":"pending"}`)
+				}
+				require.Equal(t, "/v1/tasks/job", req.URL.Path)
+				return audioTaskResponse(result)
+			}
+			c, w := compatibleVideoRequest(http.MethodPost, "/v1/video/generations", `{"model":"video-alias","duration":5,"resolution":704}`)
+			key, _ := middleware.GetAPIKeyFromContext(c)
+			card := service.ChannelModelPricing{Platform: service.PlatformOpenAI, Models: []string{"video-provider"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(.01)}
+			if scenario != "unpriced" {
+				card.Intervals = []service.PricingInterval{{TierLabel: "704p", PerRequestPrice: new(.2)}, {TierLabel: "672p", PerRequestPrice: new(.1)}}
+			}
+			expected := 1.2
+			if scenario == "per-request" {
+				card.VideoRequestPriceTiers = []service.VideoRequestPriceTier{{Resolution: "704p", MinDurationSeconds: 4, MaxDurationSeconds: new(5), PerRequestPrice: new(.3)}}
+				expected = .36
+			}
+			key.Group.ModelPricing = []service.ChannelModelPricing{card}
+			h.CompatibleVideoGeneration(c)
+			if scenario == "unpriced" {
+				require.NotEqual(t, 200, w.Code)
+				require.Zero(t, posts)
+				require.Nil(t, ledger.task)
+				return
+			}
+			switch scenario {
+			case "duplicate-id", "duplicate-parent", "conflicting-id":
+				require.NotEqual(t, 200, w.Code)
+				require.Equal(t, 1, posts)
+				require.Empty(t, ledger.task.UpstreamID)
+				require.True(t, ledger.task.Snapshot.Video.Unknown)
+				require.Empty(t, u.usage.created)
+				return
+			case "duplicate-spec", "conflicting-spec":
+				require.JSONEq(t, `{"task_no":"job","poll_url":"/v1/tasks/job","status":"pending","warning":"video_output_spec_pending_verification"}`, w.Body.String())
+				require.Equal(t, "job", ledger.task.UpstreamID)
+				require.Nil(t, ledger.task.Snapshot.Video.Observation)
+				require.Empty(t, u.usage.created)
+			case "duplicate-failed":
+				require.Equal(t, http.StatusOK, w.Code)
+				require.True(t, ledger.released)
+				require.Empty(t, u.usage.created)
+				require.Equal(t, "failed", ledger.task.State)
+				return
+			}
+			if scenario == "duplicate-504" {
+				require.Equal(t, http.StatusGatewayTimeout, w.Code, w.Body.String())
+				require.JSONEq(t, `{"task_no":"job","poll_url":"/v1/tasks/job","status":"pending","error_code":"task_incomplete","warning":"video_output_spec_pending_verification"}`, w.Body.String())
+			} else {
+				require.Equal(t, 200, w.Code, w.Body.String())
+			}
+			require.Equal(t, 1, posts)
+			q := ledger.task.Snapshot.Video.Quote
+			require.Equal(t, "video-provider", q.Input.Model)
+			require.InDelta(t, expected, q.ReservedAmount, 1e-8)
+			key.Group.ModelPricing = nil
+			worker := service.NewAudioTaskService(ledger, h.gatewayService, h.apiKeyService)
+			for _, bad := range []string{"928", "480", `"unknown"`, `"704p","size":"928p"`, `"704p","resolution":"928p"`} {
+				result = `{"task_no":"job","status":"succeeded","output":{"video_url":"https://result.test/file","duration":5,"resolution":` + bad + `}}`
+				status, sw := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+				h.CompatibleVideoStatus(status)
+				require.Equal(t, http.StatusAccepted, sw.Code, sw.Body.String())
+				require.Contains(t, sw.Body.String(), "video_output_spec_pending_verification")
+				require.NotContains(t, sw.Body.String(), "result.test")
+				require.Nil(t, ledger.task.Snapshot.Video.Observation)
+				require.False(t, ledger.released)
+				require.Empty(t, u.usage.created)
+			}
+			if strings.HasPrefix(scenario, "expired") {
+				ledger.task.Snapshot.Quote.CreatedAt = time.Now().Add(-25 * time.Hour).Format(time.RFC3339Nano)
+				result = `{"task_no":"job","status":"running"}`
+				found, err := worker.RunOnce(t.Context())
+				require.NoError(t, err)
+				require.True(t, found)
+				require.False(t, ledger.released)
+				// A conflict with the top-level resolution also blocks delivery.
+				result = `{"task_no":"job","status":"succeeded","resolution":928,"output":{"video_url":"https://result.test/file","resolution":704}}`
+				if scenario == "expired-duplicate" {
+					result = `{"task_no":"job","status":"succeeded","output":{"video_url":"https://result.test/file","resolution":704,"resolution":928}}`
+				}
+				found, err = worker.RunOnce(t.Context())
+				require.NoError(t, err)
+				require.True(t, found)
+				require.True(t, ledger.released)
+				require.Equal(t, "failed", ledger.task.State)
+				result = `{"task_no":"job","status":"succeeded","resolution":704,"output":{"video_url":"https://result.test/file"}}`
+				status, sw := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+				h.CompatibleVideoStatus(status)
+				require.JSONEq(t, `{"task_no":"job","status":"failed","error_code":"video_output_spec_unverified"}`, sw.Body.String())
+				require.Empty(t, u.usage.created)
+				return
+			}
+			result = `{"task_no":"job","status":"succeeded","output":{"video_url":"https://result.test/file","duration":5,"width":1256,"height":704}}`
+			resolution := "704p"
+			if scenario == "failed" {
+				result = `{"task_no":"job","status":"failed"}`
+			} else if scenario == "duplicate-get-failed" {
+				result = `{"task_no":"job","status":"failed","resolution":704,"resolution":928}`
+			} else if scenario == "adjusted" {
+				resolution = "672p"
+				expected = .6
+				result = strings.Replace(result, "704", "672", 1)
+			}
+			found, err := worker.RunOnce(t.Context())
+			require.NoError(t, err)
+			require.True(t, found)
+			require.True(t, ledger.released)
+			status, sw := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+			h.CompatibleVideoStatus(status)
+			require.Equal(t, 200, sw.Code, sw.Body.String())
+			require.Equal(t, 1, posts)
+			slots.assertReleased(t)
+			if scenario == "failed" || scenario == "duplicate-get-failed" {
+				require.Empty(t, u.usage.created)
+				return
+			}
+			require.Len(t, u.usage.created, 1)
+			log := <-u.usage.created
+			require.InDelta(t, expected, log.ActualCost, 1e-8)
+			require.Equal(t, new("704p"), log.VideoRequestResolution)
+			require.Equal(t, &resolution, log.VideoActualResolution)
+			require.Equal(t, &resolution, log.VideoResolution)
+		})
+	}
+}
+
+func TestCompatibleVideoLegacySnapshotReplay(t *testing.T) {
+	for _, fields := range []string{`"width":1280,"height":720`, `"resolution":"704p"`} {
+		t.Run(fields, func(t *testing.T) {
+			h, _, _, u := newGrokMediaSlotHandler(t, false, false, service.PlatformOpenAI)
+			ledger := &testAudioLedger{}
+			service.NewAudioTaskService(ledger, h.gatewayService, h.apiKeyService)
+			for i := range u.accounts {
+				u.accounts[i].Credentials["base_url"] = "https://mock.test/v1"
+				u.accounts[i].Extra = map[string]any{service.OpenAIVideoGenerationsEnabledKey: true}
+			}
+			u.call = func(req *http.Request, _ int64) (*http.Response, error) {
+				if req.Method == http.MethodPost {
+					return audioTaskResponse(`{"task_no":"job","status":"pending"}`)
+				}
+				if strings.HasSuffix(req.URL.Path, "/events") {
+					return audioTaskResponse(`{"items":[{"event_type":"completed","payload":{"video_url":"https://result.test/legacy"}}]}`)
+				}
+				return audioTaskResponse(`{"task_no":"job","status":"succeeded","output":{"video_url":"https://result.test/legacy","duration":5,` + fields + `}}`)
+			}
+			c, w := compatibleVideoRequest(http.MethodPost, "/v1/video/generations", `{"model":"video-alias","duration":5,"resolution":"480p"}`)
+			key, _ := middleware.GetAPIKeyFromContext(c)
+			key.Group.ModelPricing = []service.ChannelModelPricing{{Platform: service.PlatformOpenAI, Models: []string{"video-alias"}, BillingMode: service.BillingModeVideo, Intervals: []service.PricingInterval{{TierLabel: "480p", PerRequestPrice: new(.1)}, {TierLabel: "720p", PerRequestPrice: new(.3)}}}}
+			h.CompatibleVideoGeneration(c)
+			require.Equal(t, 200, w.Code, w.Body.String())
+			// Pre-upgrade snapshots do not have the new strict-resolution flag.
+			ledger.task.Snapshot.Video.Quote.StrictResolution = false
+			for range 2 {
+				status, sw := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job", "")
+				h.CompatibleVideoStatus(status)
+				require.Equal(t, 200, sw.Code, sw.Body.String())
+				require.Empty(t, ledger.task.Snapshot.Video.Observation.Resolution)
+				require.Equal(t, strings.Contains(fields, "704p"), ledger.task.Snapshot.Video.Observation.InvalidSpec)
+			}
+			events, ew := compatibleVideoRequest(http.MethodGet, "/v1/tasks/job/events", "")
+			h.CompatibleVideoEvents(events)
+			require.Equal(t, 200, ew.Code, ew.Body.String())
+			require.Len(t, u.usage.created, 1)
+			log := <-u.usage.created
+			require.InDelta(t, .6, log.ActualCost, 1e-9)
+			require.Nil(t, log.VideoActualResolution)
 		})
 	}
 }

@@ -285,10 +285,16 @@
               <button type="button" data-testid="add-video-request-tier" class="text-xs text-primary-600 hover:text-primary-700" @click="addVideoRequestTier">+ {{ t('admin.channels.form.addTier') }}</button>
             </div>
             <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoRequestTierHint') }}</p>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoResolutionHint') }}</p>
+            <datalist :id="resolutionSuggestionsId">
+              <option v-for="resolution in VIDEO_RESOLUTIONS" :key="resolution" :value="resolution" />
+            </datalist>
             <div v-for="(tier, idx) in entry.video_request_price_tiers || []" :key="idx" class="mt-2 grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
               <label class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t('admin.channels.form.videoResolution') }}
-                <Select class="mt-1" :model-value="tier.resolution" :options="videoResolutionOptions" @update:model-value="updateVideoTier(idx, 'resolution', String($event))" />
+                <input type="text" class="input mt-1 text-sm" data-testid="video-request-resolution"
+                  :value="tier.resolution" :list="resolutionSuggestionsId" :placeholder="t('admin.channels.form.videoAnyResolution')"
+                  @input="updateVideoTier(idx, 'resolution', ($event.target as HTMLInputElement).value)" />
               </label>
               <label class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t('admin.channels.form.videoMinDuration') }}
@@ -411,7 +417,8 @@
 
 <script setup lang="ts">
 import { currencySymbol } from '@/utils/siteCurrency'
-import { ref, computed } from 'vue'
+import { VIDEO_RESOLUTIONS } from '@/utils/videoResolution'
+import { ref, computed, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -419,16 +426,13 @@ import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
 import TimePricingSection from './TimePricingSection.vue'
 import type { PricingFormEntry, IntervalFormEntry, VideoRequestTierFormEntry } from './types'
-import { VIDEO_RESOLUTIONS, perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
+import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validateReasoningEffortMultipliers } from './types'
 import { REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
 import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
 
 const { t } = useI18n()
-const videoResolutionOptions = computed(() => [
-  { value: '', label: t('admin.channels.form.videoAnyResolution') },
-  ...VIDEO_RESOLUTIONS.map(value => ({ value, label: value })),
-])
+const resolutionSuggestionsId = useId()
 function addVideoRequestTier() {
   emit('update', { ...props.entry, video_request_price_tiers: [...(props.entry.video_request_price_tiers || []), {
     resolution: '', min_duration_seconds: 0, max_duration_seconds: null, per_request_price: null,

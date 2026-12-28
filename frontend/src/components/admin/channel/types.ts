@@ -1,5 +1,6 @@
 import type { BillingMode, ChannelTimePricing, PricingInterval, VideoRequestPriceTier } from '@/api/admin/channels'
 import { REASONING_EFFORT_LEVELS } from '@/constants/channel'
+import { normalizeVideoResolution } from '@/utils/videoResolution'
 
 type TranslateFn = (key: string, params?: Record<string, unknown>) => string
 
@@ -7,6 +8,7 @@ export interface IntervalFormEntry {
   min_tokens: number
   max_tokens: number | null
   tier_label: string
+  stored_tier_label?: string
   input_price: number | string | null
   output_price: number | string | null
   cache_write_price: number | string | null
@@ -20,8 +22,6 @@ export interface IntervalFormEntry {
   per_request_price: number | string | null
   sort_order: number
 }
-
-export const VIDEO_RESOLUTIONS = ['360p', '480p', '608p', '720p', '768p', '896p', '960p', '1080p', '1088p', '1280p', '1440p', '2k', '2160p'] as const
 
 export interface VideoRequestTierFormEntry {
   resolution: string
@@ -244,6 +244,7 @@ export function apiIntervalsToForm(intervals: PricingInterval[]): IntervalFormEn
     min_tokens: iv.min_tokens,
     max_tokens: iv.max_tokens,
     tier_label: iv.tier_label || '',
+    stored_tier_label: iv.tier_label || '',
     input_price: perTokenToMTok(iv.input_price),
     output_price: perTokenToMTok(iv.output_price),
     cache_write_price: perTokenToMTok(iv.cache_write_price),
@@ -503,7 +504,7 @@ export function formAudioPricingToAPI(entry: PricingFormEntry): {
 export function formVideoTiersToAPI(entry: PricingFormEntry): VideoRequestPriceTier[] {
   if (entry.billing_mode !== 'video') return []
   return (entry.video_request_price_tiers || []).map(tier => ({
-    resolution: tier.resolution,
+    resolution: normalizeVideoResolution(tier.resolution) ?? tier.resolution,
     min_duration_seconds: Number(tier.min_duration_seconds),
     max_duration_seconds: toNullableNumber(tier.max_duration_seconds),
     per_request_price: toNullableNumber(tier.per_request_price),
@@ -512,9 +513,24 @@ export function formVideoTiersToAPI(entry: PricingFormEntry): VideoRequestPriceT
 
 export function validateVideoTiers(entry: PricingFormEntry, t: TranslateFn): string | null {
   if (entry.billing_mode !== 'video') return null
+  const seconds = new Map<string, number>()
+  for (const [index, interval] of (entry.intervals ?? []).entries()) {
+    const price = toNullableNumber(interval.per_request_price)
+    if (price === null) continue
+    const resolution = normalizeVideoResolution(interval.tier_label ?? '')
+    if (!resolution) {
+      if (interval.tier_label === interval.stored_tier_label) continue
+      return t('admin.channels.form.videoSecondTierInvalid', { index: index + 1 })
+    }
+    const previous = seconds.get(resolution)
+    if (previous !== undefined && previous !== price) {
+      return t('admin.channels.form.videoSecondTierConflict', { resolution })
+    }
+    seconds.set(resolution, price)
+  }
   const tiers = formVideoTiersToAPI(entry)
   for (const [index, tier] of tiers.entries()) {
-    if ((tier.resolution !== '' && !VIDEO_RESOLUTIONS.some(value => value === tier.resolution)) ||
+    if (normalizeVideoResolution(tier.resolution) === null ||
         !Number.isSafeInteger(tier.min_duration_seconds) || tier.min_duration_seconds < 0 ||
         (tier.max_duration_seconds !== null && (!Number.isSafeInteger(tier.max_duration_seconds) || tier.max_duration_seconds <= tier.min_duration_seconds)) ||
         tier.per_request_price === null || !Number.isFinite(tier.per_request_price) || tier.per_request_price < 0) {

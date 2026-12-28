@@ -8,8 +8,6 @@ import (
 	"strconv"
 )
 
-var plazaVideoResolutions = videoQuoteResolutions
-
 // fillVideoDisplayPricing uses the same selection path as video settlement.
 // A video card's seconds fallback and its duration tiers can come from different
 // sources, including legacy group prices. Split at every configured boundary.
@@ -33,7 +31,7 @@ func (s *ModelPlazaService) fillVideoDisplayPricing(ctx context.Context, m *Plaz
 		return card != nil && card.BillingMode == BillingModeVideo
 	}
 	legacyVideoPrice := func(model string) bool {
-		for _, resolution := range plazaVideoResolutions {
+		for _, resolution := range videoPricingResolutions(g, videoPricingCandidate{model: model}) {
 			if price := g.GetVideoPriceForModel(model, resolution); price != nil && validVideoUnitPrice(*price) {
 				return true
 			}
@@ -63,7 +61,7 @@ func (s *ModelPlazaService) fillVideoDisplayPricing(ctx context.Context, m *Plaz
 		anyMedia, anyVideo := false, false
 		for i, upstream := range upstreams {
 			models := videoQuoteBillingModels(mapping.BillingModelSource, m.Name, mapping.MappedModel, upstream)
-			var candidates []plazaVideoCandidate
+			var candidates []videoPricingCandidate
 			var original *ChannelModelPricing
 			routeHasMedia := false
 			for _, candidate := range models {
@@ -79,7 +77,7 @@ func (s *ModelPlazaService) fillVideoDisplayPricing(ctx context.Context, m *Plaz
 				if original == nil && mediaCard(channelCard) {
 					original = channelCard
 				}
-				candidates = append(candidates, plazaVideoCandidate{candidate, groupCard, channelCard})
+				candidates = append(candidates, videoPricingCandidate{candidate, groupCard, channelCard})
 				routeHasMedia = routeHasMedia || mediaCard(groupCard) || mediaCard(channelCard) || legacyVideoPrice(candidate)
 				anyVideo = anyVideo || videoCard(groupCard) || videoCard(channelCard)
 			}
@@ -153,14 +151,9 @@ func (s *ModelPlazaService) fillVideoDisplayPricing(ctx context.Context, m *Plaz
 	if compatible {
 		m.Pricing, m.VideoPriceReasoning = compatiblePrice, compatibleReasoning
 	} else {
-		m.Pricing, m.VideoPriceReasoning, _ = s.billingService.plazaVideoPricing(ctx, g, []plazaVideoCandidate{{model, group, channel}}, "")
+		m.Pricing, m.VideoPriceReasoning, _ = s.billingService.plazaVideoPricing(ctx, g, []videoPricingCandidate{{model, group, channel}}, "")
 	}
 	return true
-}
-
-type plazaVideoCandidate struct {
-	model          string
-	group, channel *ChannelModelPricing
 }
 
 // These conditions are internal to the comparison between compatible routes.
@@ -177,7 +170,7 @@ type plazaVideoOmittedSpecPrice struct {
 	reasoning  map[string]float64
 }
 
-func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candidates []plazaVideoCandidate, endpoint GrokMediaEndpoint) (*ChannelModelPricing, map[string]map[string]float64, plazaVideoQuoteConditions) {
+func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candidates []videoPricingCandidate, endpoint GrokMediaEndpoint) (*ChannelModelPricing, map[string]map[string]float64, plazaVideoQuoteConditions) {
 	out := &ChannelModelPricing{BillingMode: BillingModeVideo}
 	conditions := plazaVideoQuoteConditions{}
 	boundaries := map[int]bool{0: true}
@@ -233,7 +226,8 @@ func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candid
 				omitted = append(omitted, VideoPricingInput{DurationSeconds: lower + 1})
 			}
 		}
-		for _, resolution := range plazaVideoResolutions {
+		resolutions = videoPricingResolutions(g, candidates...)
+		for _, resolution := range resolutions {
 			omitted = append(omitted, VideoPricingInput{Resolution: resolution})
 		}
 		for _, input := range omitted {
@@ -242,7 +236,7 @@ func (s *BillingService) plazaVideoPricing(ctx context.Context, g *Group, candid
 				conditions.omittedSpecs = append(conditions.omittedSpecs, plazaVideoOmittedSpecPrice{input.Resolution, input.DurationSeconds, selection.UnitPrice, reasoningFor(input)})
 			}
 		}
-		resolutions = append(append([]string(nil), plazaVideoResolutions...), "")
+		resolutions = append(resolutions, "")
 	} else {
 		resolutions = nativeVideoBillingResolutions
 	}

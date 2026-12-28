@@ -196,6 +196,8 @@ type VideoQuote struct {
 	ProfitRevenueFactor  float64
 	AccountCostUnknown   bool
 	CompletedOutputs     []VideoOutputSpec `json:",omitempty"`
+	// Previously admitted tasks retain their original unquoted-output fallback.
+	StrictResolution bool `json:",omitempty"`
 }
 
 func (q *VideoQuote) CustomerCost(count int, resolution string, duration int) (*CostBreakdown, error) {
@@ -204,6 +206,9 @@ func (q *VideoQuote) CustomerCost(count int, resolution string, duration int) (*
 		clone.CompletedOutputs = nil
 		total := &CostBreakdown{BillingMode: string(BillingModeVideo)}
 		for _, output := range q.CompletedOutputs {
+			if q.StrictResolution && output.InvalidSpec {
+				return nil, ErrVideoPriceNotFound
+			}
 			cost, err := clone.CustomerCost(1, output.Resolution, output.DurationSeconds)
 			if err != nil {
 				return nil, err
@@ -223,11 +228,17 @@ func (q *VideoQuote) CustomerCost(count int, resolution string, duration int) (*
 		if duration > 0 {
 			input.DurationSeconds = duration
 		}
-		// An unquoted actual resolution retains the frozen request unit price.
-		// Trusted duration still determines the quantity; account cost is independent.
+		// A missing specification uses the admission contract. A different
+		// measured short edge must have its own price in the frozen snapshot.
 		if price, ok := q.CustomerSecondPrices[resolution]; ok {
 			selection.UnitPrice = price
+		} else if q.StrictResolution && resolution != "" && resolution != input.Resolution {
+			return nil, ErrVideoPriceNotFound
 		}
+	} else if q.StrictResolution && resolution != "" && resolution != input.Resolution &&
+		(customVideoResolution(input.Resolution) || customVideoResolution(resolution)) {
+		// A fixed request tier cannot be reinterpreted as a different custom tier.
+		return nil, ErrVideoPriceNotFound
 	}
 	return CalculateVideoPricing(input, selection)
 }
@@ -433,14 +444,19 @@ func admitVideoQuote(ctx context.Context, quote *VideoQuote) error {
 	return nil
 }
 
-func videoSecondPrices(card *ChannelModelPricing) map[string]float64 {
+func videoSecondPrices(card *ChannelModelPricing, requested string) map[string]float64 {
 	if card == nil {
 		return nil
 	}
 	copy := card.Clone()
 	copy.VideoRequestPriceTiers = nil
+	if customVideoResolution(requested) {
+		// Switching from a custom request to a built-in resolution also
+		// requires an explicit price, never a generic default.
+		copy.PerRequestPrice = nil
+	}
 	prices := map[string]float64{}
-	for _, resolution := range videoQuoteResolutions {
+	for _, resolution := range videoPricingResolutions(nil, videoPricingCandidate{channel: card}) {
 		selection := SelectVideoCardPricing(&copy, VideoPricingInput{Resolution: resolution}, "")
 		if selection.Matched && selection.Unit == VideoPricingUnitPerSecond {
 			prices[resolution] = selection.UnitPrice
@@ -552,6 +568,7 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 			return nil, fmt.Errorf("invalid video rate multiplier")
 		}
 		q := &VideoQuote{Input: spec, Customer: selection, AccountID: account.ID, AccountMultiplier: account.BillingRateMultiplier(), OriginalModel: original, ChannelMappedModel: mapped, UpstreamModel: upstream, Endpoint: endpoint, OutputBounds: videoOutputBounds(endpoint)}
+		q.StrictResolution = endpoint == CompatibleVideoCreate
 		if key.WorkbenchJobID != "" {
 			q.OutputBounds = workbenchVideoBounds(endpoint)
 		}
@@ -560,12 +577,12 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 			case PricingSourceGroup:
 				card := matchVideoGroupModelPricing(ctx, key.Group, model)
 				if card != nil {
-					q.CustomerSecondPrices = videoSecondPrices(card)
+					q.CustomerSecondPrices = videoSecondPrices(card, spec.Resolution)
 				}
 				if q.CustomerSecondPrices == nil {
 					q.CustomerSecondPrices = map[string]float64{}
 				}
-				for _, resolution := range videoQuoteResolutions {
+				for _, resolution := range videoPricingResolutions(key.Group, videoPricingCandidate{model: model}) {
 					if _, ok := q.CustomerSecondPrices[resolution]; !ok {
 						if price := key.Group.GetVideoPriceForModel(model, resolution); price != nil {
 							q.CustomerSecondPrices[resolution] = *price
@@ -578,7 +595,7 @@ func (s *OpenAIGatewayService) resolveVideoQuote(ctx context.Context, key *APIKe
 					if err != nil {
 						return nil, err
 					}
-					q.CustomerSecondPrices = videoSecondPrices(card)
+					q.CustomerSecondPrices = videoSecondPrices(card, spec.Resolution)
 				}
 			case PricingSourceFallback:
 				q.CustomerSecondPrices = map[string]float64{}
@@ -686,7 +703,8 @@ func (q *VideoQuote) resolveAccountPricing(ctx context.Context, resolver *ModelP
 			selection := SelectVideoCardPricing(card, q.Input, source)
 			if q.Endpoint == CompatibleVideoCreate && q.Input.Resolution == "" {
 				var err error
-				selection, err = selectVideoPriceWithoutResolution(q.Input, func(spec VideoPricingInput) (VideoPriceSelection, error) {
+				resolutions := videoPricingResolutions(nil, videoPricingCandidate{channel: card})
+				selection, err = selectVideoPriceWithoutResolution(q.Input, resolutions, func(spec VideoPricingInput) (VideoPriceSelection, error) {
 					return SelectVideoCardPricing(card, spec, source), nil
 				})
 				if err != nil {
@@ -700,7 +718,7 @@ func (q *VideoQuote) resolveAccountPricing(ctx context.Context, resolver *ModelP
 			}
 			if selection.Matched {
 				q.AccountSelection = &selection
-				q.AccountSecondPrices = videoSecondPrices(card)
+				q.AccountSecondPrices = videoSecondPrices(card, q.Input.Resolution)
 				return true
 			}
 			return false

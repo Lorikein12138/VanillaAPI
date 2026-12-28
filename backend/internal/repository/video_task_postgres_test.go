@@ -759,7 +759,7 @@ func (m *compatibleVideoMockTransport) Do(r *http.Request, _ string, _ int64, _ 
 }
 
 func TestPostgresCompatibleVideoTaskSettlement(t *testing.T) {
-	for _, scenario := range []string{"mixed", "unquoted", "free", "subscription"} {
+	for _, scenario := range []string{"mixed", "custom", "unquoted", "free", "subscription"} {
 		t.Run(scenario, func(t *testing.T) { testPostgresCompatibleVideoTaskSettlement(t, scenario) })
 	}
 }
@@ -809,6 +809,13 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	q := &service.VideoQuote{Endpoint: service.CompatibleVideoCreate, Input: service.VideoPricingInput{Model: "public", Resolution: "720p", DurationSeconds: 5, Count: 2, RateMultiplier: 2, PricingAt: time.Now()}, Customer: service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .1}, CustomerSecondPrices: map[string]float64{"720p": .1, "768p": .2}, AccountSelection: &service.VideoPriceSelection{Matched: true, Unit: service.VideoPricingUnitPerSecond, UnitPrice: .03}, AccountSecondPrices: map[string]float64{"720p": .03, "768p": .04}, AccountMultiplier: 1.5, AccountID: a.ID, OriginalModel: "public", ChannelMappedModel: "mapped", UpstreamModel: "upstream", QuotedAmount: 2, ReservedAmount: 2}
 	expected := 5.0
 	expectedCount := 2
+	if scenario == "custom" {
+		q.StrictResolution = true
+		q.Input.Resolution = "704p"
+		q.CustomerSecondPrices = map[string]float64{"704p": .1, "928p": .2}
+		q.AccountSecondPrices = map[string]float64{"704p": .03, "928p": .04}
+		transport.statusBody = `{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/private-1","duration_seconds":5,"size":"1408x704"},{"url":"https://result.test/private-2","duration_seconds":10,"resolution":928}]}}`
+	}
 	if scenario == "unquoted" || scenario == "free" {
 		// One successful unexpected resolution and one explicitly failed child.
 		transport.statusBody = `{"task_no":"job","status":"succeeded","output":{"videos":[{"url":"https://result.test/private-2","duration_seconds":30,"resolution":"768p","status":"succeeded"},{"status":"failed"}]}}`
@@ -953,7 +960,7 @@ func testPostgresCompatibleVideoTaskSettlement(t *testing.T, scenario string) {
 	require.Equal(t, 1, count)
 	require.Equal(t, expectedCount, videoCount)
 	require.InDelta(t, expected, actual, 1e-8)
-	if scenario == "mixed" || subscription != nil {
+	if scenario == "mixed" || scenario == "custom" || subscription != nil {
 		require.True(t, cost.Valid)
 		require.InDelta(t, .55, cost.Float64, 1e-8)
 		require.False(t, unknown)

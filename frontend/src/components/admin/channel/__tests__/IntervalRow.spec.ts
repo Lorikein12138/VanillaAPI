@@ -27,3 +27,13 @@ describe('pricing interval token bounds', () => {
     expect(wrapper.emitted('update')?.[1]?.[0]).toMatchObject({ max_tokens: max })
   })
 })
+
+it('edits a custom per-second tier without changing its stored interval bounds', async () => {
+  const wrapper = mount(IntervalRow, { props: { interval: { ...interval, tier_label: '704p', per_request_price: 0.2 }, mode: 'video' } })
+  const resolution = wrapper.get('input[type="text"]')
+  expect((resolution.element as HTMLInputElement).value).toBe('704p')
+  await resolution.setValue('1536')
+  await wrapper.get('input[type="number"]').setValue('0.35')
+  expect(wrapper.emitted('update')?.[0]?.[0]).toMatchObject({ tier_label: '1536', min_tokens: 0, max_tokens: null })
+  expect(wrapper.emitted('update')?.[1]?.[0]).toMatchObject({ per_request_price: '0.35' })
+})

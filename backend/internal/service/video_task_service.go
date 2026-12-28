@@ -399,6 +399,16 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 	if !o.Failed && o.Count == 0 {
 		return nil
 	}
+	// Once stored, a successful observation is immutable. Keep inconsistent
+	// evidence pending so a later authoritative GET can correct or fail it.
+	if q := t.Snapshot.Video.Quote; q.StrictResolution && !o.Failed {
+		q.CompletedOutputs = o.Outputs
+		if _, err := q.CustomerCost(o.Count, o.Resolution, o.DurationSeconds); err != nil || o.InvalidSpec {
+			slog.Warn("video output does not match frozen pricing", "task_ref", t.Snapshot.ReconciliationID,
+				"requested_resolution", q.Input.Resolution, "actual_resolution", o.Resolution, "invalid_spec", o.InvalidSpec)
+			return errVideoSpecPending
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	o.ObservedAt = time.Now().UTC()
