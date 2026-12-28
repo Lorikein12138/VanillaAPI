@@ -373,10 +373,6 @@ func compatibleVideoObservationForSnapshot(body []byte, rawID string, create, st
 
 // Event payload is untrusted. Admit only the documented structured snapshot
 // fields and validate result-bearing fields against the settled status.
-func validateCompatibleVideoEvents(events, status []byte, o VideoObservation) error {
-	return validateCompatibleVideoSnapshotEvents(events, status, o, true)
-}
-
 func validateCompatibleVideoSnapshotEvents(events, status []byte, o VideoObservation, strict bool) error {
 	v := gjson.ParseBytes(events)
 	if !gjson.ValidBytes(events) || !v.IsObject() {
