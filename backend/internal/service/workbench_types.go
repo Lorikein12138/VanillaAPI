@@ -8,9 +8,10 @@ import (
 // The catalog contains public choices only. A client can never select an
 // upstream account, protocol, URL, credential, rate or billing identity.
 type WorkbenchCatalog struct {
-	Balance float64           `json:"balance"`
-	Options []WorkbenchOption `json:"options"`
-	Storage WorkbenchStorage  `json:"storage"`
+	Balance              float64           `json:"balance"`
+	Options              []WorkbenchOption `json:"options"`
+	Storage              WorkbenchStorage  `json:"storage"`
+	DisplayPlatformIcons map[string]string `json:"display_platform_icons,omitempty"`
 }
 
 // Durations in the UI are whole seconds. Both ends are inclusive.
@@ -31,6 +32,9 @@ type WorkbenchOption struct {
 	Kind                    string               `json:"kind"`
 	GroupID                 int64                `json:"group_id"`
 	GroupName               string               `json:"group_name"`
+	GroupPlatform           string               `json:"group_platform"`
+	DisplayCategory         string               `json:"display_category,omitempty"`
+	GroupModelPlatforms     []string             `json:"group_model_platforms,omitempty"`
 	Model                   string               `json:"model"`
 	Platform                string               `json:"platform"`
 	Operation               string               `json:"operation"`

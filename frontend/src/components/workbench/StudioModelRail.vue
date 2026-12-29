@@ -24,7 +24,7 @@
     <label class="wb-model-search">
       <Icon name="search" size="sm" />
       <input ref="search" type="search" v-model="query" autocomplete="off"
-        :aria-label="t('workbench.findModel')" :placeholder="t('workbench.findModel')" />
+        :aria-label="t('workbench.findGroup')" :placeholder="t('workbench.findGroup')" />
       <button v-if="query" :aria-label="t('workbench.clearSearch')" @click="query = ''; search?.focus()"><Icon name="x" size="sm" /></button>
     </label>
     <div class="wb-modes" role="group" :aria-label="t('workbench.create')">
@@ -35,25 +35,28 @@
     <div ref="list" class="wb-catalog" :aria-label="t('workbench.modelLibrary')" role="region">
       <div v-if="!visible.length" class="wb-none">
         <Icon name="search" />
-        {{ t(s.loading ? 'common.loading' : s.choices.length ? 'workbench.noMatches' : 'workbench.noModels') }}
+        {{ t(s.loading ? 'common.loading' : s.choices.length ? 'workbench.noGroups' : 'workbench.noModels') }}
         <button v-if="query" class="wb-btn wb-link" @click="query = ''">{{ t('workbench.clearSearch') }}</button>
       </div>
-      <button v-for="entry in visible" :key="entry.id" :data-option-id="entry.id" :disabled="s.locked"
-        class="wb-catalog-entry" :aria-pressed="entry.id === s.option?.id"
-        :title="[entry.model, entry.group_name, t('workbench.operation.' + entry.operation), optionRate(entry, t)].join(' · ')"
-        @click="pick(entry.id)">
-        <span class="wb-model-icon" aria-hidden="true"><ModelIcon :model="entry.model" size="23px" /></span>
-        <span class="wb-catalog-meta">
-          <b class="wb-break">{{ entry.model }}</b>
-          <span class="wb-catalog-caption">
-            <span class="wb-operation" :data-operation="entry.operation">{{ t('workbench.operationTag.' + entry.operation) }}</span>
-            <span class="wb-catalog-group">{{ entry.group_name }}</span>
-          </span>
-          <small v-if="entry.unit || entry.video_specs?.length">{{ optionRate(entry, t) }}</small>
-        </span>
-        <Icon v-if="pins.has(entry.id)" name="badge" size="sm" />
-        <Icon v-else-if="entry.id === s.option?.id" name="check" size="sm" />
-      </button>
+      <section v-for="platform in visible" :key="platform.key" :data-platform-key="platform.key" :aria-label="platform.label">
+        <button class="wb-platform" :aria-expanded="!collapsed.has(platform.key)"
+          :aria-controls="'studio-groups-' + encodeURIComponent(platform.key)" @click="toggle(platform.key)">
+          <PlatformIcon :platform="platform.key" :custom-label="platform.label"
+            :custom-icon="s.platformIcons[platform.key]" size="sm" />
+          <b class="wb-break">{{ platform.label }}</b>
+          <Icon :name="collapsed.has(platform.key) ? 'chevronRight' : 'chevronDown'" size="sm" />
+        </button>
+        <div :id="'studio-groups-' + encodeURIComponent(platform.key)" v-show="!collapsed.has(platform.key)">
+          <button v-for="group in platform.groups" :key="group.id" :data-group-id="group.id" :disabled="s.locked"
+            class="wb-catalog-entry" :aria-pressed="group.id === s.option?.group_id" @click="pick(group.id)">
+            <span class="wb-catalog-meta">
+              <b class="wb-break">{{ group.name }}</b>
+              <small>{{ t('workbench.optionCount', { n: group.models.length }) }}</small>
+            </span>
+            <Icon v-if="group.id === s.option?.group_id" name="check" size="sm" />
+          </button>
+        </div>
+      </section>
     </div>
     <div class="wb-rail-foot">
       <nav class="wb-rail-links" :aria-label="t('workbench.files')">
@@ -69,15 +72,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { kinds } from '@/api/workbench'
 import { useAppStore } from '@/stores/app'
 import { sanitizeUrl } from '@/utils/url'
 import Icon from '@/components/icons/Icon.vue'
-import ModelIcon from '@/components/common/ModelIcon.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { money, wallet } from './creation'
-import { optionRate } from './rates'
 import { useWorkbench, type Panel } from './useWorkbench'
 
 const props = defineProps<{ drawer: boolean }>()
@@ -96,35 +98,46 @@ const rail = ref<HTMLElement>()
 const list = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
 const query = ref('')
-const pins = computed(() => {
-  const saved = s.collection.drafts.preferences?.data.pins
-  return new Set(Array.isArray(saved) ? saved : [])
-})
+const collapsed = ref(new Set<string>())
+function toggle(key: string) {
+  if (collapsed.value.has(key)) collapsed.value.delete(key)
+  else collapsed.value.add(key)
+}
 const visible = computed(() => {
   const q = query.value.toLocaleLowerCase().trim()
-  return s.choices.filter(opt => !q || [opt.model, opt.group_name, t('workbench.operation.' + opt.operation), t('workbench.operationTag.' + opt.operation)]
-    .some(label => label.toLocaleLowerCase().includes(q)))
-    .sort((a, b) => Number(pins.value.has(b.id)) - Number(pins.value.has(a.id)))
+  if (!q) return s.platforms
+  const matches = (value: string) => value.toLocaleLowerCase().includes(q)
+  return s.platforms.map(platform => ({
+    ...platform,
+    groups: platform.groups.filter(group => matches(platform.label) || matches(group.name) ||
+      group.models.some(opt => matches(opt.model) || matches(t('workbench.operation.' + opt.operation)) ||
+        matches(t('workbench.operationTag.' + opt.operation))))
+  })).filter(platform => platform.groups.length)
 })
 watch(() => s.kind, () => { query.value = '' })
-watch(query, () => { if (list.value) list.value.scrollTop = 0 })
-watch(() => s.option?.id, () => {
-  if (!visible.value.some(o => o.id === s.option?.id)) query.value = ''
-  list.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' })
-}, { flush: 'post' })
+watch(query, () => {
+  if (query.value) collapsed.value.clear()
+  if (list.value) list.value.scrollTop = 0
+})
+watch(() => s.option?.group_id, id => {
+  if (!visible.value.some(p => p.groups.some(g => g.id === id))) query.value = ''
+  const current = s.platforms.find(p => p.groups.some(g => g.id === id))
+  if (current) collapsed.value.delete(current.key)
+  void nextTick(() => list.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' }))
+})
 function navigate(panel: Panel) {
   s.navigate(panel)
   emit('dismiss')
 }
-function pick(id: string) {
+function pick(id: number) {
   if (s.panel !== 'create') s.navigate('create')
-  s.select(id)
+  s.selectGroup(id)
   emit('dismiss')
 }
-function focusModel(find: boolean) {
-  const current = list.value?.querySelector<HTMLElement>('[aria-pressed="true"]')
-  if (find) search.value?.focus()
-  else (current ?? rail.value?.querySelector('button'))?.focus()
+function focusGroup() {
+  const current = list.value?.querySelector<HTMLElement>('[aria-pressed="true"]:enabled')
+  if (current?.offsetParent) current.focus()
+  else search.value?.focus()
 }
 function keepFocus(event: KeyboardEvent) {
   if (!props.drawer || !rail.value) return
@@ -136,5 +149,5 @@ function keepFocus(event: KeyboardEvent) {
     ;(event.shiftKey ? last : first)?.focus()
   }
 }
-defineExpose({ focusModel })
+defineExpose({ focusGroup })
 </script>

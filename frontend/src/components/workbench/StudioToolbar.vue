@@ -42,13 +42,9 @@
         <Icon name="arrowLeft" /><span>{{ t('workbench.create') }}</span>
       </button>
     </div>
-    <button v-if="s.panel === 'create'" class="wb-selected" :title="s.option ? s.option.group_name + ' · ' + s.option.model : t('workbench.chooseModel')"
-      :disabled="s.locked" @click="emit('models', true)">
-      <span v-if="s.option" class="wb-model-icon" aria-hidden="true"><ModelIcon :model="s.option.model" size="18px" /></span>
-      <span class="wb-ellipsis">{{ s.option?.model ?? t('workbench.chooseModel') }}</span>
-      <Icon name="chevronDown" size="sm" />
-    </button>
-    <b v-else class="wb-ellipsis">{{ t('workbench.' + s.panel) }}</b>
+    <b class="wb-ellipsis wb-group-title" :title="s.panel === 'create' ? s.option?.group_name : undefined">
+      {{ s.panel === 'create' ? s.option?.group_name ?? t('workbench.chooseGroup') : t('workbench.' + s.panel) }}
+    </b>
     <div class="wb-bar-end">
       <template v-if="current && s.panel === 'create'">
         <button class="wb-btn" :title="t('workbench.chatActions')" :aria-label="t('workbench.chatActions')"
@@ -77,14 +73,13 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useThemeToggle } from '@/composables/useThemeToggle'
 import Icon from '@/components/icons/Icon.vue'
-import ModelIcon from '@/components/common/ModelIcon.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkbench } from './useWorkbench'
 import { date } from './creation'
 import ConversationActions from './ConversationActions.vue'
 
 defineProps<{ drawer: boolean }>()
-const emit = defineEmits<{ models: [search?: boolean]; language: [] }>()
+const emit = defineEmits<{ models: []; language: [] }>()
 const s = useWorkbench()
 const { t, locale } = useI18n()
 const auth = useAuthStore()

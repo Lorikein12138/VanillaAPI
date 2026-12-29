@@ -17,7 +17,12 @@
       <StudioToolbar v-if="!recordsOnly" :drawer="drawer" @models="openRail" @language="changeLanguage" />
       <div class="wb-transients" v-if="s.error || s.notice || (s.unresolved && !s.sending && !s.uncertain)">
         <div v-if="s.error" class="wb-banner wb-warn" role="alert">
-          <Icon name="exclamationCircle" /><span>{{ t('workbench.error.' + s.error) }}</span>
+          <Icon name="exclamationCircle" />
+          <span>{{ t('workbench.error.' + s.error) }}
+            <template v-if="s.error === 'insufficient' && s.insufficientLimit != null">
+              {{ t('workbench.ceiling') }} {{ money(s.insufficientLimit) }}
+            </template>
+          </span>
           <button v-if="s.error === 'conflict'" class="wb-btn" @click="s.navigate('drafts')">{{ t('workbench.drafts') }}</button>
           <button class="wb-btn" :aria-label="t('workbench.close')" @click="s.error = ''"><Icon name="x" /></button>
         </div>
@@ -52,7 +57,7 @@
           <button v-if="s.replacement" class="btn btn-primary" @click="s.replace(s.replacement)">{{ t('workbench.replace') }}</button>
         </template>
       </BaseDialog>
-      <QuoteDialog />
+      <QuoteDialog v-if="s.uncertain || s.intent?.reuse || s.intent?.separate" />
     </template>
 
     <ConversationDialog />
@@ -76,6 +81,7 @@ import { setLocale } from '@/i18n'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { createWorkbench, studioKey } from './useWorkbench'
+import { money } from './creation'
 import StudioModelRail from './StudioModelRail.vue'
 import StudioToolbar from './StudioToolbar.vue'
 import EditorPanel from './EditorPanel.vue'
@@ -114,11 +120,11 @@ watch(() => s.panel, () => { if (library.value) library.value.scrollTop = 0 })
 const rail = ref<InstanceType<typeof StudioModelRail>>()
 const drawer = ref(false)
 let previous: HTMLElement | null = null
-async function openRail(search = false) {
+async function openRail() {
   previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
   drawer.value = window.innerWidth <= 900
   await nextTick()
-  rail.value?.focusModel(search)
+  rail.value?.focusGroup()
 }
 function closeRail() {
   if (!drawer.value) return

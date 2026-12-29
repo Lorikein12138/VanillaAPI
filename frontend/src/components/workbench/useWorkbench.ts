@@ -8,6 +8,43 @@ import { useCollection } from './useCollection'
 import { useConversations } from './useConversations'
 import { acknowledged, inputDigest, submissionJournal } from './submissions'
 import { videoSpecs } from './videoSpecs'
+import { plazaPlatformKey } from '@/components/modelPlaza/plazaPlatform'
+import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
+import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
+
+const modelNames = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
+function catalogPlatforms(options: Option[], kind: Kind) {
+  const groups = new Map<number, Option[]>()
+  for (const opt of options) {
+    const group = groups.get(opt.group_id)
+    if (group) group.push(opt)
+    else groups.set(opt.group_id, [opt])
+  }
+  type Group = { id: number; name: string; models: Option[] }
+  const platforms = new Map<string, { key: string; label: string; groups: Group[] }>()
+  // Keep the plaza's platform order, then the catalog's configured group order.
+  for (const { value, label } of GROUP_PLATFORM_OPTIONS) platforms.set(value, { key: value, label, groups: [] })
+  const custom = new Map<string, { key: string; label: string; groups: Group[] }>()
+  for (const [id, all] of groups) {
+    const models = all.filter(opt => opt.kind === kind).sort((a, b) => modelNames.compare(a.model, b.model))
+    if (!models.length) continue
+    const first = all[0]
+    const key = plazaPlatformKey({
+      platform: first.group_platform || first.platform,
+      display_category: first.display_category,
+      models: first.group_model_platforms?.map(platform => ({ platform })) ?? all
+    })
+    let platform = platforms.get(key) ?? custom.get(key)
+    if (!platform) {
+      platform = { key, label: customDisplayPlatform(first.display_category)?.label || key, groups: [] }
+      custom.set(key, platform)
+    }
+    platform.groups.push({ id, name: first.group_name, models })
+  }
+  return [...platforms.values()].filter(p => p.groups.length)
+    .concat([...custom.values()].sort((a, b) => a.label.localeCompare(b.label)))
+}
 
 export type Panel = 'create' | 'tools' | 'canvas' | 'history' | 'files' | 'drafts'
 type Intent = {
@@ -43,8 +80,12 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
   const kind = ref<Kind>('text')
   const forms = reactive<Record<Kind, Create>>({ text: newInput(), image: newInput(), audio: newInput(), video: newInput() })
   const input = computed(() => forms[kind.value])
-  const choices = computed(() => options.value.filter(opt => opt.kind === kind.value))
+  const platformIcons = shallowRef<Record<string, string>>({})
+  const platforms = computed(() => catalogPlatforms(options.value, kind.value))
+  const choices = computed(() => platforms.value.flatMap(p => p.groups.flatMap(g => g.models)))
   const option = computed(() => choices.value.find(opt => opt.id === input.value.option_id))
+  const groupModels = computed(() => choices.value.filter(opt => opt.group_id === option.value?.group_id))
+  const insufficientLimit = ref<number>()
   const chosenSlot = ref<Input>()
   const intent = ref<Intent>()
   const quoting = ref(false)
@@ -117,13 +158,14 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
       const result = await api.catalog()
       if (closed || request !== catalogRequest) return
       balance.value = result.balance
+      platformIcons.value = result.display_platform_icons ?? {}
       collection.setStorage(result.storage)
       options.value = (result.options ?? []).map(opt => ({ ...opt, fields: opt.fields ?? [], inputs: opt.inputs ?? [] }))
         .filter(opt => videoSpecs(opt)?.length !== 0)
       for (const type of kinds) {
         const previous = forms[type]
         const match = options.value.find(item => item.kind === type && item.id === previous.option_id)
-        const initial = options.value.find(item => item.kind === type)
+        const initial = catalogPlatforms(options.value, type)[0]?.groups[0]?.models[0]
         if (!match && (previous.option_id || previous.prompt || previous.assets.length || type === 'text' && thread.summary)) {
           // Keep the user's text. A replacement model must be chosen explicitly.
           if (kind.value === type && (previous.option_id || initial)) report('unavailable')
@@ -170,6 +212,13 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     if (previous.assets.length !== input.value.assets.length) notice.value = 'removedAssets'
     else notice.value = 'resetFields'
     error.value = ''
+  }
+
+  function selectGroup(id: number) {
+    const candidates = choices.value.filter(item => item.group_id === id)
+    const selected = candidates.find(item => item.model === option.value?.model && item.operation === option.value.operation)
+      ?? candidates[0]
+    if (selected) select(selected.id)
   }
 
   function prepare(item: Prepared) {
@@ -322,7 +371,9 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
 
   async function quote() {
     const selected = option.value
-    if (!selected || recordsOnly || locked.value || intent.value || issue.value || closed) return
+    if (!selected || recordsOnly || locked.value || intent.value || issue.value || closed || conversations.exporting) return
+    const retiring = conversations.retiring
+    insufficientLimit.value = undefined
     const payload = newInput(selected, { ...input.value, prompt: input.value.prompt.trim() })
     if (selected.kind === 'text' && thread.summary) {
       if (Date.parse(thread.summary.expires_at) <= Date.now()) return conversations.discard(thread.summary.id)
@@ -336,12 +387,23 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     notice.value = ''
     try {
       const [offer, digest] = await Promise.all([api.quote(payload), inputDigest(payload)])
-      if (closed || revision !== change) return
+      if (closed || signal.aborted || revision !== change || conversations.exporting || issue.value) return
       now.value = Date.now()
       balance.value = offer.balance
+      if (!(Date.parse(offer.expires_at) > now.value)) return report('quoteChanged')
+      if (!offer.affordable) {
+        insufficientLimit.value = offer.reservation_cost ?? offer.estimated_cost
+        return report('insufficient')
+      }
+      const replaced = offer.retiring_conversation
+      if (replaced && (retiring?.id !== replaced.id || retiring.revision !== replaced.revision || retiring.title !== replaced.title)) {
+        await conversations.refresh()
+        return report('retiringChanged')
+      }
       const previous = journal.match(digest) ?? journal.match(digest, quotingReceipts)
       intent.value = { offer, option: selected, input: payload, key: previous ?? crypto.randomUUID(),
         digest, reuse: !!previous, separate: false }
+      if (!previous) await confirm()
     } catch (err) {
       const reason = failure(err)
       if (reason === 'unavailable') await refreshCatalog()
@@ -368,6 +430,7 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     forms[kind.value] = newInput(option.value, { parameters: pending.input.parameters })
     const callback = onCreated.value
     onCreated.value = undefined
+    if (pending.offer.context_truncated) notice.value = 'contextTrimmed'
     callback?.(job)
     refreshBalance()
   }
@@ -440,14 +503,21 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
   async function confirm() {
     const pending = intent.value
     now.value = Date.now()
-    if (closed || recordsOnly || !pending || sending.value || !pending.offer.affordable || expired.value && !uncertain.value) return
+    if (closed || recordsOnly || !pending || sending.value || conversations.exporting || !pending.offer.affordable || expired.value && !uncertain.value) return
+    const revision = change
     sending.value = true
     error.value = ''
     try {
       const ready = await journal.exclusive(() => {
         if (closed || signal.aborted || intent.value !== pending) return false
-        // A second tab may have confirmed while this dialog was open.
-        const previous = journal.match(pending.digest)
+        if (!uncertain.value && (revision !== change || conversations.exporting || issue.value ||
+          !(Date.parse(pending.offer.expires_at) > Date.now()))) {
+          intent.value = undefined
+          report('quoteChanged')
+          return false
+        }
+        // A different tab may have submitted while we waited for the lock.
+        const previous = journal.match(pending.digest) ?? journal.match(pending.digest, quotingReceipts)
         if (!pending.separate && !pending.reuse && !uncertain.value && previous) {
           pending.key = previous
           pending.reuse = true
@@ -522,6 +592,7 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
 
   return reactive({
     api, collection, conversations, openConversation, loadConversation, continueJob, panel, kind, balance, options, loading, error, notice, input, option, choices, chosenSlot,
+    platforms, platformIcons, groupModels, selectGroup, insufficientLimit,
     intent, sending, quoting, expired, uncertain, locked, currentJob, issue, replacement, recordsOnly, origin,
     unresolved, recovering, limitedStorage, recover, separate, detached, keepChatInput,
     refreshCatalog, navigate, switchKind, select, stage, restore, replace, clear, attach, quote, confirm, dismiss, save, report, describe

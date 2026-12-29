@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"sync"
@@ -85,7 +86,27 @@ func (s *WorkbenchService) Catalog(ctx context.Context, uid int64) (WorkbenchCat
 	if err != nil {
 		return WorkbenchCatalog{}, ErrWorkbenchUnavailable
 	}
-	return WorkbenchCatalog{Balance: user.Balance, Options: opts, Storage: storage}, nil
+	catalog := WorkbenchCatalog{Balance: user.Balance, Options: opts, Storage: storage}
+	seen := make(map[int64]bool)
+	var refs []DisplayPlatformIconRef
+	for _, option := range opts {
+		if key := DisplayPlatformIconKey(option.DisplayCategory); key != "" && !seen[option.GroupID] {
+			seen[option.GroupID] = true
+			refs = append(refs, DisplayPlatformIconRef{
+				GroupID: option.GroupID, DisplayCategory: option.DisplayCategory,
+				IsExclusive: option.group.IsExclusive, PlatformKey: key,
+			})
+		}
+	}
+	if len(refs) > 0 {
+		icons, err := s.keys.groupRepo.ListDisplayPlatformIcons(ctx, refs)
+		if err != nil {
+			slog.Warn("workbench_display_platform_icons_failed", "error", err)
+		} else {
+			catalog.DisplayPlatformIcons = icons
+		}
+	}
+	return catalog, nil
 }
 
 type workbenchOffer struct {

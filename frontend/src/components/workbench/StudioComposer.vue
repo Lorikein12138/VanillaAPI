@@ -9,22 +9,36 @@
     <p v-if="s.choices.length && s.issue && s.issue !== 'empty' && !['conversationBusy', 'loadConversation'].includes(s.issue)"
       class="wb-danger wb-validation" role="alert">{{ t('workbench.error.' + s.issue) }}</p>
     <div class="wb-input-box">
+      <div v-if="s.input.assets.length" class="wb-attached">
+        <button v-for="file in s.input.assets" :key="file.id" class="wb-pill" @click="toggle('files', $event)">
+          <Icon name="inbox" size="sm" /><span class="wb-ellipsis">{{ lib.known[file.id]?.name ?? file.id }}</span>
+        </button>
+      </div>
+      <div class="wb-entry">
+        <button v-if="s.option?.inputs.length" class="wb-add-asset" aria-controls="studio-attachments"
+          :aria-expanded="panel === 'files'" :class="{ 'wb-required': needsInput }" :disabled="s.locked"
+          :aria-label="t('workbench.attachments')" :title="t('workbench.attachments')" @click="toggle('files', $event)">
+          <Icon name="plus" />
+        </button>
+        <textarea id="studio-prompt" ref="prompt" v-model="s.input.prompt" rows="1" :readonly="s.locked"
+          :aria-label="t('workbench.prompt')" aria-describedby="studio-review"
+          :placeholder="placeholder"
+          @compositionstart="composing = true" @compositionend="composing = false" @focus="closePanel()" @keydown="onKey" />
+        <small v-if="size" class="wb-count" :class="{ 'wb-danger': size > limit }">{{ size }} / {{ limit }}</small>
+      </div>
       <div class="wb-compose-actions">
-        <button v-if="s.choices.length" class="wb-btn wb-compose-model" aria-controls="studio-controls" :aria-expanded="panel === 'options'"
+        <button v-if="s.option" class="wb-btn wb-compose-model" aria-controls="studio-controls" :aria-expanded="panel === 'options'" :disabled="s.locked"
           :title="settingsTitle" :aria-label="settingsTitle" @click="toggle('options', $event)">
           <Icon name="cog" size="sm" />
-          <span v-if="s.option && (s.kind === 'image' || s.kind === 'audio')" class="wb-operation" :data-operation="s.option.operation">
+          <span v-if="s.kind === 'image' || s.kind === 'audio'" class="wb-operation" :data-operation="s.option.operation">
             {{ t('workbench.operationTag.' + s.option.operation) }}
           </span>
-          <span class="wb-ellipsis">
-            <span v-if="s.option">{{ s.option.group_name }} · {{ s.option.model }}</span>
-            <span v-else>{{ t('workbench.chooseModel') }}</span>
-          </span>
+          <span class="wb-ellipsis">{{ s.option.model }}</span>
           <span v-if="videoRate" class="wb-compact-price">{{ videoRate }}</span>
           <Icon :name="panel === 'options' ? 'chevronUp' : 'chevronDown'" size="sm" />
         </button>
         <button v-else class="wb-btn wb-compose-model" @click="emit('models')">
-          <Icon name="cpu" size="sm" /><span class="wb-ellipsis">{{ t('workbench.kind.' + s.kind) }} · {{ t('workbench.chooseModel') }}</span>
+          <Icon name="cpu" size="sm" /><span class="wb-ellipsis">{{ t('workbench.kind.' + s.kind) }} · {{ t('workbench.chooseGroup') }}</span>
         </button>
         <button class="wb-btn wb-compose-tools" :title="t('workbench.tools')" :aria-label="t('workbench.tools')" @click="s.navigate('tools')">
           <Icon name="grid" size="sm" /><span>{{ t('workbench.shortTools') }}</span>
@@ -40,8 +54,13 @@
           :disabled="!lib.loadedDrafts || lib.saving || s.locked" @click="s.save(s.kind, s.input)">
           <Icon name="cloud" size="sm" /><span>{{ t('workbench.save') }}</span>
         </button>
+        <button class="wb-send" data-action="quote" :disabled="!!s.issue || s.locked || s.loading || !!s.conversations.exporting"
+          :aria-label="t('workbench.send')" :title="t('workbench.enterSend')" @click="send">
+          <span>{{ t(s.quoting || s.sending ? 'common.loading' : 'workbench.send') }}</span>
+          <Icon name="arrowUp" />
+        </button>
       </div>
-      <section id="studio-controls" v-if="s.choices.length" v-show="panel === 'options'" class="wb-pop wb-settings" :aria-label="t('workbench.settings')">
+      <section id="studio-controls" v-if="s.option" v-show="panel === 'options'" class="wb-pop wb-settings" :aria-label="t('workbench.settings')">
         <button class="wb-btn wb-pop-close" :aria-label="t('workbench.close')" @click="closePanel(true)"><Icon name="x" size="sm" /></button>
         <OptionPicker />
       </section>
@@ -52,7 +71,7 @@
           <button class="wb-btn" :aria-label="t('workbench.close')" @click="closePanel(true)"><Icon name="x" size="sm" /></button>
         </div>
         <div v-if="s.option?.inputs.length" class="wb-slots">
-          <div v-for="slot in s.option.inputs" :key="slot.role" class="wb-slot">
+          <div v-for="slot in s.option.inputs" :key="slot.role" class="wb-slot" :data-slot="slot.role">
             <div class="wb-between">
               <b>{{ t('workbench.slot.' + slot.role) }}<span v-if="slot.required" class="wb-danger"> *</span></b>
               <small>{{ selected(slot).length }} / {{ slot.max_count }}</small>
@@ -71,34 +90,11 @@
         </div>
         <small v-if="s.option?.inputs.length">{{ t('workbench.fileHint') }}</small>
       </section>
-      <div v-if="s.input.assets.length" class="wb-attached">
-        <button v-for="file in s.input.assets" :key="file.id" class="wb-pill" @click="toggle('files', $event)">
-          <Icon name="inbox" size="sm" /><span class="wb-ellipsis">{{ lib.known[file.id]?.name ?? file.id }}</span>
-        </button>
-      </div>
-      <div class="wb-entry">
-        <button v-if="s.option?.inputs.length" class="wb-add-asset" aria-controls="studio-attachments"
-          :aria-expanded="panel === 'files'" :class="{ 'wb-required': needsInput }" :disabled="s.locked"
-          :aria-label="t('workbench.attachments')" :title="t('workbench.attachments')" @click="toggle('files', $event)">
-          <Icon name="plus" />
-        </button>
-        <textarea id="studio-prompt" ref="prompt" v-model="s.input.prompt" rows="1" :readonly="s.locked"
-          :aria-label="t('workbench.prompt')" aria-describedby="studio-review"
-          :placeholder="placeholder"
-          @compositionstart="composing = true" @compositionend="composing = false" @focus="closePanel()" @keydown="onKey" />
-        <small v-if="size" class="wb-count" :class="{ 'wb-danger': size > limit }">{{ size }} / {{ limit }}</small>
-        <button class="wb-send" data-action="quote" :disabled="!!s.issue || s.locked || s.loading"
-          :aria-label="t('workbench.sendForQuote')" :title="t('workbench.reviewHint')" @click="review">
-          <span>{{ t(s.quoting ? 'common.loading' : 'workbench.sendForQuote') }}</span>
-          <Icon name="arrowUp" />
-        </button>
-      </div>
     </div>
     <div class="wb-compose-notes" id="studio-review">
       <RetentionNotice v-if="!short" place="editor" />
-      <small :title="t('workbench.enterQuote')">
-        <Icon name="lock" size="xs" />
-        <span v-if="short">{{ t('workbench.downloadSoon') }} ·</span>{{ t('workbench.confirmBeforeSending') }}
+      <small :title="t('workbench.enterSend')">
+        <span v-if="short">{{ t('workbench.downloadSoon') }} ·</span>{{ t('workbench.sendHint') }}
       </small>
     </div>
     <BaseDialog :show="!!s.chosenSlot" width="wide" :title="t('workbench.files')" @close="s.chosenSlot = undefined">
@@ -138,8 +134,8 @@ const videoRate = computed(() => s.option?.video_specs?.length
   ? [s.input.parameters.resolution, t('workbench.seconds', { n: s.input.parameters.duration }), optionRate(s.option, t, s.input)].join(' · ')
   : '')
 const settingsTitle = computed(() => s.option
-  ? [t('workbench.settings'), t('workbench.operation.' + s.option.operation), s.option.group_name, s.option.model, videoRate.value].filter(Boolean).join(' · ')
-  : t('workbench.chooseModel'))
+  ? [t('workbench.settings'), t('workbench.operation.' + s.option.operation), s.option.model, videoRate.value].filter(Boolean).join(' · ')
+  : t('workbench.chooseGroup'))
 const compact = ref(window.innerWidth <= 620)
 const placeholder = computed(() => {
   if (!s.option) return t('workbench.writeDraft')
@@ -174,7 +170,7 @@ function outside(event: Event) {
   if (panel.value && target instanceof Element && !composer.value?.contains(target) &&
     !target.closest('.select-dropdown-portal, [role="dialog"]')) closePanel()
 }
-function review() {
+function send() {
   if (s.loading || s.locked || s.issue || s.intent) return
   closePanel()
   void s.quote()
@@ -182,7 +178,7 @@ function review() {
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.isComposing || composing || event.keyCode === 229) return
   event.preventDefault()
-  if (!event.repeat) review()
+  if (!event.repeat) send()
 }
 function resize() {
   const el = prompt.value

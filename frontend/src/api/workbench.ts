@@ -39,6 +39,9 @@ export interface Option {
   id: string
   kind: Kind
   group_id: number
+  group_platform?: string
+  group_model_platforms?: string[]
+  display_category?: string
   group_name: string
   model: string
   platform: string
@@ -52,7 +55,12 @@ export interface Option {
   fields: Field[]
   inputs: Input[]
 }
-export interface Catalog { balance: number; options: Option[]; storage: Storage }
+export interface Catalog {
+  balance: number
+  options: Option[]
+  storage: Storage
+  display_platform_icons?: Record<string, string>
+}
 export interface Asset {
   id: string
   kind: Media

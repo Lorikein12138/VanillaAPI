@@ -113,21 +113,111 @@ describe('standalone chat workspace', () => {
     expect(view.get('.wb-compose #studio-prompt').attributes('readonly')).toBeUndefined()
     expect(view.get('.wb-compose [data-action="quote"]').attributes('disabled')).toBeDefined()
     expect(view.get('.wb-compose [data-action="quote"]').text()).toContain('发送')
-    expect(view.get('#studio-review').text()).toContain('确认费用')
+    expect(view.get('#studio-review').text()).toContain(zh.workbench.sendHint)
+    expect(view.find('.wb-toolbar .wb-selected, #studio-group').exists()).toBe(false)
     const records = await open(true)
     expect(records.find('[data-dashboard-layout]').exists()).toBe(true)
     expect(records.find('.wb-rail, .wb-compose').exists()).toBe(false)
   })
-  it('searches real catalog entries, selects by option ID, and preserves the draft across history navigation', async () => {
+  it.each([
+    ['image', 'image', ['size', 'quality'], []],
+    ['image', 'edit', ['size', 'aspect_ratio'], ['image']],
+    ['image', 'edit', ['aspect_ratio'], ['image']],
+    ['audio', 'audio', ['duration'], ['reference_video']],
+    ['audio', 'tts', ['voice', 'language'], []],
+    ['video', 'video', ['duration', 'resolution', 'aspect_ratio'], ['first_frame']],
+    ['video', 'video', ['duration', 'resolution', 'aspect_ratio'], ['first_frame', 'last_frame', 'reference_image']]
+  ] as const)('renders exactly the declared fields and attachment slots for %s %s %j %j', async (kind, operation, keys, slots) => {
+    const values = { size: ['1K', '2K'], quality: ['auto', 'high'], aspect_ratio: ['1:1', '16:9'],
+      voice: ['Ara', 'Eve'], language: ['zh', 'en'], resolution: ['720p', '1080p'] }
+    const fields = keys.map(key => key === 'duration'
+      ? { key, type: 'number', min: 1, max: 15, step: 1, default: 5 }
+      : { key, type: 'select', options: values[key], default: values[key][0] })
+    const inputs = slots.map(role => ({ role, kind: role === 'reference_video' ? 'video' : 'image', required: false, max_count: 1 }))
+    const options = [{ ...option, id: 'media', kind, operation, fields, inputs }]
+    http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options }) : get(url))
+    const view = await open()
+    await view.get('.wb-compose-model').trigger('click')
+    expect(view.findAll('#studio-controls [data-field]').map(row => row.attributes('data-field'))).toEqual(keys)
+    expect(view.findAll('.wb-slot').map(row => row.attributes('data-slot'))).toEqual(slots)
+    for (const key of keys) {
+      const row = view.get('[data-field="' + key + '"]')
+      if (key === 'duration') await row.get('input[type="number"]').setValue('7')
+      else if (row.findComponent(Select).exists()) row.getComponent(Select).vm.$emit('update:modelValue', values[key][1])
+      else await row.findAll('button')[1].trigger('click')
+    }
+    await view.get('#studio-prompt').setValue('media')
+    await view.get('[data-action="quote"]').trigger('click')
+    await flushPromises()
+    const expected = Object.fromEntries(keys.map(key => [key, key === 'duration' ? 7 : values[key][1]]))
+    expect(http.post.mock.calls[0][1].parameters).toEqual(expected)
+    expect(http.post.mock.calls[1][1].parameters).toEqual(expected)
+  })
+  it('classifies domestic groups using all authorized platforms even if only one is usable here', async () => {
+    const domestic = { ...option, platform: 'kimi', group_platform: 'composite', display_category: 'domestic' }
+    const options = [
+      { ...domestic, group_model_platforms: ['kimi', 'deepseek'] },
+      { ...domestic, id: 'single', group_id: 8, group_model_platforms: ['kimi'] },
+      { ...domestic, id: 'legacy', group_id: 9 }
+    ]
+    http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options }) : get(url))
+    const view = await open()
+    expect(view.get('[data-platform-key="composite"] [data-group-id]').attributes('data-group-id')).toBe('7')
+    expect(view.findAll('[data-platform-key="kimi"] [data-group-id]').map(row => row.attributes('data-group-id'))).toEqual(['8', '9'])
+  })
+  it('groups by the plaza platform including composite and custom display categories', async () => {
+    const icon = 'data:image/png;base64,AAA='
+    const options = [
+      { ...option, group_platform: 'composite' },
+      { ...option, group_platform: 'composite', platform: 'gemini', id: 'mixed' },
+      { ...option, id: 'custom', group_id: 9, group_name: 'Extra', display_category: 'custom:Atlas' },
+      choices[1]
+    ]
+    http.get.mockImplementation(async url => url.endsWith('/catalog')
+      ? body({ storage, options, display_platform_icons: { 'custom:atlas': icon } }) : get(url))
+    const view = await open()
+    const sections = view.findAll('[data-platform-key]')
+    expect(sections.map(section => section.attributes('data-platform-key'))).toEqual(['openai', 'composite', 'custom:atlas'])
+    expect(sections[1].findAll('[data-group-id]')).toHaveLength(1)
+    expect(sections[2].text()).toContain('Atlas')
+    expect(sections[2].get('img').attributes('src')).toBe(icon)
+    await view.get('.wb-rail input[type="search"]').setValue('atl')
+    expect(view.findAll('[data-group-id]').map(button => button.attributes('data-group-id'))).toEqual(['9'])
+    await view.get('[data-group-id="9"]').trigger('click')
+    expect(view.get('.wb-toolbar').text()).toContain('Extra')
+  })
+  it('deduplicates groups in catalog order and sorts only the active group’s models numerically', async () => {
+    const options = [
+      { ...choices[1], model: 'model-10' },
+      { ...option, model: 'model-1' },
+      { ...choices[1], id: 'third', model: 'model-2' },
+      { ...option, id: 'fourth', model: 'model-10' },
+      choices[2]
+    ]
+    http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options }) : get(url))
+    const view = await open()
+    expect(view.findAll('[data-group-id]').map(button => button.attributes('data-group-id'))).toEqual(['8', '7'])
+    expect(view.get('.wb-catalog').text()).not.toContain('model-')
+    const picker = view.findAllComponents(Select).find(c => c.props('id') === 'studio-model')!
+    expect(picker.props('options').map(o => o.label)).toEqual(['model-2', 'model-10'])
+    expect(picker.props('modelValue')).toBe('third')
+    picker.vm.$emit('change', 'second')
+    await view.get('[data-group-id="7"]').trigger('click')
+    expect(picker.props('options').map(o => o.label)).toEqual(['model-1', 'model-10'])
+    expect(picker.props('modelValue')).toBe('fourth')
+    await view.get('[data-action="compare"]').trigger('click')
+    expect(view.findAll('.wb-model-row b').map(el => el.text())).toEqual(['model-1', 'model-10'])
+  })
+  it('searches catalog groups and preserves the draft across history navigation', async () => {
     const view = await open()
     await view.get('#studio-prompt').setValue('My current idea')
     const rail = view.get('.wb-rail')
     const search = rail.get('input[type="search"]')
-    expect(rail.findAll('[data-option-id]')).toHaveLength(2)
+    expect(rail.findAll('[data-group-id]')).toHaveLength(2)
     await search.setValue(' rED ')
-    expect(rail.findAll('[data-option-id]').map(button => button.attributes('data-option-id'))).toEqual(['second'])
-    await rail.get('[data-option-id="second"]').trigger('click')
-    expect(rail.get('[data-option-id="second"]').attributes('aria-pressed')).toBe('true')
+    expect(rail.findAll('[data-group-id]').map(button => button.attributes('data-group-id'))).toEqual(['8'])
+    await rail.get('[data-group-id="8"]').trigger('click')
+    expect(rail.get('[data-group-id="8"]').attributes('aria-pressed')).toBe('true')
     await view.get('[data-panel="history"]').trigger('click')
     await flushPromises()
     await view.get('[data-panel="create"]').trigger('click')
@@ -137,7 +227,7 @@ describe('standalone chat workspace', () => {
     await flushPromises()
     expect(http.post.mock.calls[0].slice(0, 2)).toEqual(['/workbench/quote', { prompt: 'My current idea', option_id: 'second', assets: [], parameters: {} }])
   })
-  it('respects IME and line breaks, then quotes once on plain Enter and waits for explicit confirmation', async () => {
+  it('respects IME and line breaks, then submits once on plain Enter', async () => {
     const view = await open()
     const input = view.get('#studio-prompt')
     await input.setValue('你好')
@@ -151,9 +241,7 @@ describe('standalone chat workspace', () => {
     await input.trigger('keydown', { key: 'Enter' })
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote'])
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
     expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote', '/workbench/jobs'])
     expect(view.get('.wb-stream').text()).toContain(job.text)
     expect(view.get<HTMLTextAreaElement>('.wb-compose #studio-prompt').element.value).toBe('')
@@ -201,7 +289,7 @@ describe('standalone chat workspace', () => {
     await drawer.trigger('keydown', { key: 'Escape' })
     expect(menu.attributes('aria-expanded')).toBe('false')
     await menu.trigger('click')
-    await drawer.get('[data-option-id="second"]').trigger('click')
+    await drawer.get('[data-group-id="8"]').trigger('click')
     expect(view.find('.wb-rail[role="dialog"]').exists()).toBe(false)
     expect(view.get('.wb-main').attributes('inert')).toBeUndefined()
     visual.height = 298
@@ -213,7 +301,7 @@ describe('standalone chat workspace', () => {
     expect(workspace.style.getPropertyValue('--wb-top')).toBe('26px')
     expect(view.get('#studio-review').text()).not.toContain(en.workbench.saveNow)
     expect(view.get('#studio-review').text()).toContain(en.workbench.downloadSoon)
-    expect(view.get('#studio-review').text()).toContain(en.workbench.confirmBeforeSending)
+    expect(view.get('#studio-review').text()).toContain(en.workbench.sendHint)
     expect(prompt.element.value).toBe('Still writing')
     expect(http.post).not.toHaveBeenCalled()
   })
@@ -225,9 +313,14 @@ describe('standalone chat workspace', () => {
       http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options: [create, original] }) : get(url))
       const view = await open(false, locale)
       const options = view.findAll('.wb-catalog-entry')
-      expect(options.map(entry => entry.get('.wb-operation').text())).toEqual([generate, edit])
-      expect(options.map(entry => entry.get('.wb-catalog-group').text())).toEqual([original.group_name, original.group_name])
-      await options[1].trigger('click')
+      expect(options).toHaveLength(1)
+      expect(options[0].text()).toContain(original.group_name)
+      expect(view.get('.wb-compose-model .wb-operation').text()).toBe(generate)
+      const picker = view.findAllComponents(Select).find(c => c.props('id') === 'studio-model')!
+      expect(picker.props('options').map(o => o.label)).toEqual(['same · ' + (locale === 'zh' ? zh : en).workbench.operation.image,
+        'same · ' + (locale === 'zh' ? zh : en).workbench.operation.edit])
+      picker.vm.$emit('change', 'photo')
+      await flushPromises()
       expect(view.get('.wb-compose-model .wb-operation').text()).toBe(edit)
       expect(view.find('[aria-controls="studio-attachments"]').exists()).toBe(true)
       expect(http.post).not.toHaveBeenCalled()
@@ -240,9 +333,10 @@ describe('standalone chat workspace', () => {
       http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({ storage, options: [priced] }) : get(url))
       const view = await open(false, 'en')
       expect(view.get('#studio-review').text()).toContain('finishes. Text')
-      expect(view.findAll('.wb-compose-actions button')).toHaveLength(3)
+      expect(view.get('.wb-entry + .wb-compose-actions > button:first-child').classes()).toContain('wb-compose-model')
+      expect(view.get('.wb-compose-actions > button:last-child').classes()).toContain('wb-send')
       await view.get('.wb-menu').trigger('click')
-      const price = view.get('.wb-catalog-meta small')
+      const price = view.get('[data-active-rate]')
       expect(price.text()).toContain('million tokens')
       expect(price.classes()).not.toContain('wb-ellipsis')
       await view.get('.wb-drawer [data-action="language"]').trigger('click')
@@ -272,7 +366,7 @@ describe('standalone chat workspace', () => {
     expect(view.get('#studio-prompt').element).toBe(input.element)
     expect(input.element.value).toBe('still editing')
     expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
-    await view.get('[data-option-id="second"]').trigger('click')
+    await view.get('[data-group-id="8"]').trigger('click')
     expect(view.get('[data-action="quote"]').attributes('disabled')).toBeUndefined()
     expect(http.post).not.toHaveBeenCalled()
   })
@@ -384,7 +478,7 @@ describe('recovering unacknowledged submissions', () => {
   const lookup = (result: unknown) => http.get.mockImplementation(async url =>
     url.startsWith('/workbench/submissions/') ? body({ job: result }) : get(url))
 
-  it('waits for a late WebCrypto digest before enabling a single confirmed submission', async () => {
+  it('waits for a late WebCrypto digest before submitting exactly once', async () => {
     let release!: (hash: ArrayBuffer) => void
     const pending = new Promise<ArrayBuffer>(resolve => { release = resolve })
     let result!: Promise<ArrayBuffer>
@@ -402,14 +496,12 @@ describe('recovering unacknowledged submissions', () => {
     expect(view.get('#studio-prompt').attributes('readonly')).toBeDefined()
     expect(view.find('[data-action="confirm"]').exists()).toBe(false)
     expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote'])
-    release(hash)
-    await flushPromises()
-    const button = view.get('[data-action="confirm"]')
-    expect(button.attributes('disabled')).toBeUndefined()
     let finish!: (response: unknown) => void
     http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    await Promise.all([button.trigger('click'), button.trigger('click')])
+    release(hash)
     await flushPromises()
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
     expect(submitted()).toHaveLength(1)
     expect(records()[0][1]).toBe(Buffer.from(hash).toString('hex'))
     finish(body(job))
@@ -422,9 +514,8 @@ describe('recovering unacknowledged submissions', () => {
   it('protects an unresolved receipt when WebCrypto digests are unavailable', async () => {
     vi.stubGlobal('crypto', { ...crypto, subtle: undefined })
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 0 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(view)
     const [key] = submitted()
     expect(records()).toEqual([['workbench:submission:v1:10:' + key, 'unknown']])
     await view.get('[data-action="dismiss-quote"]').trigger('click')
@@ -439,9 +530,8 @@ describe('recovering unacknowledged submissions', () => {
 
   it('records only an account-scoped key and digest before delivery and recovers on reload without resending', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockImplementationOnce(() => new Promise(() => {}))
     await prepare(view)
-    http.post.mockImplementationOnce(() => new Promise(() => {}))
-    await confirm(view)
     const [key] = submitted()
     expect(JSON.stringify(records())).toContain(key)
     expect(JSON.stringify(records())).toMatch(/[0-9a-f]{64}/)
@@ -462,9 +552,8 @@ describe('recovering unacknowledged submissions', () => {
   })
   it('uses the original UUID after dismissing an uncertain dialog, reloading and getting no result', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 0 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(view)
     const [key] = submitted()
     await view.get('[data-action="dismiss-quote"]').trigger('click')
     expect(JSON.stringify(records())).toContain(key)
@@ -480,9 +569,8 @@ describe('recovering unacknowledged submissions', () => {
   })
   it('requires a separate explicit decision to start another copy and leaves the unresolved one recoverable', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 504 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 504 })
-    await confirm(view)
     view.unmount()
     const second = await open()
     await prepare(second)
@@ -499,31 +587,36 @@ describe('recovering unacknowledged submissions', () => {
     expect(JSON.stringify(records())).not.toContain(original)
     expect(submitted()).toHaveLength(2)
   })
-  it('checks for a concurrent submission in another tab even after both quotes have opened', async () => {
+  it('rechecks the receipt inside the lock when two tabs send concurrently', async () => {
     const first = await open()
     const second = await open()
+    const locks: (() => void)[] = []
+    vi.stubGlobal('navigator', { locks: { request: (_: string, fn: () => unknown) =>
+      new Promise(resolve => locks.push(() => resolve(fn()))) } })
     await prepare(first)
     await prepare(second)
+    expect(submitted()).toHaveLength(0)
     http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(first)
-    await confirm(second)
+    for (const acquire of locks) acquire()
+    await flushPromises()
     expect(submitted()).toHaveLength(1)
     expect(second.find('[data-action="separate"]').exists()).toBe(true)
     await confirm(second)
+    locks[2]()
+    await flushPromises()
     expect(submitted()[0]).toBe(submitted()[1])
   })
   it('allows a different prompt and a confirmed repeat without losing a pending UUID', async () => {
     const first = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 408 })
     await prepare(first)
-    http.post.mockRejectedValueOnce({ status: 408 })
-    await confirm(first)
     first.unmount()
     lookup(null)
     const view = await open()
     for (let i = 0; i < 2; i++) {
       await prepare(view, 'unrelated')
       expect(view.find('[data-action="separate"]').exists()).toBe(false)
-      await confirm(view)
+      expect(submitted()).toHaveLength(i + 2)
     }
     expect(new Set(submitted()).size).toBe(3)
     expect(JSON.stringify(records())).toContain(submitted()[0])
@@ -531,9 +624,8 @@ describe('recovering unacknowledged submissions', () => {
   it('uses tab storage when local storage rejects writes', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('quota') }, length: 0 })
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 0 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(view)
     expect(JSON.stringify(records(sessionStorage))).toContain(submitted()[0])
     view.unmount()
     lookup(job)
@@ -543,9 +635,8 @@ describe('recovering unacknowledged submissions', () => {
   })
   it('retires a receipt only after an explicit expired response for the same account', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 504 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 504 })
-    await confirm(view)
     const [key] = submitted()
     lookup(null)
     window.dispatchEvent(new Event('online'))
@@ -566,9 +657,8 @@ describe('recovering unacknowledged submissions', () => {
   })
   it('requires a usable job before removing receipts after an empty success response', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body(null))
     await prepare(view)
-    http.post.mockResolvedValueOnce(body(null))
-    await confirm(view)
     const [key] = submitted()
     expect(JSON.stringify(records())).toContain(key)
     view.unmount()
@@ -583,9 +673,8 @@ describe('recovering unacknowledged submissions', () => {
   })
   it('keeps the original key if the lookup resolves while the new quote is in flight', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 0 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(view)
     view.unmount()
     lookup(null)
     const reopened = await open()
@@ -604,25 +693,27 @@ describe('recovering unacknowledged submissions', () => {
   it('keeps an already-open quote associated with the other tab even after acknowledgement', async () => {
     const first = await open()
     const second = await open()
-    await prepare(first)
+    let finish!: (value: unknown) => void
+    http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     await prepare(second)
     let delivery!: (value: unknown) => void
-    http.post.mockImplementationOnce(() => new Promise(resolve => { delivery = resolve }))
-    await confirm(first)
+    http.post.mockResolvedValueOnce(body(quote)).mockImplementationOnce(() => new Promise(resolve => { delivery = resolve }))
+    await prepare(first)
     const [[key, newValue]] = records()
     window.dispatchEvent(new StorageEvent('storage', { key, newValue }))
     delivery(body(job))
     await flushPromises()
     expect(records()).toHaveLength(0)
+    finish(body(quote))
+    await flushPromises()
     expect(second.find('[data-action="separate"]').exists()).toBe(true)
     await confirm(second)
     expect(submitted()[0]).toBe(submitted()[1])
   })
   it('keeps a previous receipt across a rejection of a later retry and recovers when back online', async () => {
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 0 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(view)
     http.post.mockRejectedValueOnce({ status: 409, reason: 'WORKBENCH_QUOTE_CHANGED' })
     await confirm(view)
     expect(JSON.stringify(records())).toContain(submitted()[0])
@@ -639,9 +730,8 @@ describe('recovering unacknowledged submissions', () => {
     vi.stubGlobal('localStorage', restricted)
     vi.stubGlobal('sessionStorage', restricted)
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 0 })
     await prepare(view)
-    http.post.mockRejectedValueOnce({ status: 0 })
-    await confirm(view)
     expect(view.text()).toContain(zh.workbench.limitedStorage)
     expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
     await view.get('[data-action="dismiss-quote"]').trigger('click')
@@ -815,17 +905,14 @@ describe('private text conversations', () => {
     expect(thread.findAll('[data-turn]').map(node => node.attributes('data-turn'))).toEqual(Array.from({ length: 21 }, (_, i) => String(i + 1)))
     expect(http.get.mock.calls.filter(([url]) => url === path)[1][1].params).toEqual({ page_size: 20, before: 2 })
     expect(http.post).not.toHaveBeenCalled()
-    http.post.mockResolvedValueOnce(body({ ...quote, context_turns: 9, context_truncated: true }))
+    expect(view.get('[data-group-id="8"]').attributes('aria-pressed')).toBe('true')
+    list = [{ ...first, revision: 22, latest_job_id: 'turn-22' }]
+    http.post.mockResolvedValueOnce(body({ ...quote, context_turns: 9, context_truncated: true })).mockResolvedValueOnce(body(turn(22)))
     await ask(view)
     const payload = { option_id: 'second', assets: [], parameters: {}, prompt: 'Next question', conversation_id: first.id, conversation_revision: 21 }
     expect(http.post.mock.calls[0][1]).toEqual(payload)
-    const dialog = view.get('[role="dialog"]')
-    expect(dialog.text()).toContain('9 轮')
-    expect(dialog.text()).toContain('完整历史')
-    list = [{ ...first, revision: 22, latest_job_id: 'turn-22' }]
-    http.post.mockResolvedValueOnce(body(turn(22)))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(view.text()).toContain(zh.workbench.contextTrimmed)
     expect(http.post.mock.calls[1][1]).toEqual({ ...payload, quote_id: quote.quote_id })
     expect(view.get('[data-thread]').text()).toContain('Answer 22')
     await ask(view, 'One more')
@@ -835,11 +922,9 @@ describe('private text conversations', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list = []
     const view = await open()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body({ ...job, status: 'running', billing_status: 'pending', text: undefined }))
     await ask(view)
     expect(http.post.mock.calls[0][1]).not.toHaveProperty('conversation_id')
-    http.post.mockResolvedValueOnce(body({ ...job, status: 'running', billing_status: 'pending', text: undefined }))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
     list = [{ ...first, revision: 1, latest_job_id: job.id }]
     http.get.mockResolvedValueOnce(body({ ...turn(1, 'first'), id: job.id }))
     await vi.advanceTimersByTimeAsync(4100)
@@ -855,13 +940,11 @@ describe('private text conversations', () => {
   it('follows an accepted turn while the list is slow and never posts another first turn inadvertently', async () => {
     list = []
     const view = await open()
-    await ask(view)
     list = [{ ...first, revision: 1, latest_job_id: 'turn-1' }]
     const original = http.get.getMockImplementation()!
     http.get.mockImplementation((url, config) => url === base ? new Promise(() => {}) : original(url, config))
-    http.post.mockResolvedValueOnce(body(turn(1, 'first')))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body(turn(1, 'first')))
+    await ask(view)
     expect(view.get('[data-thread]').text()).toContain('Answer 1')
     await ask(view, 'Next')
     expect(http.post.mock.calls[2][1]).toMatchObject({ conversation_id: first.id, conversation_revision: 1 })
@@ -869,7 +952,6 @@ describe('private text conversations', () => {
   it('retains the settled answer and offers read-only reload if the new conversation page fails', async () => {
     list = []
     const view = await open()
-    await ask(view)
     list = [{ ...first, revision: 1, latest_job_id: 'turn-1' }]
     const original = http.get.getMockImplementation()!
     let offline = true
@@ -877,9 +959,8 @@ describe('private text conversations', () => {
       if (url === path && offline) throw { status: 503 }
       return original(url, config)
     })
-    http.post.mockResolvedValueOnce(body(turn(1, 'first')))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body(turn(1, 'first')))
+    await ask(view)
     expect(view.text()).toContain('Answer 1')
     offline = false
     await view.get('[data-action="reload-thread"]').trigger('click')
@@ -985,14 +1066,13 @@ describe('private text conversations', () => {
     await view.get('[data-kind="video"]').trigger('click')
     await ask(view)
     expect(http.post.mock.calls[0][1]).not.toHaveProperty('conversation_id')
-    await view.get('[data-action="dismiss-quote"]').trigger('click')
     await view.get('[data-panel="tools"]').trigger('click')
     await view.get('[data-tool="agent"]').trigger('click')
     await view.get('#agent-brief').setValue('Tool job')
     await view.get('[data-action="plan"]').trigger('click')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    expect(http.post.mock.calls[1][1]).not.toHaveProperty('conversation_id')
+    expect(http.post.mock.calls[2][1]).not.toHaveProperty('conversation_id')
     expect(view.find('[data-thread]').exists()).toBe(false)
   })
   it('requires a replacement model for a retired option and preserves the selected conversation', async () => {
@@ -1000,7 +1080,7 @@ describe('private text conversations', () => {
     const view = await enter()
     await view.get('#studio-prompt').setValue('My note')
     expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
-    view.findAllComponents(Select).find(c => c.props('id') === 'studio-group')!.vm.$emit('change', 7)
+    await view.get('[data-group-id="7"]').trigger('click')
     await flushPromises()
     await ask(view)
     expect(http.post.mock.calls[0][1]).toMatchObject({ option_id: 'first', conversation_id: first.id })
@@ -1010,11 +1090,28 @@ describe('private text conversations', () => {
     const view = await open()
     expect(view.get('[data-retiring]').text()).toContain('Title 9')
     expect(view.get('[data-retiring] [data-action="export-conversation"]').exists()).toBe(true)
-    http.post.mockResolvedValueOnce(body({ ...quote, retiring_conversation: { ...first, title: 'Changed online' } }))
+    list[9] = { ...first, title: 'Changed online' }
+    http.post.mockResolvedValueOnce(body({ ...quote, retiring_conversation: list[9] }))
     await ask(view)
-    expect(view.get('[role="dialog"] [data-retiring]').text()).toContain('Changed online')
-    expect(view.get('[role="dialog"] [data-action="export-conversation"]').exists()).toBe(true)
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(view.get('[data-retiring]').text()).toContain('Changed online')
+    expect(view.get('[data-retiring] [data-action="export-conversation"]').exists()).toBe(true)
+    expect(view.get('[role="alert"]').text()).toContain(zh.workbench.error.retiringChanged)
     expect(http.post).toHaveBeenCalledTimes(1)
+  })
+  it('does not submit a pending quote when export starts before delivery', async () => {
+    list = Array.from({ length: 10 }, (_, i) => ({ ...first, id: 'chat-' + (10 - i), title: 'Title ' + i }))
+    const view = await open()
+    let finish!: (result: unknown) => void
+    http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await ask(view)
+    http.get.mockImplementationOnce(() => new Promise(() => {}))
+    await view.get('[data-retiring] [data-action="export-conversation"]').trigger('click')
+    finish(body({ ...quote, retiring_conversation: list[9] }))
+    await flushPromises()
+    expect(http.post).toHaveBeenCalledTimes(1)
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
+    expect(view.get<HTMLTextAreaElement>('#studio-prompt').element.value).toBe('Next question')
   })
   it('offers the retiring chat export after an in-flight reply blocks creation at capacity', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -1024,10 +1121,8 @@ describe('private text conversations', () => {
     list[0].active_job_id = 'busy'
     const view = await open()
     http.post.mockResolvedValueOnce(body({ ...quote, retiring_conversation: list.at(-1) }))
+      .mockRejectedValueOnce({ status: 409, reason: 'WORKBENCH_IN_USE' })
     await ask(view)
-    http.post.mockRejectedValueOnce({ status: 409, reason: 'WORKBENCH_IN_USE' })
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
     expect(view.find('[data-action="confirm"]').exists()).toBe(false)
     expect(view.text()).toContain('结束后重试')
     expect(view.get('[data-retiring]').text()).toContain('Title 9')
@@ -1091,12 +1186,10 @@ describe('private text conversations', () => {
   })
   it('reloads the conversation and preserves unsent input on a concurrent change without resubmitting', async () => {
     const view = await enter()
-    await ask(view)
     list = [{ ...first, revision: 22 }]
-    http.post.mockRejectedValueOnce({ status: 409, reason: 'WORKBENCH_CONVERSATION_CHANGED' })
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
-    expect(view.get('[role="alert"]').text()).toContain('重新报价')
+    http.post.mockResolvedValueOnce(body(quote)).mockRejectedValueOnce({ status: 409, reason: 'WORKBENCH_CONVERSATION_CHANGED' })
+    await ask(view)
+    expect(view.get('[role="alert"]').text()).toContain(zh.workbench.error.conversationChanged)
     expect(view.get('[data-thread]').text()).toContain('Answer 22')
     expect((view.get('#studio-prompt').element as HTMLTextAreaElement).value).toBe('Next question')
     expect(http.post).toHaveBeenCalledTimes(2)
@@ -1108,15 +1201,13 @@ describe('private text conversations', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     list[0].expires_at = new Date(Date.now() + 1800).toISOString()
     const view = await enter()
-    await ask(view)
     const pending = { ...turn(22), status, billing_status: 'pending', expires_at: expires }
     let ready = false
     const original = http.get.getMockImplementation()!
     http.get.mockImplementation(async (url, config) => url === '/workbench/jobs/turn-22'
       ? body(ready ? turn(22) : pending) : original(url, config))
-    http.post.mockResolvedValueOnce(body(pending))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body(pending))
+    await ask(view)
     await view.get('#studio-prompt').setValue('unsent follow up')
     retired = true
     await vi.advanceTimersByTimeAsync(4200)
@@ -1145,15 +1236,13 @@ describe('private text conversations', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     list[0].expires_at = new Date(Date.now() + 1000).toISOString()
     const view = await enter()
-    await ask(view)
     const pending = { ...turn(22), status: 'running', billing_status: 'pending' }
     let ready = false
     const original = http.get.getMockImplementation()!
     http.get.mockImplementation(async (url, config) => url.endsWith('/jobs/turn-22')
       ? body(ready ? turn(22) : pending) : original(url, config))
-    http.post.mockResolvedValueOnce(body(pending))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body(pending))
+    await ask(view)
     await view.get('#studio-prompt').setValue('unrelated new question')
     await vi.advanceTimersByTimeAsync(4200)
     await view.get('[data-action="keep-chat-input"]').trigger('click')
@@ -1172,7 +1261,6 @@ describe('private text conversations', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     list[0].expires_at = new Date(Date.now() + 1000).toISOString()
     const view = await enter()
-    await ask(view)
     const original = http.get.getMockImplementation()!
     let finish!: (page: unknown) => void
     http.get.mockImplementation(async (url, config) => {
@@ -1180,9 +1268,8 @@ describe('private text conversations', () => {
       if (url === base) return new Promise(() => {})
       return original(url, config)
     })
-    http.post.mockResolvedValueOnce(body(turn(22)))
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body(turn(22)))
+    await ask(view)
     await vi.advanceTimersByTimeAsync(4100)
     expect(view.text()).not.toContain('Answer 21')
     finish(body({ conversation: { ...first, revision: 22, latest_job_id: 'turn-22' }, items: [turn(22)] }))
@@ -1246,8 +1333,11 @@ describe('private text conversations', () => {
     vi.useFakeTimers({ toFake: ['Date','setInterval','clearInterval'] })
     list[0].expires_at = new Date(Date.now() + 1200).toISOString()
     const view = await enter()
+    let finish!: (value: unknown) => void
+    http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     await ask(view)
     await vi.advanceTimersByTimeAsync(4100)
+    finish(body(quote))
     await flushPromises()
     expect(view.text()).not.toContain('Answer 21')
     expect(view.text()).not.toContain('Mountain notes')
@@ -1291,11 +1381,9 @@ describe('limited retention of completed generations', () => {
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    const dialog = view.get('[role="dialog"]')
-    expect(dialog.text()).toContain('务必下载保存')
-    expect(dialog.text()).toContain('10 个会话')
-    expect(dialog.text()).toContain('7 天')
-    expect(http.post).toHaveBeenCalledTimes(1)
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(view.get('[data-retention="editor"]').text()).toBe(notice)
+    expect(http.post).toHaveBeenCalledTimes(2)
   })
 
   it('uses the server limits even in a disabled workspace and distinguishes uploaded files from results', async () => {
@@ -1377,8 +1465,6 @@ describe('limited retention of completed generations', () => {
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
     expect(view.get('.wb-featured').text()).toContain(job.text)
     await view.get('[data-panel="history"]').trigger('click')
     await flushPromises()
@@ -1437,10 +1523,13 @@ describe('limited retention of completed generations', () => {
     await view.get('[data-action="choose-asset"]').trigger('click')
     await flushPromises()
     await view.get('[data-asset="pic"]').trigger('click')
+    let finish!: (value: unknown) => void
+    http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    expect(view.find('[data-action="confirm"]').exists()).toBe(true)
+    expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
     await vi.advanceTimersByTimeAsync(4100)
+    finish(body(quote))
     await flushPromises()
     expect(view.find('[data-action="confirm"]').exists()).toBe(false)
     expect(view.text()).not.toContain(file.name)
@@ -1667,12 +1756,17 @@ describe('workbench access and private history', () => {
     jobs = [job]
     const view = await open()
     await view.get('#studio-prompt').setValue('private')
+    let finish!: (value: unknown) => void
+    http.post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    expect(view.find('[data-action="confirm"]').exists()).toBe(true)
+    expect(view.get('#studio-prompt').attributes('readonly')).toBeDefined()
     jobs = []
     auth.sessionIdentity = 'b'
     await flushPromises()
+    finish(body(quote))
+    await flushPromises()
+    expect(http.post).toHaveBeenCalledTimes(1)
     expect(view.find('[data-action="confirm"]').exists()).toBe(false)
     expect((view.get('#studio-prompt').element as HTMLTextAreaElement).value).toBe('')
     expect(view.text()).not.toContain('a real answer')
@@ -1738,10 +1832,10 @@ describe('catalog pricing and linked specifications', () => {
     ['zh', 'image', { ...choices[2], operation: 'image', unit: 'image', inputs: [] }, ''],
     ['zh', 'per-second video', film, '720p'],
     ['en', 'per-request video', film, '1080p']
-  ] as const)('shows only the quoted hold and awaits confirmation for %s %s', async (locale, _case, entry, resolution) => {
+  ] as const)('shows the quoted hold when recovering a lost receipt for %s %s', async (locale, _case, entry, resolution) => {
     catalog([entry])
     // The quote is priced against a fresh catalog but carries no billing unit.
-    http.post.mockResolvedValueOnce(body({ ...quote, reservation_cost: 1.25 }))
+    http.post.mockResolvedValueOnce(body({ ...quote, reservation_cost: 1.25 })).mockRejectedValueOnce({ status: 0 })
     const view = await open(false, locale)
     if (resolution) await view.get('[data-resolution="' + resolution + '"]').trigger('click')
     await view.get('#studio-prompt').setValue('brief')
@@ -1754,10 +1848,10 @@ describe('catalog pricing and linked specifications', () => {
     expect(dialog.get('[data-charge-limit]').text()).toContain('1.25')
     if (resolution) expect(dialog.text()).toContain(resolution)
     expect(dialog.get<HTMLButtonElement>('[data-action="confirm"]').element.disabled).toBe(false)
-    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote'])
+    expect(http.post.mock.calls.map(([url]) => url)).toEqual(['/workbench/quote', '/workbench/jobs'])
   })
   it.each([undefined, 0.02])('combines an identical estimate and ceiling once with reservation %s', async reservation_cost => {
-    http.post.mockResolvedValueOnce(body({ ...quote, reservation_cost, balance: 129.123456789 }))
+    http.post.mockResolvedValueOnce(body({ ...quote, reservation_cost, balance: 129.123456789 })).mockRejectedValueOnce({ status: 0 })
     catalog([option], 129.123456789)
     const view = await open()
     expect(view.get('.wb-wallet').text()).toContain('129.1235')
@@ -1777,7 +1871,7 @@ describe('catalog pricing and linked specifications', () => {
     catalog([option], 0.00000007262)
     const view = await open()
     expect(view.get('.wb-wallet').text()).toContain('0.00000007262')
-    http.post.mockResolvedValueOnce(body({ ...quote, estimated_cost: 0.0000123456, reservation_cost: 0.0012345678 }))
+    http.post.mockResolvedValueOnce(body({ ...quote, estimated_cost: 0.0000123456, reservation_cost: 0.0012345678 })).mockRejectedValueOnce({ status: 0 })
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
@@ -1790,8 +1884,8 @@ describe('catalog pricing and linked specifications', () => {
     catalog([{ ...option, model: name, input_unit_price: 0, output_unit_price: 1.36, unit: 'million_tokens', unit_price: 88 },
       { ...option, id: 'r', model: 'two' }, { ...option, id: 'g', group_id: 8, group_name: 'Solo' }])
     const view = await open()
-    const group = view.findAllComponents(Select).find(s => s.props('id') === 'studio-group')!
-    expect(group.props('options')).toEqual([{ label: 'Blue · 2 种可用配置', value: 7 }, { label: 'Solo', value: 8 }])
+    expect(view.get('[data-group-id="7"]').text()).toContain('2 种可用配置')
+    expect(view.get('[data-group-id="8"]').text()).toContain('Solo')
     const model = view.get('#studio-model')
     expect(model.text()).toBe(name)
     expect(model.get('[title]').attributes('title')).toBe(name)
@@ -1823,19 +1917,26 @@ describe('catalog pricing and linked specifications', () => {
     await view.get('.wb-slot [aria-label="' + zh.workbench.detach + '"]').trigger('click')
     expect(view.get('[data-active-rate]').text()).toContain('0.56')
   })
-  it('offers only priced seconds, links gaps in both directions and quotes the visible selection', async () => {
+  it('offers only priced seconds for the selected resolution and never changes it when choosing duration', async () => {
     catalog([film])
     const view = await open()
     const duration = view.findAllComponents(Select).find(s => s.props('id') === 'studio-duration')!
-    expect(duration.props('options').map(item => item.value)).toEqual([2,3,6,7,8,9])
+    expect(duration.props('options').map(item => item.value)).toEqual([2,3,6,7])
     expect(duration.props('modelValue')).toBe(3)
     expect(view.find('[data-resolution="4K"]').exists()).toBe(false)
     expect(view.get('[data-active-rate]').text()).toContain('0.13')
     await view.get('[data-resolution="1080p"]').trigger('click')
     expect(duration.props('modelValue')).toBe(7)
+    expect(duration.props('options').map(item => item.value)).toEqual([7,8,9])
     expect(view.get('[data-active-rate]').text()).toContain('1.21')
     expect(view.get('[data-active-rate]').text()).toContain('/ 次')
     expect(view.get('[data-active-rate]').text()).toContain('1080p')
+    duration.vm.$emit('change', 6)
+    await flushPromises()
+    expect(duration.props('modelValue')).toBe(7)
+    expect(view.get('[data-resolution="1080p"]').attributes('aria-pressed')).toBe('true')
+    await view.get('[data-resolution="720p"]').trigger('click')
+    expect(duration.props('options').map(item => item.value)).toEqual([2,3,6,7])
     duration.vm.$emit('change', 6)
     await flushPromises()
     expect(view.get('[data-resolution="720p"]').attributes('aria-pressed')).toBe('true')
@@ -1848,7 +1949,7 @@ describe('catalog pricing and linked specifications', () => {
     expect(http.post.mock.calls[0][1].parameters).toEqual({ resolution: '720p', duration: 6 })
   })
   it('compares mixed video units independently and keeps a single tier compact', async () => {
-    catalog([{ ...film, video_specs: [film.video_specs[0]] }, { ...film, id: 'v2', group_id: 9 }])
+    catalog([{ ...film, video_specs: [film.video_specs[0]] }, { ...film, id: 'v2', model: 'Video B' }])
     const view = await open()
     expect(view.find('[data-video-tier]').exists()).toBe(false)
     expect(view.get('[data-active-rate]').text()).toContain('0.13')
@@ -1867,7 +1968,9 @@ describe('workbench creation', () => {
   it('keeps current settings visible in the compact toggle and preserves each prompt on mode changes', async () => {
     const view = await open()
     const button = view.get('[aria-controls="studio-controls"]')
-    expect(button.text()).toContain('Blue')
+    expect(button.text()).not.toContain('Blue')
+    expect(view.get('.wb-toolbar').text()).toContain('Blue')
+    expect(view.get('.wb-toolbar').text()).not.toContain('same')
     expect(button.text()).toContain('same')
     expect(button.attributes('aria-expanded')).toBe('false')
     await button.trigger('click')
@@ -1897,8 +2000,7 @@ describe('workbench creation', () => {
     await flushPromises()
     expect(view.get<HTMLButtonElement>('[data-action="quote"]').element.disabled).toBe(true)
     expect(view.get('[role="alert"]').text()).toContain(zh.workbench.error.unavailable)
-    const group = view.findAllComponents(Select).find(s => s.props('id') === 'studio-group')!
-    group.vm.$emit('change', 8)
+    await view.get('[data-group-id="8"]').trigger('click')
     await flushPromises()
     expect(view.get<HTMLButtonElement>('[data-action="quote"]').element.disabled).toBe(false)
     expect(view.get<HTMLTextAreaElement>('#studio-prompt').element.value).toBe('private draft')
@@ -1922,31 +2024,24 @@ describe('workbench creation', () => {
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    const dialog = view.get('[role="dialog"]')
-    expect(dialog.text()).toContain('暂估费用')
-    expect(dialog.text()).toContain('实际结算')
-    expect(dialog.text()).toContain('实扣不超过')
-    expect(dialog.text()).not.toContain('可能高于或低于')
-    expect(dialog.text()).not.toContain('0.03')
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(view.get('.wb-job').text()).not.toContain('0.02')
     expect(view.get('.wb-job').text()).toContain('实扣')
     expect(view.get('.wb-job').text()).toContain('0.03')
   })
-  it.each(['audio', 'video'])('distinguishes a temporary %s hold from cost before confirmation', async kind => {
+  it.each(['audio', 'video'])('distinguishes a temporary %s hold from cost when funds are insufficient', async kind => {
     http.post.mockResolvedValueOnce(body({ ...quote, estimated_cost: 0.02, reservation_cost: 1.25, affordable: false }))
     const view = await open()
     await view.get('[data-kind="' + kind + '"]').trigger('click')
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    const dialog = view.get('[role="dialog"]')
-    expect(dialog.text()).toContain('0.02')
-    expect(dialog.text()).toContain('1.25')
-    expect(dialog.get('[data-charge-limit]').text()).toContain('1.25')
-    expect(dialog.get('[data-charge-limit]').text()).toContain('本次扣费上限')
-    expect(dialog.text()).toContain(zh.workbench.holdHint)
-    expect(view.get('[data-action="confirm"]').attributes('disabled')).toBeDefined()
+    const warning = view.get('[role="alert"]')
+    expect(warning.text()).toContain(zh.workbench.error.insufficient)
+    expect(warning.text()).toContain('1.25')
+    expect(warning.text()).toContain(zh.workbench.ceiling)
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(http.post).toHaveBeenCalledTimes(1)
   })
   it('shows readable speech languages while preserving the upstream code', async () => {
     const view = await open()
@@ -1958,7 +2053,8 @@ describe('workbench creation', () => {
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
     expect(http.post.mock.calls[0][1].parameters.language).toBe('en')
-    expect(view.get('[role="dialog"]').text()).toContain('English')
+    expect(http.post.mock.calls[1][1].parameters.language).toBe('en')
+    expect(view.get('#studio-language').text()).toContain('English')
   })
   it('keeps illustrated scene prompts editable, without pretending examples are generated assets', async () => {
     const view = await open()
@@ -1971,7 +2067,8 @@ describe('workbench creation', () => {
     await input.setValue('custom scene')
     await view.get('[data-action="quote"]').trigger('click')
     expect(http.post.mock.calls[0][1]).toMatchObject({ prompt: 'custom scene', assets: [] })
-    expect(http.post).toHaveBeenCalledTimes(1)
+    await flushPromises()
+    expect(http.post).toHaveBeenCalledTimes(2)
   })
 
   it('carries a real text result into a speech request with a separate quote', async () => {
@@ -1982,7 +2079,8 @@ describe('workbench creation', () => {
     expect(view.get('[data-kind="audio"]').attributes('aria-pressed')).toBe('true')
     await view.get('[data-action="quote"]').trigger('click')
     expect(http.post.mock.calls[0][1].option_id).toBe('speech')
-    expect(http.post).toHaveBeenCalledTimes(1)
+    await flushPromises()
+    expect(http.post).toHaveBeenCalledTimes(2)
   })
 
   it('preserves the identity of a request when the quote is no longer valid', async () => {
@@ -1990,8 +2088,6 @@ describe('workbench creation', () => {
     const view = await open()
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
-    await flushPromises()
-    await view.get('[data-action="confirm"]').trigger('click')
     await flushPromises()
     expect(view.find('[data-action="confirm"]').exists()).toBe(false)
     expect((view.get('#studio-prompt').element as HTMLTextAreaElement).value).toBe('brief')
@@ -2001,15 +2097,14 @@ describe('workbench creation', () => {
   })
   it('switches same-name options across groups without leaking old fields', async () => {
     const view = await open()
-    const group = view.findAllComponents(Select).find(s => s.props('id') === 'studio-group')!
-    group.vm.$emit('change', 8)
+    await view.get('[data-group-id="8"]').trigger('click')
     await flushPromises()
     await view.get('#studio-prompt').setValue('  brief  ')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
     expect(http.post.mock.calls[0][1]).toEqual({ option_id: 'second', prompt: 'brief', parameters: {}, assets: [] })
     expect(view.find('select').exists()).toBe(false)
-    expect(http.post).toHaveBeenCalledTimes(1)
+    expect(http.post).toHaveBeenCalledTimes(2)
   })
 
   it('does not reopen a quote when its editor was left during a slow request', async () => {
@@ -2022,6 +2117,7 @@ describe('workbench creation', () => {
     finish(body(quote))
     await flushPromises()
     expect(view.find('[data-action="confirm"]').exists()).toBe(false)
+    expect(http.post).toHaveBeenCalledTimes(1)
   })
 
   it('validates numeric steps and Unicode lengths before requesting a quote', async () => {
@@ -2069,7 +2165,7 @@ describe('workbench creation', () => {
     ['image','photo', { size: 'auto' }],
     ['audio','speech', { voice: 'one', language: 'zh' }],
     ['video','film', { duration: 4 }]
-  ] as const)('submits one confirmed %s intent with the server capability', async (kind, id, parameters) => {
+  ] as const)('submits one %s intent with the server capability', async (kind, id, parameters) => {
     const view = await open()
     await view.get('[data-kind="' + kind + '"]').trigger('click')
     await view.get('#studio-prompt').setValue('brief')
@@ -2080,12 +2176,11 @@ describe('workbench creation', () => {
       await view.get('[data-asset="pic"]').trigger('click')
     }
     const payload = { option_id: id, prompt: 'brief', parameters, assets: kind === 'image' ? [{ id: 'pic', role: 'image' }] : [] }
-    await view.get('[data-action="quote"]').trigger('click')
+    const send = view.get('[data-action="quote"]')
+    await Promise.all([send.trigger('click'), send.trigger('click')])
     await flushPromises()
     expect(http.post.mock.calls[0].slice(0,2)).toEqual(['/workbench/quote', payload])
-    const confirm = view.get('[data-action="confirm"]')
-    await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
-    await flushPromises()
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
     expect(http.post).toHaveBeenCalledTimes(2)
     expect(http.post.mock.calls[1].slice(0,2)).toEqual(['/workbench/jobs', { ...payload, quote_id: 'q' }])
     expect(http.post.mock.calls[1][2].headers['Idempotency-Key']).toBeTruthy()
@@ -2099,8 +2194,6 @@ describe('workbench creation', () => {
     await flushPromises()
     await view.get('[data-action="confirm"]').trigger('click')
     await flushPromises()
-    await view.get('[data-action="confirm"]').trigger('click')
-    await flushPromises()
     expect(http.post.mock.calls[2]).toEqual(http.post.mock.calls[1])
   })
   it.each([{ affordable: false }, { expires_at: '2020-01-01T00:00:00Z' }])('blocks stale or unaffordable quotes %j', async delta => {
@@ -2109,7 +2202,10 @@ describe('workbench creation', () => {
     await view.get('#studio-prompt').setValue('brief')
     await view.get('[data-action="quote"]').trigger('click')
     await flushPromises()
-    expect(view.get('[data-action="confirm"]').attributes('disabled')).toBeDefined()
+    expect(view.find('[role="dialog"]').exists()).toBe(false)
+    expect(view.get('[role="alert"]').text()).toContain(delta.affordable === false
+      ? zh.workbench.error.insufficient : zh.workbench.error.quoteChanged)
+    expect(view.get<HTMLTextAreaElement>('#studio-prompt').element.value).toBe('brief')
     expect(http.post).toHaveBeenCalledTimes(1)
   })
   it('polls an existing job without exposing a partial answer or resending prior messages', async () => {
@@ -2167,10 +2263,8 @@ describe('studio tools and canvas', () => {
     await view.get('[data-target="video"]').trigger('click')
     await view.get('[data-action="plan"]').trigger('click')
     expect(http.post).not.toHaveBeenCalled()
+    http.post.mockResolvedValueOnce(body(quote)).mockResolvedValueOnce(body({ ...job, text: 'unpaid', billing_status: 'pending' }))
     await view.get('[data-action="quote"]').trigger('click')
-    await flushPromises()
-    http.post.mockResolvedValueOnce(body({ ...job, text: 'unpaid', billing_status: 'pending' }))
-    await view.get('[data-action="confirm"]').trigger('click')
     await flushPromises()
     expect(view.html()).not.toContain('unpaid')
     await view.get('[data-panel="tools"]').trigger('click')
@@ -2199,8 +2293,7 @@ describe('studio tools and canvas', () => {
     await view.get('[data-tool="deck"]').trigger('click')
     await view.get('#tool-brief').setValue('Markets')
     await view.get('[data-action="stage-tool"]').trigger('click')
-    const picker = view.findAllComponents(Select).find(s => s.props('id') === 'studio-group')!
-    picker.vm.$emit('change', 8)
+    await view.get('[data-group-id="8"]').trigger('click')
     await flushPromises()
     await view.get('[data-action="quote"]').trigger('click')
     expect(http.post.mock.calls[0][1].option_id).toBe('second')
@@ -2271,8 +2364,6 @@ describe('studio tools and canvas', () => {
       await view.findAll('[data-action="ask"]')[i].trigger('click')
       await view.get('[data-action="quote"]').trigger('click')
       await flushPromises()
-      await view.get('[data-action="confirm"]').trigger('click')
-      await flushPromises()
       await view.get('[data-panel="tools"]').trigger('click')
     }
     const buttons = view.findAll<HTMLButtonElement>('[data-action="ask"]')
@@ -2289,7 +2380,7 @@ describe('studio tools and canvas', () => {
       expect(http.post.mock.calls[4][0]).toBe('/workbench/quote')
       expect(http.post.mock.calls[4][1].option_id).toBe('other')
     }
-    expect(http.post).toHaveBeenCalledTimes(retryable ? 5 : 4)
+    expect(http.post).toHaveBeenCalledTimes(retryable ? 6 : 4)
   })
   async function answerTeam(answers: string[]) {
     http.get.mockImplementation(async url => url.endsWith('/catalog') ? body({
@@ -2306,8 +2397,6 @@ describe('studio tools and canvas', () => {
       await view.findAll('[data-action="ask"]')[i].trigger('click')
       expect(http.post).toHaveBeenCalledTimes(i * 2)
       await view.get('[data-action="quote"]').trigger('click')
-      await flushPromises()
-      await view.get('[data-action="confirm"]').trigger('click')
       await flushPromises()
       await view.get('[data-panel="tools"]').trigger('click')
     }
@@ -2334,7 +2423,7 @@ describe('studio tools and canvas', () => {
     await view.get('[data-action="quote"]').trigger('click')
     expect(http.post.mock.calls[4][1].prompt).toBe('Keep only my edits')
   })
-  it('requires separate confirmation of both contributors and the synthesis', async () => {
+  it('requires separate send actions of both contributors and the synthesis', async () => {
     const view = await answerTeam(['response-0', 'response-1'])
     await view.get('[data-action="synthesize"]').trigger('click')
     const summary = (view.get('#studio-prompt').element as HTMLTextAreaElement).value
