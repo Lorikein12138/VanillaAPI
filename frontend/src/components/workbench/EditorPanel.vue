@@ -28,7 +28,7 @@
         </div>
         <div v-else-if="welcome && !s.option" class="wb-empty wb-no-models">
           <KindArt :kind="s.kind" />
-          <button class="wb-btn wb-primary" @click="emit('models')">{{ t('workbench.chooseModel') }}</button>
+          <button class="wb-btn wb-primary" @click="emit('models')">{{ t('workbench.chooseGroup') }}</button>
         </div>
         <StudioWelcome v-else-if="welcome" />
         <div v-else-if="thread.loading && !thread.summary && !current && s.kind === 'text'" class="wb-empty" role="status">

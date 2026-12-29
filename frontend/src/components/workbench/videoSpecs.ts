@@ -47,12 +47,11 @@ export function nearestTier(tiers: Tier[], params: Parameters) {
   return closest
 }
 
-export function pricedDurations(tiers: Tier[], preferred: string | number) {
-  const values = new Map<number, string>()
+export function pricedDurations(tiers: Tier[], resolution: string | number) {
+  const values = new Set<number>()
   for (const tier of tiers) {
-    for (let n = tier.min_seconds; n <= tier.max_seconds; n += tier.step) {
-      if (tier.resolution === preferred || !values.has(n)) values.set(n, tier.resolution)
-    }
+    if (tier.resolution !== resolution) continue
+    for (let n = tier.min_seconds; n <= tier.max_seconds; n += tier.step) values.add(n)
   }
-  return [...values].sort(([a], [b]) => a - b)
+  return [...values].sort((a, b) => a - b)
 }

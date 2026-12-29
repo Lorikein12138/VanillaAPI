@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -167,7 +168,13 @@ func workbenchOptions(ctx context.Context, g *Group, m PlazaModel, mapped string
 		}
 	}
 	makeOption := func(operation string) WorkbenchOption {
-		o := WorkbenchOption{ID: workbenchOptionID(g.ID, m.Platform, m.Name, operation, protocol), GroupID: g.ID, GroupName: g.Name, Model: m.Name, Platform: m.Platform, Kind: kind, Operation: operation, protocol: protocol, pricing: p, multiplier: rate, group: g, billingModel: mapped, Fields: []WorkbenchField{}, Inputs: []WorkbenchInput{}}
+		o := WorkbenchOption{
+			ID:      workbenchOptionID(g.ID, m.Platform, m.Name, operation, protocol),
+			GroupID: g.ID, GroupName: g.Name, GroupPlatform: g.Platform, DisplayCategory: g.DisplayCategory,
+			Model: m.Name, Platform: m.Platform, Kind: kind, Operation: operation,
+			Fields: []WorkbenchField{}, Inputs: []WorkbenchInput{},
+			protocol: protocol, pricing: p, multiplier: rate, group: g, billingModel: mapped,
+		}
 		o.configureFields()
 		o.configureTextEnvelope(ctx, accounts)
 		return o
@@ -255,7 +262,9 @@ func (s *ModelPlazaService) WorkbenchDirectory(ctx context.Context, keys *APIKey
 		g.FallbackGroupIDOnInvalidRequest = nil
 		dir := newPlazaGroupDirectory(members[g.ID])
 		if g.ModelAllowlist.Enabled {
-			dir.allowlist = ResolveEffectiveGroupModelAllowlist(g.ModelAllowlist, dir.accounts)
+			// The worker uses this same group snapshot for gateway admission.
+			g.ModelAllowlist = ResolveEffectiveGroupModelAllowlist(g.ModelAllowlist, dir.accounts)
+			dir.allowlist = g.ModelAllowlist
 		}
 		byID[g.ID] = g
 		dirs[g.ID] = dir
@@ -268,12 +277,26 @@ func (s *ModelPlazaService) WorkbenchDirectory(ctx context.Context, keys *APIKey
 	if err != nil {
 		return nil, err
 	}
+	slices.SortStableFunc(catalog, func(a, b PlazaGroup) int {
+		if order := cmp.Compare(byID[a.ID].SortOrder, byID[b.ID].SortOrder); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 	for _, pg := range catalog {
 		g := byID[pg.ID]
 		dir := dirs[g.ID]
 		rate, ok := rates[g.ID]
 		if !ok {
 			rate = g.RateMultiplier
+		}
+		var groupModelPlatforms []string
+		if g.DisplayCategory == "domestic" {
+			for _, m := range pg.Models {
+				if !slices.Contains(groupModelPlatforms, m.Platform) {
+					groupModelPlatforms = append(groupModelPlatforms, m.Platform)
+				}
+			}
 		}
 		for _, m := range pg.Models {
 			if dir.allowlist.Enabled && !dir.allowlist.Allows(m.Name) {
@@ -303,6 +326,7 @@ func (s *ModelPlazaService) WorkbenchDirectory(ctx context.Context, keys *APIKey
 			}
 			for i := range options {
 				options[i].group = g
+				options[i].GroupModelPlatforms = groupModelPlatforms
 			}
 			out = append(out, options...)
 		}

@@ -5,15 +5,6 @@
       <button class="wb-btn wb-link" data-action="compare" @click="compare = true"><Icon name="arrowsUpDown" size="sm" />{{ t('workbench.compare') }}</button>
     </div>
     <div class="wb-field">
-      <label for="studio-group">{{ t('workbench.group') }}</label>
-      <Select id="studio-group" :model-value="s.option?.group_id" :options="groups" searchable
-        :aria-label="t('workbench.group')" :disabled="s.locked" @change="changeGroup">
-        <template #selected="{ option }">
-          <span :title="String(option?.label ?? '')">{{ option?.label || t('workbench.group') }}</span>
-        </template>
-      </Select>
-    </div>
-    <div class="wb-field">
       <label for="studio-model">{{ t('workbench.model') }}</label>
       <Select id="studio-model" :model-value="s.option?.id" :options="models" searchable
         :aria-label="t('workbench.model')" :disabled="s.locked" @change="s.select(String($event))">
@@ -42,7 +33,7 @@
       </details>
     </div>
     <template v-if="s.option">
-      <div v-for="field in s.option.fields" :key="field.key" class="wb-field">
+      <div v-for="field in s.option.fields" :key="field.key" class="wb-field" :data-field="field.key">
         <template v-if="field.key === 'duration' && tiers.length">
           <label for="studio-duration">{{ t('workbench.field.duration') }}</label>
           <Select id="studio-duration" :aria-label="t('workbench.field.duration')" :model-value="s.input.parameters.duration"
@@ -59,10 +50,10 @@
         <template v-else-if="field.type === 'number'">
           <div class="wb-between">
             <label :for="'studio-' + field.key">{{ t('workbench.field.' + field.key) }}</label>
-            <input v-model.number="s.input.parameters[field.key]" class="wb-input wb-number" type="number"
+            <input v-model.number="s.input.parameters[field.key]" class="wb-input wb-number" type="number" :disabled="s.locked"
               :id="'studio-' + field.key" :min="field.min" :max="field.max" :step="field.step" />
           </div>
-          <input v-if="field.min != null && field.max != null" type="range" class="wb-range"
+          <input v-if="field.min != null && field.max != null" type="range" class="wb-range" :disabled="s.locked"
             :aria-label="t('workbench.field.' + field.key)" v-model.number="s.input.parameters[field.key]"
             :min="field.min" :max="field.max" :step="field.step" />
         </template>
@@ -70,7 +61,7 @@
           <span>{{ t('workbench.field.' + field.key) }}</span>
           <div class="wb-row" role="group" :aria-label="t('workbench.field.' + field.key)">
             <button v-for="value in field.options" :key="value" class="wb-btn wb-choice"
-              :aria-pressed="s.input.parameters[field.key] === value" @click="s.input.parameters[field.key] = value">
+              :aria-pressed="s.input.parameters[field.key] === value" :disabled="s.locked" @click="s.input.parameters[field.key] = value">
               <span v-if="field.key === 'aspect_ratio'" class="wb-ratio" :style="ratio(value)"></span>
               {{ s.describe(field.key, value) }}
             </button>
@@ -78,7 +69,7 @@
         </template>
         <template v-else>
           <label :for="'studio-' + field.key">{{ t('workbench.field.' + field.key) }}</label>
-          <Select :id="'studio-' + field.key" v-model="s.input.parameters[field.key]"
+          <Select :id="'studio-' + field.key" v-model="s.input.parameters[field.key]" :disabled="s.locked"
             :aria-label="t('workbench.field.' + field.key)" :options="(field.options ?? []).map(value => ({ label: s.describe(field.key, value), value }))" />
         </template>
       </div>
@@ -98,7 +89,7 @@
             <button class="wb-btn" :aria-label="t('workbench.pin')" :aria-pressed="pins.includes(opt.id)"
               :disabled="s.collection.saving || !s.collection.loadedDrafts" @click="pin(opt.id)"><Icon name="badge" /></button>
             <button class="wb-model-row" :aria-pressed="s.option?.id === opt.id" @click="s.select(opt.id); compare = false">
-              <span class="wb-break"><b :title="opt.model">{{ opt.model }}</b><small>{{ opt.group_name }} · {{ t('workbench.operation.' + opt.operation) }}</small></span>
+              <span class="wb-break"><b :title="opt.model">{{ opt.model }}</b><small>{{ t('workbench.operation.' + opt.operation) }}</small></span>
               <span class="wb-break">{{ optionRate(opt, t) }}</span>
             </button>
           </div>
@@ -132,23 +123,11 @@ function pin(id: string) {
   const next = pins.value.includes(id) ? pins.value.filter(p => p !== id) : [id, ...pins.value]
   void s.save('preferences', { ...s.collection.drafts.preferences?.data, pins: next })
 }
-const groups = computed(() => {
-  const map = new Map<number, { name: string; count: number }>()
-  for (const item of s.choices) {
-    const group = map.get(item.group_id) ?? { name: item.group_name, count: 0 }
-    group.count++
-    map.set(item.group_id, group)
-  }
-  return Array.from(map, ([value, group]) => ({
-    value, label: group.count === 1 ? group.name : group.name + ' · ' + t('workbench.optionCount', { n: group.count })
-  }))
-})
 const tiers = computed(() => videoSpecs(s.option) ?? [])
 const active = computed(() => activeTier(tiers.value, s.input.parameters))
 const resolutions = computed(() => [...new Set(tiers.value.map(tier => tier.resolution))])
-const durations = computed(() => pricedDurations(tiers.value, s.input.parameters.resolution).map(([value, resolution]) => ({
-  value, resolution, label: t('workbench.seconds', { n: value }) +
-    (resolution === s.input.parameters.resolution ? '' : ' · ' + resolution)
+const durations = computed(() => pricedDurations(tiers.value, s.input.parameters.resolution).map(value => ({
+  value, label: t('workbench.seconds', { n: value })
 })))
 function chooseTier(choices: Tier[]) {
   if (s.locked) return
@@ -157,10 +136,10 @@ function chooseTier(choices: Tier[]) {
 }
 function chooseDuration(value: unknown) {
   const selected = durations.value.find(item => item.value === value)
-  if (selected && !s.locked) Object.assign(s.input.parameters, { resolution: selected.resolution, duration: value })
+  if (selected && !s.locked) s.input.parameters.duration = selected.value
 }
 const models = computed(() => {
-  const options = s.choices.filter(o => o.group_id === s.option?.group_id)
+  const options = s.groupModels
   const count = new Map<string, number>()
   for (const opt of options) count.set(opt.model, (count.get(opt.model) ?? 0) + 1)
   return options.map(opt => ({
@@ -171,17 +150,11 @@ const models = computed(() => {
 const shown = computed(() => {
   const q = search.value.toLocaleLowerCase().trim()
   const pinned = (o: Option) => pins.value.includes(o.id)
-  return s.choices
-    .filter(o => (!pinsOnly.value || pinned(o)) && [o.model, o.group_name, t('workbench.operation.' + o.operation)]
+  return s.groupModels
+    .filter(o => (!pinsOnly.value || pinned(o)) && [o.model, t('workbench.operation.' + o.operation)]
       .some(text => text.toLocaleLowerCase().includes(q)))
-    .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || a.model.localeCompare(b.model) ||
-      a.group_name.localeCompare(b.group_name))
+    .sort((a, b) => Number(pinned(b)) - Number(pinned(a)))
 })
-function changeGroup(id: unknown) {
-  const candidates = s.choices.filter(c => c.group_id === id)
-  const selected = candidates.find(c => s.option?.model === c.model && s.option?.operation === c.operation) ?? candidates[0]
-  if (selected) s.select(selected.id)
-}
 function ratio(value: string) {
   const [x, y] = value.split(':').map(Number)
   return x > 0 && y > 0 ? { width: 15 * x / Math.max(x, y) + 'px', height: 15 * y / Math.max(x, y) + 'px' } : {}

@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -109,4 +110,57 @@ func TestWorkbenchGroupDrivesCreationType(t *testing.T) {
 	opts = workbenchOptions(ctx, g, m, m.Name, []Account{a}, 1, time.Now())
 	require.Len(t, opts[0].Inputs, 1)
 	require.Equal(t, "reference_video", opts[0].Inputs[0].Role)
+}
+
+func TestWorkbenchDirectoryPassesEffectiveAllowlistToGatewayIdentity(t *testing.T) {
+	ctx := context.Background()
+	group := wbGroup("text", PlatformOpenAI)
+	group.ModelAllowlist = GroupModelAllowlist{Enabled: true}
+	group.SortOrder = 1
+	group.DisplayCategory = "custom:Studio"
+	second := *group
+	second.ID, second.Name, second.SortOrder = 14, "A second group", 2
+	second.DisplayCategory = "domestic"
+	third := second
+	third.ID, third.Name = 15, "A third group"
+	groups := []Group{third, second, *group}
+	owner := &User{ID: 17, Status: StatusActive}
+	keys := &APIKeyService{
+		userRepo:    &wbUserSource{user: owner},
+		groupRepo:   &visibilityGroupRepo{groups: groups},
+		userSubRepo: &visibilitySubRepo{},
+	}
+	account := wbAccount(PlatformOpenAI)
+	account.GroupIDs = []int64{group.ID, second.ID, third.ID}
+	channels := []Channel{plazaPricedChannel(1, "Channel", account.GroupIDs, PlatformOpenAI, "alias", "blocked")}
+	plaza := newPlazaServiceWithMembers(channels, groups, &accountRepoStubForCompositeModelsList{accounts: []Account{account}}, nil)
+
+	options, err := plaza.WorkbenchDirectory(ctx, keys, nil, owner.ID, 0, time.Now())
+	require.NoError(t, err)
+	require.Len(t, options, 3)
+	require.Equal(t, []int64{group.ID, second.ID, third.ID}, []int64{options[0].GroupID, options[1].GroupID, options[2].GroupID})
+	require.Empty(t, groups[2].ModelAllowlist.Models)
+	require.Empty(t, options[0].GroupModelPlatforms)
+	require.Equal(t, []string{PlatformOpenAI}, options[1].GroupModelPlatforms)
+
+	options, err = plaza.WorkbenchDirectory(ctx, keys, nil, owner.ID, group.ID, time.Now())
+	require.NoError(t, err)
+	require.Len(t, options, 1)
+	option := options[0]
+	require.Equal(t, "alias", option.Model)
+	require.Equal(t, group.Platform, option.GroupPlatform)
+	require.Equal(t, group.DisplayCategory, option.DisplayCategory)
+	job := &WorkbenchExecution{
+		WorkbenchJob: WorkbenchJob{ID: "mock-job", GroupID: group.ID},
+		UserID:       owner.ID, APIKeyID: 27,
+	}
+	request, err := workbenchHTTP(ctx, http.MethodPost, "/v1/responses", "application/json", strings.NewReader(`{"model":"alias"}`))
+	require.NoError(t, err)
+	bound, err := bindWorkbenchRequest(request, job, owner, option.group)
+	require.NoError(t, err)
+	identity, err := keys.GetByKey(bound.Context(), workbenchCredential)
+	require.NoError(t, err)
+	require.True(t, identity.Group.ModelAllowlist.Enabled)
+	require.True(t, identity.Group.ModelAllowlist.Allows(option.Model))
+	require.False(t, identity.Group.ModelAllowlist.Allows("blocked"))
 }
