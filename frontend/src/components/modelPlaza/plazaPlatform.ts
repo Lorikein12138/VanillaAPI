@@ -24,3 +24,22 @@ export function plazaPlatformKey(group: {
 
   return group.platform
 }
+
+export function orderPlazaPlatforms(groups: readonly { platform: string; platformLabel?: string }[]) {
+  const used = new Set(groups.map(group => group.platform))
+  const builtIn = new Set<string>(GROUP_PLATFORM_OPTIONS.map(option => option.value))
+  const custom = new Map<string, { value: string; label: string }>()
+  for (const { platform, platformLabel } of groups) {
+    if (platformLabel && !builtIn.has(platform) && !custom.has(platform)) {
+      custom.set(platform, { value: platform, label: platformLabel })
+    }
+  }
+  return [
+    ...GROUP_PLATFORM_OPTIONS.filter(option => used.has(option.value)),
+    ...[...custom.values()].sort((a, b) => a.label.localeCompare(b.label))
+  ]
+}
+
+export function comparePlazaGroups(a: { rate: number; name: string }, b: { rate: number; name: string }) {
+  return a.rate - b.rate || a.name.localeCompare(b.name)
+}

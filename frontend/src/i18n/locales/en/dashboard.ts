@@ -124,14 +124,15 @@ export default {
     nameLabel: 'Name',
     namePlaceholder: 'My API Key',
     groupLabel: 'Group',
-    groupCategoryLabel: 'Group category',
+    groupTypeLabel: 'Group type',
+    groupPlatformLabel: 'Platform',
+    selectGroupPlatform: 'Select a platform',
     providers: {
       anthropic: 'Anthropic',
       openai: 'OpenAI',
       domestic: 'Chinese AI',
       other: 'Other'
     },
-    groupCategoryHint: 'Choose an available group in this category',
     selectGroup: 'Select a group',
     statusLabel: 'Status',
     selectStatus: 'Select status',

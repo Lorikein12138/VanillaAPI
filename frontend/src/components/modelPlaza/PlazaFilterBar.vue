@@ -121,7 +121,7 @@ import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import { GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
+import { comparePlazaGroups, orderPlazaPlatforms } from './plazaPlatform'
 
 type GroupOption = { id: number; name: string; platform: string; platformLabel?: string; rate: number }
 const expandedPlatformsStorageKey = 'model-plaza-expanded-platforms'
@@ -154,24 +154,10 @@ const selectionLabel = computed(() => {
   return platform?.label ?? t('modelPlaza.filters.allGroups')
 })
 const rateOptions = computed(() => ['all' as const, ...props.rates])
-const platforms = computed(() => {
-  const byPlatform = new Map<string, GroupOption[]>()
-  const customOptions = new Map<string, { value: string; label: string }>()
-  for (const group of props.groups) {
-    if (group.platformLabel && !customOptions.has(group.platform)) {
-      customOptions.set(group.platform, { value: group.platform, label: group.platformLabel })
-    }
-    const list = byPlatform.get(group.platform)
-    if (list) list.push(group)
-    else byPlatform.set(group.platform, [group])
-  }
-  const custom = [...customOptions.values()].sort((a, b) => a.label.localeCompare(b.label))
-  return [...GROUP_PLATFORM_OPTIONS, ...custom].flatMap(option => {
-    const items = byPlatform.get(option.value)
-    if (!items) return []
-    return [{ ...option, items: items.sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name)) }]
-  })
-})
+const platforms = computed(() => orderPlazaPlatforms(props.groups).map(option => ({
+  ...option,
+  items: props.groups.filter(group => group.platform === option.value).sort(comparePlazaGroups)
+})))
 
 function platformGroupsId(platform: string) {
   return `${catalogId}-${encodeURIComponent(platform)}`
