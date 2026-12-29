@@ -94,7 +94,7 @@ import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { GROUP_MODEL_TYPES, type GroupModelType } from '@/types'
-import { plazaPlatformKey } from './plazaPlatform'
+import { comparePlazaGroups, plazaPlatformKey } from './plazaPlatform'
 import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
 import { useAuthStore } from '@/stores/auth'
 
@@ -228,9 +228,10 @@ const filteredGroups = computed(() => {
       .filter((g) => g.models.length > 0)
   }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
-  return [...groups].sort(
-    (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
-  )
+  return [...groups].sort((a, b) => comparePlazaGroups(
+    { rate: effectiveRate(a), name: a.name },
+    { rate: effectiveRate(b), name: b.name }
+  ))
 })
 </script>
 

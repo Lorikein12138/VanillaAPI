@@ -124,14 +124,15 @@ export default {
     nameLabel: '名称',
     namePlaceholder: '我的 API 密钥',
     groupLabel: '分组',
-    groupCategoryLabel: '分组分类',
+    groupTypeLabel: '分组类型',
+    groupPlatformLabel: '平台',
+    selectGroupPlatform: '选择平台',
     providers: {
       anthropic: 'Anthropic',
       openai: 'OpenAI',
       domestic: '国产模型',
       other: '其他'
     },
-    groupCategoryHint: '选择此分类下的可用分组',
     selectGroup: '选择分组',
     statusLabel: '状态',
     selectStatus: '选择状态',

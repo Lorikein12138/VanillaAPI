@@ -314,29 +314,29 @@ describe('user KeysView column settings', () => {
     isCurrentStep.mockReturnValue(false)
   })
 
-  it('groups existing key options by display provider before sorting by rate', async () => {
+  it('opens the current media platform and updates an existing key only after a group is chosen', async () => {
+    const key = { ...createApiKey(), group_id: 2, group: { id: 2, name: 'Original group', platform: 'openai' } }
+    listKeys.mockResolvedValueOnce({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateKey.mockResolvedValue({ ...key, group_id: 3 })
     getAvailableGroups.mockResolvedValue([
-      { id: 1, name: 'Grok', platform: 'grok', rate_multiplier: 0.05 },
-      { id: 2, name: 'ChatGPT Pro', platform: 'openai', rate_multiplier: 0.3 },
-      { id: 3, name: 'DouBao', platform: 'openai', display_category: 'domestic', rate_multiplier: 0.1 },
-      { id: 4, name: 'Claude Max', platform: 'anthropic', rate_multiplier: 1 },
-      { id: 5, name: 'ChatGPT Sale', platform: 'openai', rate_multiplier: 0.1 }
+      { id: 1, name: 'Text group', platform: 'openai' },
+      { id: 2, name: 'Original group', platform: 'openai', model_type: 'image', display_category: 'custom:Studio' },
+      { id: 3, name: 'Video group', platform: 'openai', model_type: 'video', display_category: 'custom:Studio' }
     ])
+
     const wrapper = await mountView()
-    await getButtonByText(wrapper, 'keys.selectGroup').trigger('click')
-
-    const sections = () => wrapper.findAll('section[aria-label^="keys.providers."]')
-    expect(sections().map((section) => section.attributes('aria-label'))).toEqual([
-      'keys.providers.anthropic', 'keys.providers.openai', 'keys.providers.domestic', 'keys.providers.other'
-    ])
-    const optionNames = () => sections().flatMap((section) =>
-      section.findAllComponents({ name: 'GroupOptionItem' }).map((option) => option.props('name'))
-    )
-    expect(optionNames()).toEqual(['Claude Max', 'ChatGPT Sale', 'ChatGPT Pro', 'DouBao', 'Grok'])
-
-    await wrapper.get('input[placeholder="keys.searchGroup"]').setValue('chatgpt')
-    expect(sections().map((section) => section.attributes('aria-label'))).toEqual(['keys.providers.openai'])
-    expect(optionNames()).toEqual(['ChatGPT Sale', 'ChatGPT Pro'])
+    await wrapper.get('.group\\/dropdown button').trigger('click')
+    const select = (field: string) => wrapper.findComponent(`[id="key-switch-${field}"]`)
+    expect(wrapper.get<HTMLInputElement>('input[name="key-switch-type"][value="image"]').element.checked).toBe(true)
+    expect(select('platform').props('modelValue')).toBe('custom:studio')
+    expect(select('group').props('modelValue')).toBe(2)
+    await wrapper.get('input[name="key-switch-type"][value="video"]').setValue()
+    expect(select('group').props('options').map((option: { value: number }) => option.value)).toEqual([3])
+    expect(updateKey).not.toHaveBeenCalled()
+    await select('group').vm.$emit('update:modelValue', 3)
+    await flushPromises()
+    expect(updateKey).toHaveBeenCalledWith(1, { group_id: 3 })
+    expect(wrapper.find('[id="key-switch-group"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -959,19 +959,22 @@ describe('user KeysView column settings', () => {
     )
   })
 
-  describe('create provider selection', () => {
-    const platforms = ['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'gemini', 'grok', 'antigravity', 'composite', 'opencode_go', 'typesafe']
-    const availableGroups = platforms.map((platform, index) => ({
-      id: index + 1,
-      // Deliberately ambiguous names: classification must follow the platform.
-      name: `Shared group ${index + 1}`,
-      platform,
-      rate_multiplier: 1,
-      subscription_type: 'standard',
-    }))
-    const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent('[data-tour="key-form-group"]')
+  describe('key group picker', () => {
+    const availableGroups = [
+      { id: 1, name: 'Claude', platform: 'anthropic' },
+      { id: 2, name: 'Image A', platform: 'openai', model_type: 'image', display_category: 'custom:Studio' },
+      { id: 3, name: 'Image B', platform: 'openai', model_type: 'image', display_category: 'custom:STUDIO' },
+      { id: 4, name: 'Gemini relay', platform: 'openai', model_type: 'image', display_category: 'gemini' },
+      { id: 5, name: 'Audio', platform: 'openai', model_type: 'audio', display_category: 'domestic' },
+      { id: 6, name: 'Video', platform: 'openai', model_type: 'video', display_category: 'custom:Studio' }
+    ]
+    const groupSelect = (wrapper: VueWrapper) => wrapper.findComponent('[id="key-form-group"]')
+    const platformSelect = (wrapper: VueWrapper) => wrapper.findComponent('[id="key-form-platform"]')
     const optionIds = (wrapper: VueWrapper) => groupSelect(wrapper).props('options').map((option: { value: number }) => option.value)
-    const chooseProvider = (wrapper: VueWrapper, value: string) => wrapper.get(`input[name="key-provider"][value="${value}"]`).setValue()
+    const chooseType = (wrapper: VueWrapper, value: string) =>
+      wrapper.get(`input[name="key-form-type"][value="${value}"]`).setValue()
+    const choosePlatform = (wrapper: VueWrapper, value: string) =>
+      platformSelect(wrapper).vm.$emit('update:modelValue', value)
     const openCreate = async () => {
       const wrapper = await mountView()
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
@@ -982,99 +985,107 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
-    it('classifies all configured platforms and retains the complete table filter', async () => {
+    it('defaults legacy groups to text and filters configured platforms within each media type', async () => {
       const wrapper = await openCreate()
-      expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)
       expect(optionIds(wrapper)).toEqual([1])
-      await chooseProvider(wrapper, 'openai')
-      expect(optionIds(wrapper)).toEqual([2])
-      await chooseProvider(wrapper, 'domestic')
-      expect(optionIds(wrapper)).toEqual([3, 4, 5, 6])
-      await chooseProvider(wrapper, 'other')
-      expect(optionIds(wrapper)).toEqual([7, 8, 9, 10, 11, 12])
-      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(14)
-    })
-
-    it('puts an openai-platform group with display_category domestic under the domestic provider', async () => {
-      getAvailableGroups.mockResolvedValue([
-        ...availableGroups,
-        { id: 99, name: 'Doubao', platform: 'openai', display_category: 'domestic', rate_multiplier: 1, subscription_type: 'standard' },
+      await chooseType(wrapper, 'image')
+      expect(platformSelect(wrapper).props('options')).toEqual([
+        { value: 'gemini', label: 'Gemini' },
+        { value: 'custom:studio', label: 'Studio' }
       ])
-      const wrapper = await openCreate()
-      await chooseProvider(wrapper, 'openai')
-      expect(optionIds(wrapper)).toEqual([2])
-      await chooseProvider(wrapper, 'domestic')
-      expect(optionIds(wrapper)).toEqual([3, 4, 5, 6, 99])
+      expect(optionIds(wrapper)).toEqual([])
+      await choosePlatform(wrapper, 'custom:studio')
+      expect(optionIds(wrapper)).toEqual([2, 3])
+      await choosePlatform(wrapper, 'gemini')
+      expect(optionIds(wrapper)).toEqual([4])
+      await chooseType(wrapper, 'audio')
+      expect(platformSelect(wrapper).props('modelValue')).toBe('domestic')
+      expect(optionIds(wrapper)).toEqual([5])
+      await chooseType(wrapper, 'video')
+      expect(optionIds(wrapper)).toEqual([6])
+      wrapper.unmount()
     })
 
-    it('uses the legacy provider tabs for specific display platform overrides', async () => {
+    it('matches the plaza platform order and sorts groups by effective rate, then name', async () => {
       getAvailableGroups.mockResolvedValue([
-        { id: 98, name: 'Compatible DeepSeek', platform: 'openai', display_category: 'deepseek', rate_multiplier: 1, subscription_type: 'standard' },
-        { id: 99, name: 'Gemini relay', platform: 'openai', display_category: 'gemini', rate_multiplier: 1, subscription_type: 'standard' }
+        { id: 10, name: 'Custom image', platform: 'openai', model_type: 'image', display_category: 'custom:A Studio', rate_multiplier: 1 },
+        { id: 11, name: 'Gemini image', platform: 'gemini', model_type: 'image', rate_multiplier: 1 },
+        { id: 12, name: 'Zulu', platform: 'openai', model_type: 'image', rate_multiplier: 0.25 },
+        { id: 13, name: 'Bravo', platform: 'openai', model_type: 'image', rate_multiplier: 0.75 },
+        { id: 14, name: 'Alpha', platform: 'openai', model_type: 'image', rate_multiplier: 1 },
       ])
+      getUserGroupRates.mockResolvedValue({ 12: 2, 14: 0.75 })
       const wrapper = await openCreate()
-      await chooseProvider(wrapper, 'domestic')
-      expect(optionIds(wrapper)).toEqual([98])
-      await chooseProvider(wrapper, 'other')
-      expect(optionIds(wrapper)).toEqual([99])
+      expect(platformSelect(wrapper).props('options').map((option: { value: string }) => option.value))
+        .toEqual(['openai', 'gemini', 'custom:a studio'])
+      await choosePlatform(wrapper, 'openai')
+      expect(optionIds(wrapper)).toEqual([14, 13, 12])
+      wrapper.unmount()
     })
 
-    it('clears the previous group on provider change and submits only the newly selected group', async () => {
+    it('clears stale selections and submits only the newly selected group', async () => {
       const wrapper = await openCreate()
       await wrapper.get('[data-tour="key-form-name"]').setValue('My key')
       await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
-      await chooseProvider(wrapper, 'domestic')
+      await chooseType(wrapper, 'image')
       expect(groupSelect(wrapper).props('modelValue')).toBeNull()
       await wrapper.get('#key-form').trigger('submit')
       expect(keysAPI.create).not.toHaveBeenCalled()
       expect(showError).toHaveBeenCalledWith('keys.groupRequired')
 
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
-      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 5 })
+      await choosePlatform(wrapper, 'gemini')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 4)
+      await choosePlatform(wrapper, 'custom:studio')
+      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 4)
+      expect(groupSelect(wrapper).props('modelValue')).toBeNull()
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 3)
+      vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 3 })
       await wrapper.get('#key-form').trigger('submit')
       await flushPromises()
       expect(keysAPI.create).toHaveBeenCalledOnce()
-      expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 5])
+      expect(vi.mocked(keysAPI.create).mock.calls[0].slice(0, 2)).toEqual(['My key', 3])
+      wrapper.unmount()
     })
 
-    it('defaults to a provider with available groups and disables empty categories', async () => {
-      getAvailableGroups.mockResolvedValue([availableGroups[5]])
-      const wrapper = await openCreate()
-      expect(wrapper.get<HTMLInputElement>('input[value="domestic"]').element.checked).toBe(true)
-      expect(wrapper.get<HTMLInputElement>('input[value="anthropic"]').element.disabled).toBe(true)
-      expect(optionIds(wrapper)).toEqual([6])
-    })
-
-    it('shows the empty state when no groups are available', async () => {
-      getAvailableGroups.mockResolvedValue([])
-      const wrapper = await openCreate()
-      expect(wrapper.get('[data-tour="key-form-provider"]').text()).toContain('common.noGroupsAvailable')
-      expect(optionIds(wrapper)).toEqual([])
-      expect(wrapper.findAll<HTMLInputElement>('input[name="key-provider"]').every((input) => input.element.disabled)).toBe(true)
-    })
-
-    it('selects an available provider when groups arrive after opening', async () => {
+    it('handles empty and late-arriving groups', async () => {
       let resolveGroups!: (value: typeof availableGroups) => void
       getAvailableGroups.mockReturnValue(new Promise((resolve) => { resolveGroups = resolve }))
       const wrapper = await openCreate()
-      resolveGroups([availableGroups[1]])
+      expect(wrapper.findAll<HTMLInputElement>('input[name="key-form-type"]').every(input => input.element.disabled)).toBe(true)
+      expect(wrapper.text()).toContain('common.noGroupsAvailable')
+      expect(optionIds(wrapper)).toEqual([])
+      resolveGroups([availableGroups[5]])
       await flushPromises()
-      expect(wrapper.get<HTMLInputElement>('input[value="openai"]').element.checked).toBe(true)
-      expect(optionIds(wrapper)).toEqual([2])
+      expect(wrapper.get<HTMLInputElement>('input[value="video"]').element.checked).toBe(true)
+      expect(wrapper.get<HTMLInputElement>('input[value="text"]').element.disabled).toBe(true)
+      expect(optionIds(wrapper)).toEqual([6])
+      wrapper.unmount()
     })
 
-    it('resets provider and group when reopening create, and preserves edit options', async () => {
+    it('resets creation filters when the dialog is reopened', async () => {
       const wrapper = await openCreate()
-      await chooseProvider(wrapper, 'domestic')
-      await groupSelect(wrapper).vm.$emit('update:modelValue', 5)
+      await chooseType(wrapper, 'video')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 6)
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
       expect(optionIds(wrapper)).toEqual([1])
       expect(groupSelect(wrapper).props('modelValue')).toBeNull()
-      await wrapper.get('[data-test="close-dialog"]').trigger('click')
+      wrapper.unmount()
+    })
+
+    it('locates the bound group when opening the edit form', async () => {
+      listKeys.mockResolvedValueOnce({
+        items: [{ ...createApiKey(), group_id: 6 }],
+        total: 1, page: 1, page_size: 20, pages: 1
+      })
+      const wrapper = await mountView()
       await getButtonByText(wrapper, 'common.edit').trigger('click')
-      expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)
-      expect(optionIds(wrapper)).toHaveLength(12)
+      expect(wrapper.get<HTMLInputElement>('input[name="key-form-type"][value="video"]').element.checked).toBe(true)
+      expect(platformSelect(wrapper).props('modelValue')).toBe('custom:studio')
+      expect(groupSelect(wrapper).props('modelValue')).toBe(6)
+      expect(optionIds(wrapper)).toEqual([6])
+      wrapper.unmount()
     })
   })
 
