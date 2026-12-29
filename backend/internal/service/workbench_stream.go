@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	workbenchMaxText  = 512 << 10
-	workbenchMaxEvent = 2 << 20
+	workbenchMaxText  = 8 << 20
+	workbenchMaxEvent = 16 << 20
 )
 
 // This response sink has no external network connection. It consumes only

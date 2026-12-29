@@ -12,6 +12,49 @@ const option: Option = {
 const input: Create = { option_id: 'v', prompt: 'move', parameters: { duration: 4 }, assets: [] }
 
 describe('workbench field boundaries', () => {
+  it('reserves output and the current prompt in the user context window', () => {
+    const text: Option = { ...option, kind: 'text', operation: 'text', inputs: [], fields: [
+      { key: 'context_window', type: 'number', default: 65536, min: 1, max: 2000000, step: 1 },
+      { key: 'max_tokens', type: 'number', default: 16384, min: 1, max: 1000000, step: 1 },
+      { key: 'compression_threshold', type: 'number', default: 80, min: 1, max: 100, step: 1 }
+    ] }
+    const message = newInput(text, { prompt: '下一轮' })
+    expect(validateInput(message, text, {})).toBe('')
+    message.parameters.context_window = 16385
+    expect(validateInput(message, text, {})).toBe('contextBudget')
+  })
+  it('keeps only active image settings and rejects unavailable tiers and incompatible formats', () => {
+    const model: Option = { ...option, kind: 'image', operation: 'image', inputs: [], fields: [
+      { key: 'size', type: 'select', default: '1536x1024', options: ['1536x1024'], custom_tiers: ['2K'] },
+      { key: 'background', type: 'select', default: 'auto', options: ['auto', 'transparent'] },
+      { key: 'output_format', type: 'select', default: 'png', options: ['png','webp','jpeg'] },
+      { key: 'output_compression', type: 'number', default: 100, min: 0, max: 100, step: 1 }
+    ] }
+    const photo = newInput(model, { prompt: 'image', parameters: { size: '1920x1088', background: 'transparent' } })
+    expect(photo.parameters).toEqual({ size: '1920x1088', background: 'transparent', output_format: 'png' })
+    expect(validateInput(photo, model, {})).toBe('')
+    for (const size of ['3840x2160', '1535x1024', '2048x128', '800x800', '2048x512']) {
+      expect(validateInput({ ...photo, parameters: { ...photo.parameters, size } }, model, {})).toBe('invalidField')
+    }
+    photo.parameters.output_format = 'jpeg'
+    photo.parameters.output_compression = 70
+    expect(validateInput(photo, model, {})).toBe('invalidField')
+    photo.parameters.output_format = 'webp'
+    expect(validateInput(photo, model, {})).toBe('')
+  })
+  it('sends a bit rate only for MP3 voice output', () => {
+    const voice: Option = { ...option, kind: 'audio', operation: 'tts', inputs: [], fields: [
+      { key: 'output_format', type: 'select', options: ['mp3', 'wav'], default: 'mp3' },
+      { key: 'bit_rate', type: 'select', options: ['128000', '192000'], default: '128000' }
+    ] }
+    const wav = newInput(voice, { prompt: 'hello', parameters: { output_format: 'wav', bit_rate: '192000' } })
+    expect(wav.parameters).toEqual({ output_format: 'wav' })
+    expect(validateInput(wav, voice, {})).toBe('')
+    wav.parameters.bit_rate = '192000'
+    expect(validateInput(wav, voice, {})).toBe('invalidField')
+    wav.parameters.output_format = 'mp3'
+    expect(validateInput(wav, voice, {})).toBe('')
+  })
   const tiered: Option = {
     ...option,
     fields: [...option.fields, { key: 'resolution', type: 'select', options: ['720p', '1080p'], default: '720p' }],

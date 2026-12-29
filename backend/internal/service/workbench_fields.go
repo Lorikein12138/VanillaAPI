@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func (o *WorkbenchOption) configureFields() {
+func (o *WorkbenchOption) configureFields(imageAccounts ...Account) {
 	number := func(key string, low, high, step, value float64) {
 		o.Fields = append(o.Fields, WorkbenchField{Key: key, Type: "number", Min: low, Max: high, Step: step, Default: value})
 	}
@@ -19,22 +19,16 @@ func (o *WorkbenchOption) configureFields() {
 	}
 	switch o.Operation {
 	case "text":
-		number("max_tokens", 64, 8192, 1, 2048)
+		// These are resource bounds, not a claim about a routed model's limits.
+		number("context_window", 1, 16<<20, 1, 131072)
+		number("max_tokens", 1, 1<<20, 1, 2048)
+		number("compression_threshold", 0, 100, 1, 80)
 		// Reasoning-only OpenAI endpoints may reject an explicit temperature.
 		if o.protocol == "messages" || o.protocol == "gemini" {
 			number("temperature", 0, 1, .1, .7)
 		}
 	case "image", "edit":
-		switch o.protocol {
-		case "images":
-			choice("size", "1024x1024", "1536x1024", "1024x1536")
-			choice("quality", "auto", "low", "medium", "high")
-		case "gemini_image":
-			choice("size", "1K", "2K", "4K")
-			choice("aspect_ratio", "1:1", "3:2", "2:3", "16:9", "9:16")
-		case "grok_image":
-			choice("aspect_ratio", "1:1", "3:2", "2:3", "16:9", "9:16")
-		}
+		o.configureImageFields(imageAccounts)
 		if o.Operation == "edit" {
 			maxInputs := 4
 			if o.protocol == "grok_image" {
@@ -48,8 +42,12 @@ func (o *WorkbenchOption) configureFields() {
 			input("reference_video", "video", false, 1)
 		}
 	case "tts":
-		choice("voice", "Ara", "Eve", "Leo", "Rex", "Sal")
-		choice("language", "zh", "en")
+		choice("voice", "Ara", "Eve", "Leo", "Rex", "Sal", "Carina", "Zagan", "Helix", "Orion", "Luna", "Iris", "Altair", "Zenith", "Perseus", "Helios", "Lux", "Kepler", "Rigel", "Cosmo", "Celeste", "Ursa", "Sirius", "Lumen", "Castor", "Naksh", "Atlas", "Aurora", "Liora")
+		choice("language", "zh", "en", "auto", "ar-EG", "ar-SA", "ar-AE", "bn", "fr", "de", "hi", "id", "it", "ja", "ko", "pt-BR", "pt-PT", "ru", "es-MX", "es-ES", "tr", "vi")
+		number("speed", .7, 1.5, .01, 1)
+		choice("output_format", "mp3", "wav")
+		choice("sample_rate", "24000", "8000", "16000", "22050", "44100", "48000")
+		choice("bit_rate", "128000", "32000", "64000", "96000", "192000")
 	case "video":
 		maxDuration := VideoBillingMaxDurationSeconds
 		if o.protocol == "compatible_video" {
@@ -58,7 +56,11 @@ func (o *WorkbenchOption) configureFields() {
 		resolutions, defaultDuration := o.videoFields(maxDuration)
 		number("duration", 1, float64(maxDuration), 1, float64(defaultDuration))
 		choice("resolution", resolutions...)
-		choice("aspect_ratio", "16:9", "9:16", "1:1", "4:3", "3:4")
+		if o.protocol == "grok_video" {
+			choice("aspect_ratio", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9", "5:2")
+		} else {
+			choice("aspect_ratio", "16:9", "9:16", "1:1", "4:3", "3:4")
+		}
 		input("first_frame", "image", false, 1)
 		if o.protocol != "grok_video" {
 			input("last_frame", "image", false, 1)
@@ -186,7 +188,10 @@ func (o *WorkbenchOption) setDisplayPrice() bool {
 	case "tts":
 		o.Unit, unit = "million_chars", p.PerRequestPrice
 	case "image", "edit":
-		o.Unit, unit = "image", o.imageUnitPrice("1K")
+		if len(o.Fields) == 0 || o.Fields[0].Key != "size" {
+			return false
+		}
+		o.Unit, unit = "image", o.imageUnitPrice(o.Fields[0].Options[0])
 	case "text":
 		unit = p.PerRequestPrice
 		if p.BillingMode == BillingModeToken || p.BillingMode == "" {

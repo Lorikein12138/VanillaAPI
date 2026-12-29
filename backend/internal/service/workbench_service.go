@@ -139,11 +139,20 @@ func (s *WorkbenchService) offer(ctx context.Context, uid int64, raw WorkbenchCr
 		if o.ID != raw.OptionID || o.GroupID != gid || !workbenchGroupEligible(o.group) || !user.CanBindGroup(gid, o.group.IsExclusive) {
 			continue
 		}
-		contextInfo, err := s.prepareConversation(ctx, uid, &o, &raw, execution)
+		in, err := o.normalize(raw)
 		if err != nil {
 			return offer, err
 		}
-		in, err := o.normalize(raw)
+		// Queued jobs already contain all fields admitted under their original
+		// schema. Do not add newly introduced defaults to a signed request.
+		if admitted {
+			for key := range in.Parameters {
+				if _, supplied := raw.Parameters[key]; !supplied {
+					delete(in.Parameters, key)
+				}
+			}
+		}
+		contextInfo, err := s.prepareConversation(ctx, uid, &o, &in, execution)
 		if err != nil {
 			return offer, err
 		}
@@ -153,6 +162,11 @@ func (s *WorkbenchService) offer(ctx context.Context, uid int64, raw WorkbenchCr
 		}
 		if len(o.antigravityModels) > 0 {
 			o.bindAntigravityEnvelope(s.settings.GetIdentityPatchPrompt(ctx))
+		}
+		if o.Kind == "text" && in.number("context_window") > 0 {
+			if err := contextInfo.fit(&in, o.prefixBytes); err != nil {
+				return offer, err
+			}
 		}
 		// The deadline applies when the user confirms. A queued job still
 		// needs the original signed terms to match the live catalog.
@@ -170,7 +184,8 @@ func (s *WorkbenchService) offer(ctx context.Context, uid int64, raw WorkbenchCr
 		if err != nil {
 			return offer, err
 		}
-		quote.ContextTurns = len(in.Messages) / 2
+		quote.ContextTurns = contextInfo.turns
+		quote.ContextCompressed = contextInfo.compressed
 		quote.ContextTruncated = contextInfo.truncated
 		quote.RetiringConversation = contextInfo.retiring
 		return workbenchOffer{user: user, option: o, input: in, quote: quote}, nil

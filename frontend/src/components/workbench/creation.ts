@@ -26,8 +26,43 @@ export function validateFile(file: File, kind?: Input['kind']) {
   return file.size > 0 && file.size <= (image ? 10 * 1024 * 1024 : maxBatchBytes)
 }
 
+export function imageTier(size: string) {
+  if (!/^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(size)) return size
+  const edge = Math.max(...size.split('x').map(Number))
+  return edge <= 1024 ? '1K' : edge <= 2048 ? '2K' : '4K'
+}
+
+export function imageSizeLabel(size: string) {
+  if (!/^\d+x\d+$/.test(size)) return size
+  const [w, h] = size.split('x').map(Number)
+  let x = w, y = h
+  while (y) [x, y] = [y, x % y]
+  return w && h ? w + ' × ' + h + ' · ' + w / x + ':' + h / x : size
+}
+
+export function activeField(key: string, parameters: Create['parameters']) {
+  if (key === 'bit_rate') return parameters.output_format === 'mp3'
+  if (key === 'output_compression') return parameters.output_format === 'webp' || parameters.output_format === 'jpeg'
+  return true
+}
+
+export function syncFormatFields(fields: Field[], parameters: Create['parameters']) {
+  for (const field of fields) {
+    if (field.key !== 'bit_rate' && field.key !== 'output_compression') continue
+    if (activeField(field.key, parameters)) parameters[field.key] ??= field.default
+    else delete parameters[field.key]
+  }
+}
+
 export function validField(field: Field, value: unknown) {
-  if (field.type === 'select') return typeof value === 'string' && !!field.options?.includes(value)
+  if (field.type === 'select') {
+    if (typeof value !== 'string') return false
+    if (field.options?.includes(value)) return true
+    if (field.key !== 'size' || !field.custom_tiers?.includes(imageTier(value))) return false
+    const [w, h] = value.split('x').map(Number)
+    return w <= 3840 && h <= 3840 && w % 16 === 0 && h % 16 === 0 &&
+      w <= 3 * h && h <= 3 * w && w * h >= 655360 && w * h <= 8294400
+  }
   if (typeof value !== 'number' || !Number.isFinite(value)) return false
   if (field.min != null && value < field.min || field.max != null && value > field.max) return false
   if (field.step) {
@@ -53,6 +88,8 @@ export function newInput(option?: Option, data?: Partial<Create>): Create {
     const value = data?.parameters?.[field.key]
     return [field.key, validField(field, value) ? value! : field.default]
   }))
+  if (parameters.background === 'transparent' && parameters.output_format === 'jpeg') parameters.output_format = 'png'
+  syncFormatFields(fields, parameters)
   const tiers = videoSpecs(option)
   if (tiers?.length) Object.assign(parameters, nearestTier(tiers, parameters))
   return {
@@ -69,7 +106,12 @@ export function validateInput(input: Create, option: Option | undefined, known: 
   if (!prompt) return 'empty'
   if (prompt.includes('\0')) return 'invalid'
   if (lengthOf(prompt) > maxPrompt(option)) return 'length'
-  if (option.fields.some(field => !validField(field, input.parameters[field.key]))) return 'invalidField'
+  const params = input.parameters
+  if (option.fields.some(field => activeField(field.key, params)
+    ? !validField(field, params[field.key]) : params[field.key] != null)) return 'invalidField'
+  if (params.background === 'transparent' && params.output_format === 'jpeg') return 'invalidField'
+  if (option.kind === 'text' && typeof params.context_window === 'number' && typeof params.max_tokens === 'number' &&
+    (params.context_window - params.max_tokens) * 4 < new TextEncoder().encode(prompt).length + 148) return 'contextBudget'
   const tiers = videoSpecs(option)
   if (tiers && !activeTier(tiers, input.parameters)) return 'invalidField'
   const attachments = input.assets.map(a => known[a.id])
@@ -99,6 +141,7 @@ export function failure(error: unknown) {
     WORKBENCH_TRUNCATED: 'truncated',
     WORKBENCH_DISABLED: 'disabled',
     WORKBENCH_INVALID_INPUT: 'invalid',
+    WORKBENCH_CONTEXT_BUDGET: 'contextBudget',
     WORKBENCH_IN_USE: 'inUse',
     WORKBENCH_CONVERSATION_CHANGED: 'conversationChanged',
     WORKBENCH_IDEMPOTENCY_CONFLICT: 'idempotency',

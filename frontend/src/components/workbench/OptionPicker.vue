@@ -33,7 +33,7 @@
       </details>
     </div>
     <template v-if="s.option">
-      <div v-for="field in s.option.fields" :key="field.key" class="wb-field" :data-field="field.key">
+      <div v-for="field in fields" :key="field.key" class="wb-field" :data-field="field.key">
         <template v-if="field.key === 'duration' && tiers.length">
           <label for="studio-duration">{{ t('workbench.field.duration') }}</label>
           <Select id="studio-duration" :aria-label="t('workbench.field.duration')" :model-value="s.input.parameters.duration"
@@ -50,27 +50,51 @@
         <template v-else-if="field.type === 'number'">
           <div class="wb-between">
             <label :for="'studio-' + field.key">{{ t('workbench.field.' + field.key) }}</label>
-            <input v-model.number="s.input.parameters[field.key]" class="wb-input wb-number" type="number" :disabled="s.locked"
+            <input v-model.number="s.input.parameters[field.key]" class="wb-input wb-number" :class="{ 'wb-token-value': tokenField(field.key) }"
+              type="number" :inputmode="field.step === 1 ? 'numeric' : 'decimal'" :disabled="s.locked"
               :id="'studio-' + field.key" :min="field.min" :max="field.max" :step="field.step" />
           </div>
-          <input v-if="field.min != null && field.max != null" type="range" class="wb-range" :disabled="s.locked"
+          <input v-if="field.min != null && field.max != null && !tokenField(field.key)" type="range" class="wb-range" :disabled="s.locked"
             :aria-label="t('workbench.field.' + field.key)" v-model.number="s.input.parameters[field.key]"
             :min="field.min" :max="field.max" :step="field.step" />
+          <small v-if="field.key === 'compression_threshold'">{{ t('workbench.compressionHint') }}</small>
         </template>
-        <template v-else-if="field.key === 'aspect_ratio' || field.key === 'quality' || field.key === 'resolution'">
+        <template v-else-if="field.key === 'size' && field.custom_tiers?.length">
+          <label for="studio-size">{{ t('workbench.field.size') }}</label>
+          <Select id="studio-size" :aria-label="t('workbench.field.size')" :model-value="s.input.parameters.size"
+            :options="sizeOptions(field)" :disabled="s.locked" @change="s.input.parameters.size = String($event)" />
+          <div class="wb-dimensions">
+            <label>{{ t('workbench.width') }}
+              <input type="number" inputmode="numeric" class="wb-input" :disabled="s.locked" min="16" max="3840" step="16"
+                :value="dimensions[0]" @input="setDimension(0, $event)" />
+            </label>
+            <label>{{ t('workbench.height') }}
+              <input type="number" inputmode="numeric" class="wb-input" :disabled="s.locked" min="16" max="3840" step="16"
+                :value="dimensions[1]" @input="setDimension(1, $event)" />
+            </label>
+          </div>
+          <small :class="{ 'wb-danger': !validField(field, s.input.parameters.size) }">
+            {{ t('workbench.sizeHint', { tiers: field.custom_tiers.join(' / ') }) }}
+          </small>
+        </template>
+        <template v-else-if="['aspect_ratio', 'quality', 'resolution', 'background', 'output_format'].includes(field.key)">
           <span>{{ t('workbench.field.' + field.key) }}</span>
           <div class="wb-row" role="group" :aria-label="t('workbench.field.' + field.key)">
             <button v-for="value in field.options" :key="value" class="wb-btn wb-choice"
-              :aria-pressed="s.input.parameters[field.key] === value" :disabled="s.locked" @click="s.input.parameters[field.key] = value">
+              :aria-pressed="s.input.parameters[field.key] === value" :disabled="s.locked || incompatible(field.key, value)"
+              @click="chooseValue(field.key, value)">
               <span v-if="field.key === 'aspect_ratio'" class="wb-ratio" :style="ratio(value)"></span>
               {{ s.describe(field.key, value) }}
             </button>
           </div>
+          <small v-if="field.key === 'output_format' && (s.input.parameters.background === 'transparent' || s.input.parameters.output_format === 'jpeg')">
+            {{ t('workbench.transparencyHint') }}
+          </small>
         </template>
         <template v-else>
           <label :for="'studio-' + field.key">{{ t('workbench.field.' + field.key) }}</label>
-          <Select :id="'studio-' + field.key" v-model="s.input.parameters[field.key]" :disabled="s.locked"
-            :aria-label="t('workbench.field.' + field.key)" :options="(field.options ?? []).map(value => ({ label: s.describe(field.key, value), value }))" />
+          <Select :id="'studio-' + field.key" v-model="s.input.parameters[field.key]" :disabled="s.locked" :searchable="(field.options?.length ?? 0) > 12"
+            :aria-label="t('workbench.field.' + field.key)" :options="(field.options ?? []).map(value => ({ label: field.key === 'size' ? imageSizeLabel(value) : s.describe(field.key, value), value }))" />
         </template>
       </div>
     </template>
@@ -105,13 +129,37 @@ import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import type { Option } from '@/api/workbench'
+import type { Field, Option } from '@/api/workbench'
+import { activeField, imageSizeLabel, syncFormatFields, validField } from './creation'
 import { optionRate, tierRate } from './rates'
 import { activeTier, nearestTier, pricedDurations, videoSpecs, type Tier } from './videoSpecs'
 import { useWorkbench } from './useWorkbench'
 
 const { t } = useI18n()
 const s = useWorkbench()
+const tokenField = (key: string) => key === 'context_window' || key === 'max_tokens'
+const fields = computed(() => s.option?.fields.filter(f => activeField(f.key, s.input.parameters)))
+const dimensions = computed(() => String(s.input.parameters.size).split('x'))
+function sizeOptions(field: Field) {
+  const sizes = [...(field.options ?? [])]
+  const size = String(s.input.parameters.size)
+  if (!sizes.includes(size)) sizes.unshift(size)
+  return sizes.map(value => ({ label: imageSizeLabel(value), value }))
+}
+function setDimension(index: number, event: Event) {
+  const size = [...dimensions.value]
+  size[index] = (event.target as HTMLInputElement).value
+  s.input.parameters.size = size.join('x')
+}
+function incompatible(key: string, value: string) {
+  return (key === 'background' && value === 'transparent' && s.input.parameters.output_format === 'jpeg') ||
+    (key === 'output_format' && value === 'jpeg' && s.input.parameters.background === 'transparent')
+}
+function chooseValue(key: string, value: string) {
+  const params = s.input.parameters
+  params[key] = value
+  if (key === 'output_format') syncFormatFields(s.option?.fields ?? [], params)
+}
 const compare = ref(false)
 const search = ref('')
 const pinsOnly = ref(false)
@@ -160,3 +208,9 @@ function ratio(value: string) {
   return x > 0 && y > 0 ? { width: 15 * x / Math.max(x, y) + 'px', height: 15 * y / Math.max(x, y) + 'px' } : {}
 }
 </script>
+
+<style scoped>
+.wb-number.wb-token-value { width: 122px; }
+.wb-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wb-dimensions input { width: 100%; display: block; margin-top: 4px; }
+</style>

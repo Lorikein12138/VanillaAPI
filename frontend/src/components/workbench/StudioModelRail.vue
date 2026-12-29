@@ -39,14 +39,14 @@
         <button v-if="query" class="wb-btn wb-link" @click="query = ''">{{ t('workbench.clearSearch') }}</button>
       </div>
       <section v-for="platform in visible" :key="platform.key" :data-platform-key="platform.key" :aria-label="platform.label">
-        <button class="wb-platform" :aria-expanded="!collapsed.has(platform.key)"
+        <button class="wb-platform" :aria-expanded="isExpanded(platform.key)"
           :aria-controls="'studio-groups-' + encodeURIComponent(platform.key)" @click="toggle(platform.key)">
           <PlatformIcon :platform="platform.key" :custom-label="platform.label"
             :custom-icon="s.platformIcons[platform.key]" size="sm" />
           <b class="wb-break">{{ platform.label }}</b>
-          <Icon :name="collapsed.has(platform.key) ? 'chevronRight' : 'chevronDown'" size="sm" />
+          <Icon :name="isExpanded(platform.key) ? 'chevronDown' : 'chevronRight'" size="sm" />
         </button>
-        <div :id="'studio-groups-' + encodeURIComponent(platform.key)" v-show="!collapsed.has(platform.key)">
+        <div :id="'studio-groups-' + encodeURIComponent(platform.key)" v-show="isExpanded(platform.key)">
           <button v-for="group in platform.groups" :key="group.id" :data-group-id="group.id" :disabled="s.locked"
             class="wb-catalog-entry" :aria-pressed="group.id === s.option?.group_id" @click="pick(group.id)">
             <span class="wb-catalog-meta">
@@ -98,10 +98,16 @@ const rail = ref<HTMLElement>()
 const list = ref<HTMLElement>()
 const search = ref<HTMLInputElement>()
 const query = ref('')
-const collapsed = ref(new Set<string>())
+const expanded = ref(new Set<string>())
+const searchOverrides = ref(new Set<string>())
+const searching = computed(() => !!query.value.trim())
+function isExpanded(key: string) {
+  return searching.value ? !searchOverrides.value.has(key) : expanded.value.has(key)
+}
 function toggle(key: string) {
-  if (collapsed.value.has(key)) collapsed.value.delete(key)
-  else collapsed.value.add(key)
+  const state = searching.value ? searchOverrides.value : expanded.value
+  if (state.has(key)) state.delete(key)
+  else state.add(key)
 }
 const visible = computed(() => {
   const q = query.value.toLocaleLowerCase().trim()
@@ -116,14 +122,15 @@ const visible = computed(() => {
 })
 watch(() => s.kind, () => { query.value = '' })
 watch(query, () => {
-  if (query.value) collapsed.value.clear()
+  searchOverrides.value.clear()
   if (list.value) list.value.scrollTop = 0
 })
 watch(() => s.option?.group_id, id => {
   if (!visible.value.some(p => p.groups.some(g => g.id === id))) query.value = ''
-  const current = s.platforms.find(p => p.groups.some(g => g.id === id))
-  if (current) collapsed.value.delete(current.key)
-  void nextTick(() => list.value?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' }))
+  void nextTick(() => {
+    const selected = list.value?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (selected?.offsetParent) selected.scrollIntoView?.({ block: 'nearest' })
+  })
 })
 function navigate(panel: Panel) {
   s.navigate(panel)
@@ -141,7 +148,8 @@ function focusGroup() {
 }
 function keepFocus(event: KeyboardEvent) {
   if (!props.drawer || !rail.value) return
-  const controls = rail.value.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled')
+  const controls = [...rail.value.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled')]
+    .filter(control => control.getClientRects().length)
   const first = controls[0]
   const last = controls[controls.length - 1]
   if (document.activeElement === (event.shiftKey ? first : last)) {

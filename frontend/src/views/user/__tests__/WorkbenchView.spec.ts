@@ -178,6 +178,11 @@ describe('standalone chat workspace', () => {
     const view = await open()
     const sections = view.findAll('[data-platform-key]')
     expect(sections.map(section => section.attributes('data-platform-key'))).toEqual(['openai', 'composite', 'custom:atlas'])
+    expect(sections.map(section => section.get('button').attributes('aria-expanded'))).toEqual(['false', 'false', 'false'])
+    expect(sections[0].get('[id^="studio-groups-"]').attributes('style')).toContain('display: none')
+    await sections[0].get('.wb-platform').trigger('click')
+    expect(sections[0].get('.wb-platform').attributes('aria-expanded')).toBe('true')
+    expect(sections[0].get('[id^="studio-groups-"]').attributes('style')).not.toContain('display: none')
     expect(sections[1].findAll('[data-group-id]')).toHaveLength(1)
     expect(sections[2].text()).toContain('Atlas')
     expect(sections[2].get('img').attributes('src')).toBe(icon)
@@ -185,6 +190,9 @@ describe('standalone chat workspace', () => {
     expect(view.findAll('[data-group-id]').map(button => button.attributes('data-group-id'))).toEqual(['9'])
     await view.get('[data-group-id="9"]').trigger('click')
     expect(view.get('.wb-toolbar').text()).toContain('Extra')
+    await view.get('.wb-rail input[type="search"]').setValue('')
+    expect(sections[0].get('button').attributes('aria-expanded')).toBe('true')
+    expect(sections[2].get('button').attributes('aria-expanded')).toBe('false')
   })
   it('deduplicates groups in catalog order and sorts only the active group’s models numerically', async () => {
     const options = [
@@ -272,6 +280,29 @@ describe('standalone chat workspace', () => {
     expect(view.get('[data-action="quote"]').attributes('disabled')).toBeDefined()
     expect(http.post).not.toHaveBeenCalled()
   })
+  it('shows current parameters and price when restoring a draft with a retired image size', async () => {
+    const model = {
+      ...choices[2], operation: 'image', inputs: [],
+      fields: [{ key: 'size', type: 'select', default: '3840x2160', options: ['3840x2160'] }],
+      unit: 'image', unit_price: 0.8, image_unit_prices: { '4K': 0.8 }
+    }
+    const draft = { kind: 'image', revision: 1, data: {
+      option_id: model.id, prompt: 'Mountain lake', parameters: { size: '1024x1024' }, assets: []
+    } }
+    http.get.mockImplementation(async url => {
+      if (url.endsWith('/catalog')) return body({ storage, options: [option, model] })
+      if (url.endsWith('/drafts')) return body({ items: [draft] })
+      return get(url)
+    })
+    const view = await open()
+    await view.get('.wb-rail [data-kind="image"]').trigger('click')
+    await view.get('[data-action="restore-current"]').trigger('click')
+    expect(view.text()).toContain(zh.workbench.updatedFields)
+    expect(view.get('#studio-controls').text()).toContain('3840')
+    expect(view.get('[data-active-rate]').text()).toContain('0.8')
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
   it('keeps keyboard height and mobile model selection independent of a pending draft', async () => {
     vi.stubGlobal('innerWidth', 350)
     const visual = Object.assign(new EventTarget(), { scale: 1, height: 510, offsetTop: 0 })
@@ -874,9 +905,10 @@ describe('private text conversations', () => {
     const actions = answer.get('.wb-turn-tools')
     expect(actions.find('[aria-label="' + zh.workbench.copy + '"]').exists()).toBe(true)
     expect(actions.find('[aria-label="' + zh.workbench.downloadReply + '"]').exists()).toBe(true)
-    expect(actions.text()).toContain('实扣')
+    expect(actions.text()).not.toContain('实扣')
     expect(actions.text()).not.toContain(zh.workbench.estimate)
-    expect(actions.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/usage', query: { source: 'workbench', workbench_job_id: 'turn-21' } })
+    expect(answer.find('time').exists()).toBe(false)
+    expect(actions.findComponent(RouterLinkStub).exists()).toBe(false)
     const reuse = actions.get('[data-action="reuse-reply"]')
     expect(reuse.attributes('aria-expanded')).toBe('false')
     await reuse.trigger('click')
@@ -885,6 +917,9 @@ describe('private text conversations', () => {
     await actions.get('[data-action="turn-detail"]').trigger('click')
     expect(reuse.attributes('aria-expanded')).toBe('false')
     expect(answer.get('.wb-turn-detail').text()).toContain(zh.workbench.estimate)
+    expect(answer.get('.wb-turn-detail').text()).toContain('实扣')
+    expect(answer.get('.wb-turn-detail time').attributes('datetime')).toBe(expires)
+    expect(answer.get('.wb-turn-detail').getComponent(RouterLinkStub).props('to')).toEqual({ path: '/usage', query: { source: 'workbench', workbench_job_id: 'turn-21' } })
     expect(answer.get('.wb-turn-detail').text()).toContain('turn-21')
     expect(http.post).not.toHaveBeenCalled()
   })
@@ -2026,8 +2061,10 @@ describe('workbench creation', () => {
     await flushPromises()
     expect(view.find('[role="dialog"]').exists()).toBe(false)
     expect(view.get('.wb-job').text()).not.toContain('0.02')
-    expect(view.get('.wb-job').text()).toContain('实扣')
-    expect(view.get('.wb-job').text()).toContain('0.03')
+    expect(view.get('.wb-job').text()).not.toContain('实扣')
+    await view.get('[data-action="turn-detail"]').trigger('click')
+    expect(view.get('.wb-turn-detail').text()).toContain('实扣')
+    expect(view.get('.wb-turn-detail').text()).toContain('0.03')
   })
   it.each(['audio', 'video'])('distinguishes a temporary %s hold from cost when funds are insufficient', async kind => {
     http.post.mockResolvedValueOnce(body({ ...quote, estimated_cost: 0.02, reservation_cost: 1.25, affordable: false }))

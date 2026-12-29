@@ -1,6 +1,6 @@
 <template>
   <TextProgress :job="job" />
-  <div v-if="!turn && job.status === 'succeeded' && (job.kind !== 'text' || job.billing_status === 'settled')" class="wb-expiry">
+  <div v-if="!compact && job.status === 'succeeded' && (job.kind !== 'text' || job.billing_status === 'settled')" class="wb-expiry">
     <Icon name="clock" size="sm" />
     <time :datetime="job.expires_at">{{ t('workbench.latestExpiry', { time: date(job.expires_at) }) }}</time>
     <span>{{ t('workbench.downloadSoon') }}</span>
@@ -21,16 +21,7 @@
       <p v-if="lib.retrievalFailures.has(job.id)" class="wb-danger" role="alert">{{ t('workbench.retrieveFailed') }}</p>
     </template>
   </div>
-  <div class="wb-between wb-footer" :class="{ 'wb-turn-tools': turn }">
-    <slot v-if="turn" name="actions" />
-    <span class="wb-row">
-      <small v-if="!turn">{{ t('workbench.estimate') }} {{ money(job.estimated_cost) }}</small>
-      <b>{{ t('workbench.billing.' + job.billing_status) }} {{ job.actual_cost != null && job.billing_status === 'settled' ? money(job.actual_cost) : '' }}</b>
-    </span>
-    <RouterLink class="wb-btn wb-link" :to="{ path: '/usage', query: { source: 'workbench', workbench_job_id: job.id } }">
-      {{ t(turn ? 'workbench.turnBill' : 'workbench.bill') }}<Icon name="arrowRight" size="sm" />
-    </RouterLink>
-  </div>
+  <JobBilling v-if="!compact" :job="job" />
 </template>
 
 <script setup lang="ts">
@@ -40,9 +31,10 @@ import Icon from '@/components/icons/Icon.vue'
 import type { Job } from '@/api/workbench'
 import { useWorkbench } from './useWorkbench'
 import TextProgress from './TextProgress.vue'
-import { date, failure, money } from './creation'
+import JobBilling from './JobBilling.vue'
+import { date, failure } from './creation'
 
-const props = defineProps<{ job: Job; turn?: boolean }>()
+const props = defineProps<{ job: Job; compact?: boolean }>()
 const { t } = useI18n()
 const lib = useWorkbench().collection
 const paidFailure = computed(() => props.job.status === 'failed' && props.job.billing_status === 'settled')

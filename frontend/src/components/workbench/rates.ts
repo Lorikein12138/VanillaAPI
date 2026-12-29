@@ -1,5 +1,5 @@
 import type { Create, Option, VideoSpec } from '@/api/workbench'
-import { money } from './creation'
+import { imageTier, money } from './creation'
 import { activeTier, videoSpecs } from './videoSpecs'
 
 type Translate = (key: string) => string
@@ -26,6 +26,10 @@ export function optionRate(option: Option, t: Translate, input?: Create) {
     return bands.join(' · ') || dynamic
   }
   const base = option.unit_price != null && option.unit ? money(option.unit_price) + unit(option.unit) : dynamic
+  if (option.kind === 'image' && option.image_unit_prices && input) {
+    const price = option.image_unit_prices[imageTier(String(input.parameters.size))]
+    return typeof price === 'number' ? money(price) + unit('image') : dynamic
+  }
   if (option.kind === 'text' && option.unit === 'million_tokens') {
     const rates: string[] = []
     if (option.input_unit_price != null) rates.push(t('workbench.inputRate') + ' ' + money(option.input_unit_price))

@@ -19,6 +19,7 @@
           </span>
         </div>
         <p class="wb-prose wb-preview">{{ intent.input.prompt }}</p>
+        <small v-if="intent.offer.context_compressed">{{ t('workbench.contextCompressed') }}</small>
         <small v-if="intent.offer.context_truncated" class="wb-danger">{{ t('workbench.contextTrimmed') }}</small>
       </div>
       <div v-if="intent.offer.estimated_cost !== ceiling" class="wb-between">
