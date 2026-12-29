@@ -18,6 +18,7 @@ import (
 )
 
 var (
+	ErrWorkbenchContext             = infraerrors.BadRequest("WORKBENCH_CONTEXT_BUDGET", "Increase the context window, reduce the output limit or shorten the prompt.")
 	ErrWorkbenchConversationChanged = infraerrors.Conflict("WORKBENCH_CONVERSATION_CHANGED", "Reload the conversation before sending another message.")
 	ErrWorkbenchConversationTurn    = infraerrors.Conflict("WORKBENCH_CONVERSATION_TURN", "Manage this answer from its conversation.")
 	ErrWorkbenchDisabled            = infraerrors.Forbidden("WORKBENCH_DISABLED", "The creation workbench is not available.")
@@ -76,13 +77,20 @@ func (o WorkbenchOption) normalize(raw WorkbenchCreate) (WorkbenchCreate, error)
 	in.Parameters = make(map[string]any, len(o.Fields))
 	for _, f := range o.Fields {
 		x, ok := raw.Parameters[f.Key]
+		if f.Key == "output_compression" && in.option("output_format") != "webp" && in.option("output_format") != "jpeg" ||
+			f.Key == "bit_rate" && in.option("output_format") != "mp3" {
+			if ok {
+				return bad()
+			}
+			continue
+		}
 		if !ok {
 			x = f.Default
 		}
 		switch f.Type {
 		case "select":
 			s, valid := x.(string)
-			if !valid || !slices.Contains(f.Options, s) {
+			if !valid || !slices.Contains(f.Options, s) && !f.validImageDimensions(s) {
 				return bad()
 			}
 		case "number":
@@ -98,6 +106,12 @@ func (o WorkbenchOption) normalize(raw WorkbenchCreate) (WorkbenchCreate, error)
 			return bad()
 		}
 		in.Parameters[f.Key] = x
+	}
+	if in.option("background") == "transparent" && in.option("output_format") == "jpeg" {
+		return bad()
+	}
+	if o.Operation == "text" && in.number("context_window") > 0 && in.number("max_tokens") >= in.number("context_window") {
+		return WorkbenchCreate{}, ErrWorkbenchContext
 	}
 	if o.Operation == "video" && !o.videoSelection(in.option("resolution"), in.number("duration")).Matched {
 		return bad()

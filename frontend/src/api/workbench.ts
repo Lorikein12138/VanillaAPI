@@ -17,6 +17,7 @@ export interface Field {
   key: string
   type: 'select' | 'number'
   options?: string[]
+  custom_tiers?: string[]
   min?: number
   max?: number
   step?: number
@@ -47,6 +48,7 @@ export interface Option {
   platform: string
   operation: 'text' | 'image' | 'edit' | 'tts' | 'audio' | 'video'
   unit_price?: number
+  image_unit_prices?: Record<string, number>
   input_unit_price?: number
   output_unit_price?: number
   reference_video_unit_price?: number
@@ -102,6 +104,7 @@ export interface Quote {
   affordable: boolean
   context_turns?: number
   context_truncated?: boolean
+  context_compressed?: boolean
   retiring_conversation?: Conversation
 }
 export interface Job extends Pick<Option, 'kind' | 'model' | 'operation' | 'group_id' | 'group_name'> {

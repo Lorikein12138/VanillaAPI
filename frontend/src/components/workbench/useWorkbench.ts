@@ -51,13 +51,27 @@ type Intent = {
   input: Create; option: Option; offer: Quote; key: string; digest: string
   reuse: boolean; separate: boolean
 }
-type Prepared = { kind: Kind; input: Create; after?: (job: Job) => void; origin?: 'tools' | 'canvas'; fixed?: boolean; conversation?: Conversation }
+type Prepared = {
+  kind: Kind
+  input: Create
+  after?: (job: Job) => void
+  origin?: 'tools' | 'canvas'
+  fixed?: boolean
+  conversation?: Conversation
+  fieldsChanged?: boolean
+}
+
+function restoreChangedFields(saved: Partial<Create>, next: Create) {
+  return Object.entries(saved.parameters ?? {}).some(([key, value]) => next.parameters[key] !== value) ||
+    (saved.assets?.length ?? 0) !== next.assets.length
+}
 
 export function createWorkbench(recordsOnly: boolean, disable: () => void) {
   const { t, te } = useI18n()
   function describe(key: string, value: string | number) {
-    if (key === 'language' || key === 'quality') {
-      const label = 'workbench.' + key + '.' + value
+    if (key === 'output_format') return String(value).toUpperCase()
+    if (['language', 'quality', 'complexity', 'background', 'moderation', 'input_fidelity'].includes(key)) {
+      const label = 'workbench.' + (['complexity', 'input_fidelity'].includes(key) ? 'quality' : key) + '.' + value
       if (te(label)) return t(label)
     }
     return String(value)
@@ -245,6 +259,7 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     origin.value = item.origin
     fixed.value = !!item.fixed
     currentJobId.value = ''
+    if (item.fieldsChanged) notice.value = 'updatedFields'
     void nextTick(() => document.getElementById('studio-prompt')?.focus())
   }
 
@@ -271,7 +286,8 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
       if (!draft || typeof data.prompt !== 'string') return report('unavailable')
       return prepare({ kind: type, input: newInput(undefined, { prompt: data.prompt }) })
     }
-    prepare({ kind: type, input: newInput(target, data) })
+    const next = newInput(target, data)
+    prepare({ kind: type, input: next, fieldsChanged: restoreChangedFields(data, next) })
   }
 
   function openConversation(item: Conversation) {
@@ -283,7 +299,9 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     const last = await thread.load(item)
     if (!last || closed || thread.summary?.id !== item.id) return
     const selected = options.value.find(opt => opt.kind === 'text' && opt.id === last.input.option_id)
-    forms.text = newInput(selected, { parameters: last.input.parameters, prompt: forms.text.prompt })
+    const next = newInput(selected, { parameters: last.input.parameters, prompt: forms.text.prompt })
+    forms.text = next
+    if (selected && kind.value === 'text' && restoreChangedFields(last.input, next)) notice.value = 'updatedFields'
   }
 
   // Only bind at quote time. Restoring drafts and staging a new tool or
@@ -431,6 +449,7 @@ export function createWorkbench(recordsOnly: boolean, disable: () => void) {
     const callback = onCreated.value
     onCreated.value = undefined
     if (pending.offer.context_truncated) notice.value = 'contextTrimmed'
+    else if (pending.offer.context_compressed) notice.value = 'contextCompressed'
     callback?.(job)
     refreshBalance()
   }

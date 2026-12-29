@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"strconv"
 	"strings"
 )
 
@@ -79,8 +80,13 @@ func workbenchRequest(ctx context.Context, e *WorkbenchExecution, files []Workbe
 		}
 		body["prompt"], body["n"] = in.Prompt, 1
 		if e.Protocol == "images" {
-			body["size"], body["quality"] = in.option("size"), in.option("quality")
+			for k, v := range workbenchImageParams(in) {
+				body[k] = v
+			}
 		} else {
+			if size := in.option("size"); size != "" {
+				body["size"] = size
+			}
 			body["aspect_ratio"], body["response_format"] = in.option("aspect_ratio"), "b64_json"
 		}
 	case "tts":
@@ -90,6 +96,17 @@ func workbenchRequest(ctx context.Context, e *WorkbenchExecution, files []Workbe
 			language = "zh"
 		}
 		body = map[string]any{"text": in.Prompt, "language": language, "voice_id": in.option("voice")}
+		if speed, ok := in.Parameters["speed"]; ok {
+			body["speed"] = speed
+		}
+		if codec := in.option("output_format"); codec != "" {
+			sampleRate, _ := strconv.Atoi(in.option("sample_rate"))
+			format := map[string]any{"codec": codec, "sample_rate": sampleRate}
+			if codec == "mp3" {
+				format["bit_rate"], _ = strconv.Atoi(in.option("bit_rate"))
+			}
+			body["output_format"] = format
+		}
 	case "ark_audio", "ark_video":
 		path = "/api/v3/contents/generations"
 		if e.Protocol == "ark_video" {
@@ -181,11 +198,26 @@ func workbenchGemini(e *WorkbenchExecution, files []WorkbenchFile) map[string]an
 	return map[string]any{"contents": contents, "generationConfig": cfg}
 }
 
+func workbenchImageParams(in WorkbenchCreate) map[string]any {
+	params := map[string]any{}
+	for _, k := range []string{"size", "quality", "background", "output_format", "moderation", "complexity", "input_fidelity"} {
+		if v := in.option(k); v != "" && (v != "auto" || k == "quality" || k == "size") {
+			params[k] = v
+		}
+	}
+	if _, ok := in.Parameters["output_compression"]; ok && (in.option("output_format") == "webp" || in.option("output_format") == "jpeg") {
+		params["output_compression"] = in.number("output_compression")
+	}
+	return params
+}
+
 func workbenchMultipart(ctx context.Context, e *WorkbenchExecution, path string, files []WorkbenchFile) (*http.Request, error) {
 	var data bytes.Buffer
 	w := multipart.NewWriter(&data)
-	for _, p := range [][2]string{{"model", e.Model}, {"prompt", e.Input.Prompt}, {"n", "1"}, {"size", e.Input.option("size")}, {"quality", e.Input.option("quality")}} {
-		if err := w.WriteField(p[0], p[1]); err != nil {
+	fields := workbenchImageParams(e.Input)
+	fields["model"], fields["prompt"], fields["n"] = e.Model, e.Input.Prompt, 1
+	for k, v := range fields {
+		if err := w.WriteField(k, fmt.Sprint(v)); err != nil {
 			return nil, err
 		}
 	}

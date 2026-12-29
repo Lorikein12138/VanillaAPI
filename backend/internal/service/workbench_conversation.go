@@ -39,8 +39,7 @@ type WorkbenchConversationChange struct {
 	Favorite *bool   `json:"favorite"`
 }
 
-// A job imported from the old workbench may include a prefix that predates
-// the first retained turn. Only that prefix is part of the conversation.
+// Reconstruct previously signed jobs admitted before configurable context.
 func workbenchContext(jobs []WorkbenchJob, prompt string) []WorkbenchMessage {
 	if len(jobs) == 0 {
 		return nil
@@ -68,8 +67,11 @@ func workbenchContext(jobs []WorkbenchJob, prompt string) []WorkbenchMessage {
 }
 
 type workbenchContextInfo struct {
-	truncated bool
-	retiring  *WorkbenchConversation
+	truncated  bool
+	compressed bool
+	turns      int
+	items      []WorkbenchJob
+	retiring   *WorkbenchConversation
 }
 
 func (s *WorkbenchService) prepareConversation(ctx context.Context, uid int64, o *WorkbenchOption, raw *WorkbenchCreate, execution *WorkbenchExecution) (workbenchContextInfo, error) {
@@ -101,7 +103,15 @@ func (s *WorkbenchService) prepareConversation(ctx context.Context, uid int64, o
 	if o.Kind != "text" || !WorkbenchValidID(raw.ConversationID) || raw.ConversationRevision < 1 {
 		return info, ErrWorkbenchInvalid
 	}
-	page, err := s.repo.Conversation(ctx, uid, raw.ConversationID, 0, workbenchContextTurns)
+	_, configured := raw.Parameters["context_window"]
+	legacy := admitted && !configured
+	// Each turn can carry a large answer. Keep database pages small and
+	// bound history work independently of the user-provided window.
+	limit := 4
+	if legacy {
+		limit = workbenchContextTurns
+	}
+	page, err := s.repo.Conversation(ctx, uid, raw.ConversationID, 0, limit)
 	if err != nil {
 		return info, err
 	}
@@ -111,8 +121,34 @@ func (s *WorkbenchService) prepareConversation(ctx context.Context, uid int64, o
 	if page.Conversation.ActiveJobID != "" && (!admitted || page.Conversation.ActiveJobID != execution.ID) {
 		return info, ErrWorkbenchInUse
 	}
-	raw.Messages = workbenchContext(page.Items, raw.Prompt)
-	info.truncated = page.HasMore || len(raw.Messages) < 2*len(page.Items)+len(page.Items[0].Input.Messages)
+	info.truncated = page.HasMore
+	if legacy {
+		raw.Messages = workbenchContext(page.Items, raw.Prompt)
+		info.turns = len(raw.Messages) / 2
+		info.truncated = page.HasMore || len(raw.Messages) < 2*len(page.Items)+len(page.Items[0].Input.Messages)
+	} else {
+		info.items = page.Items
+		const maxReadTurns = 128
+		budget := min(16<<20, (raw.number("context_window")-raw.number("max_tokens"))*inflightInputBytesPerTokenEstimate)
+		for page.HasMore && len(info.items) < maxReadTurns {
+			for _, job := range page.Items {
+				budget -= len(job.Text) + len(job.Input.Prompt)
+			}
+			before := page.Items[0].ConversationTurn
+			if budget <= 0 || before <= 1 {
+				break
+			}
+			page, err = s.repo.Conversation(ctx, uid, raw.ConversationID, before, limit)
+			if err != nil {
+				return info, err
+			}
+			if page.Conversation.Revision != raw.ConversationRevision || len(page.Items) == 0 || page.Items[len(page.Items)-1].ConversationTurn != before-1 {
+				return info, ErrWorkbenchConversationChanged
+			}
+			info.items = append(page.Items, info.items...)
+			info.truncated = page.HasMore
+		}
+	}
 	return info, nil
 }
 

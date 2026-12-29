@@ -24,6 +24,7 @@ type WorkbenchVideoSpec struct {
 }
 
 type WorkbenchOption struct {
+	ImageUnitPrices         map[string]float64   `json:"image_unit_prices,omitempty"`
 	VideoSpecs              []WorkbenchVideoSpec `json:"video_specs,omitempty"`
 	InputUnitPrice          *float64             `json:"input_unit_price,omitempty"`
 	OutputUnitPrice         *float64             `json:"output_unit_price,omitempty"`
@@ -55,13 +56,14 @@ type WorkbenchOption struct {
 }
 
 type WorkbenchField struct {
-	Key     string   `json:"key"`
-	Type    string   `json:"type"`
-	Options []string `json:"options,omitempty"`
-	Min     float64  `json:"min"`
-	Max     float64  `json:"max"`
-	Step    float64  `json:"step,omitempty"`
-	Default any      `json:"default"`
+	CustomTiers []string `json:"custom_tiers,omitempty"`
+	Key         string   `json:"key"`
+	Type        string   `json:"type"`
+	Options     []string `json:"options,omitempty"`
+	Min         float64  `json:"min"`
+	Max         float64  `json:"max"`
+	Step        float64  `json:"step,omitempty"`
+	Default     any      `json:"default"`
 }
 
 type WorkbenchInput struct {
@@ -92,6 +94,7 @@ type WorkbenchCreate struct {
 }
 
 type WorkbenchQuote struct {
+	ContextCompressed    bool                   `json:"context_compressed,omitempty"`
 	ContextTurns         int                    `json:"context_turns"`
 	ContextTruncated     bool                   `json:"context_truncated"`
 	RetiringConversation *WorkbenchConversation `json:"retiring_conversation,omitempty"`

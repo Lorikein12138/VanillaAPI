@@ -207,7 +207,6 @@
   background: transparent; box-shadow: none; padding: 0; border-radius: 0; border: none;
 }
 .wb-stream .wb-chat-detail > .wb-between:first-child { text-align: center; }
-.wb-stream .wb-chat-detail > small { text-align: center; margin-bottom: 8px; }
 .wb-stream .wb-thread { overflow: visible; max-height: none; gap: 26px; }
 .wb-stream .wb-exchange { gap: 9px; }
 .wb-stream .wb-bubble { max-width: min(86%, 760px); max-height: none; padding: 11px 17px; border-radius: 19px 19px 5px 19px; }
@@ -225,11 +224,11 @@
 .wb-turn-buttons { display: inline-flex; align-items: center; margin-inline-start: -6px; }
 .wb-turn-buttons .wb-btn { height: 34px; width: 34px; }
 .wb-turn-buttons .wb-btn[aria-expanded=true] { background: var(--blush); color: var(--accent); }
-.wb-stream .wb-exchange .wb-turn-tools { gap: 3px 9px; }
-.wb-turn-tools .wb-row { margin-left: auto; }
-.wb-stream .wb-turn-tools .wb-link { padding-inline: 3px; }
-.wb-stream .wb-thread .wb-job { padding-bottom: 11px; border-bottom: 1px solid var(--hairline); }
-.wb-stream .wb-thread .wb-job:last-child { border: 0; padding-bottom: 0; }
+.wb-plain-turn .wb-turn-tools { display: flex; color: var(--muted); }
+.wb-turn-detail .wb-summary { margin-top: 2px; }
+.wb-turn-detail time { color: var(--muted); font-size: 12px; }
+.wb-stream .wb-thread .wb-job { padding-bottom: 8px; }
+.wb-stream .wb-thread .wb-job:last-child { padding-bottom: 0; }
 .wb-previous summary { padding: 8px 0; font-size: 13px; }
 .wb-jump { position: relative; align-self: center; height: 0; z-index: 1; }
 .wb-jump button { position: absolute; bottom: 8px; left: -18px; border-radius: 50%; width: 36px; height: 36px; box-shadow: var(--shadow); }
@@ -335,10 +334,6 @@
   .wb-compose-notes .wb-retention { font-size: 11px; line-height: 1.45; gap: 5px; }
   .wb-compose-notes .wb-retention svg { display: none; }
   .wb-compose-notes > small { font-size: 11px; }
-  .wb-turn-tools .wb-link svg { display: none; }
-  .wb-stream .wb-exchange .wb-turn-tools { gap: 2px 5px; }
-  .wb-stream .wb-exchange .wb-turn-tools .wb-link { min-height: 40px; padding: 4px; }
-  .wb-stream .wb-exchange .wb-turn-tools b { font-weight: 500; }
 }
 @container (max-width: 390px) {
   .wb-toolbar { padding-inline: 4px; gap: 2px; }

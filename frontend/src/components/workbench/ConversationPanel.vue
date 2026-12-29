@@ -35,7 +35,7 @@
       <div class="wb-between">
         <div class="wb-grow">
           <h3 class="wb-break">{{ item.title }}</h3>
-          <small>{{ t('workbench.totalTurns', { n: item.revision }) }} ·
+          <small v-if="history">{{ t('workbench.totalTurns', { n: item.revision }) }} ·
             <time :datetime="item.expires_at">{{ t('workbench.latestExpiry', { time: date(item.expires_at) }) }}</time>
           </small>
         </div>
@@ -43,7 +43,6 @@
           @click="s.openConversation(item)">{{ t('workbench.continue') }}<Icon name="arrowRight" size="sm" /></button>
       </div>
       <ConversationActions v-if="history" :item="item" />
-      <small v-else>{{ t('workbench.chatContext') }}</small>
       <button v-if="thread.more" class="wb-btn wb-link" data-action="earlier" :disabled="thread.loading" @click="thread.reload(true)">
         <span v-if="thread.loading" class="wb-progress"></span><Icon v-else name="chevronUp" size="sm" />
         {{ t(thread.loading ? 'common.loading' : 'workbench.earlier') }}

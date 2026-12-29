@@ -1,14 +1,13 @@
 <template>
-  <article class="wb-card wb-stack wb-job" :class="{ 'wb-featured': featured, 'wb-exchange': turn || featured }">
+  <article class="wb-card wb-stack wb-job" :class="{ 'wb-featured': featured, 'wb-exchange': turn || featured, 'wb-plain-turn': compact }">
     <p v-if="turn || featured" class="wb-prose wb-bubble" data-message="user">{{ job.input.prompt }}</p>
     <div class="wb-between wb-response-meta">
       <span v-if="turn || featured" class="wb-model-icon" aria-hidden="true"><ModelIcon :model="job.model" size="20px" /></span>
       <div class="wb-grow">
-        <small>{{ job.group_name }} · {{ t('workbench.operation.' + job.operation) }} · {{ date(job.created_at) }}</small>
+        <small v-if="!compact">{{ job.group_name }} · {{ t('workbench.operation.' + job.operation) }} · {{ date(job.created_at) }}</small>
         <h3 class="wb-break">{{ job.model }}</h3>
       </div>
-      <span v-if="turn" class="wb-pill">{{ t('workbench.turnNumber', { n: job.conversation_turn }) }}</span>
-      <span v-else class="wb-pill" :class="{
+      <span v-if="!compact || job.status !== 'succeeded'" class="wb-pill" :class="{
         'wb-good': job.status === 'succeeded',
         'wb-danger': ['failed','unknown'].includes(job.status)
       }" role="status">
@@ -19,7 +18,7 @@
     <div v-if="text">
       <ChatReply v-if="turn || featured" :text="text" />
       <p v-else class="wb-prose" data-message="assistant" :class="{ 'wb-preview': !expanded }">{{ text }}</p>
-      <div v-if="!turn" class="wb-row">
+      <div v-if="!compact" class="wb-row">
         <button v-if="!featured && text.length > 140" class="wb-btn wb-link" @click="expanded = !expanded">
           {{ t(expanded ? 'workbench.less' : 'workbench.expand') }}
         </button>
@@ -34,13 +33,13 @@
     <div v-if="job.assets?.length" class="wb-gallery">
       <MediaCard v-for="asset in job.assets" :key="asset.id" :asset="asset" :auto="featured" hide-expiry />
     </div>
-    <JobSettlement :job="job" :turn="turn">
-      <template v-if="turn && text" #actions>
+    <JobSettlement :job="job" :compact="compact" />
+    <div v-if="compact" class="wb-turn-tools">
         <div class="wb-turn-buttons">
-          <button class="wb-btn" :aria-label="t('workbench.copy')" :title="t('workbench.copy')" @click="copyToClipboard(text)">
+          <button v-if="text" class="wb-btn" :aria-label="t('workbench.copy')" :title="t('workbench.copy')" @click="copyToClipboard(text)">
             <Icon name="copy" size="sm" /><span class="sr-only">{{ t('workbench.copy') }}</span>
           </button>
-          <button class="wb-btn" :aria-label="t('workbench.downloadReply')" :title="t('workbench.downloadReply')" @click="saveText">
+          <button v-if="text" class="wb-btn" :aria-label="t('workbench.downloadReply')" :title="t('workbench.downloadReply')" @click="saveText">
             <Icon name="download" size="sm" /><span class="sr-only">{{ t('workbench.downloadReply') }}</span>
           </button>
           <button v-if="targets.length" class="wb-btn" data-action="reuse-reply" :aria-expanded="panel === 'reuse'"
@@ -52,15 +51,14 @@
             <Icon name="infoCircle" size="sm" />
           </button>
         </div>
-      </template>
-    </JobSettlement>
-    <div v-if="turn && text && panel === 'reuse'" class="wb-row" role="group" :aria-label="t('workbench.reuseReply')">
+    </div>
+    <div v-if="compact && panel === 'reuse'" class="wb-row" role="group" :aria-label="t('workbench.reuseReply')">
       <button v-for="target in targets" :key="target.operation" class="wb-btn wb-choice" :data-reuse="target.operation"
         @click="s.stage({ kind: target.kind, prompt: text, optionId: target.id })">
         {{ t('workbench.operation.' + target.operation) }}<Icon name="arrowRight" size="sm" />
       </button>
     </div>
-    <div v-if="!turn" class="wb-row">
+    <div v-if="!turn && (!compact || panel === 'details')" class="wb-row">
       <button v-if="!s.recordsOnly && job.kind === 'text' && job.conversation_id && text"
         class="wb-btn wb-choice" data-action="continue" @click="s.continueJob(job)">
         <Icon name="chat" size="sm" />{{ t('workbench.continue') }}
@@ -79,18 +77,22 @@
         <Icon name="trash" size="sm" />{{ t('workbench.remove') }}
       </button>
     </div>
-    <component :is="turn ? 'div' : 'details'" v-if="!turn || panel === 'details'" :class="{ 'wb-turn-detail': turn }">
-      <summary v-if="!turn">{{ t('workbench.details') }}</summary>
+    <component :is="compact ? 'div' : 'details'" v-if="!compact || panel === 'details'" :class="{ 'wb-turn-detail': compact }">
+      <summary v-if="!compact">{{ t('workbench.details') }}</summary>
       <div class="wb-summary">
-        <small v-if="turn">{{ t('workbench.estimate') }} {{ money(job.estimated_cost) }}</small>
+        <div v-if="compact" class="wb-row">
+          <small v-if="turn">{{ t('workbench.turnNumber', { n: job.conversation_turn }) }}</small>
+          <small>{{ job.group_name }} · {{ t('workbench.operation.' + job.operation) }} · {{ date(job.created_at) }}</small>
+        </div>
         <small class="wb-break">{{ t('workbench.jobId') }} · {{ job.id }}</small>
-        <small v-if="job.status !== 'succeeded'">{{ t('workbench.expires', { time: date(job.expires_at) }) }}</small>
+        <time v-if="compact || job.status !== 'succeeded'" :datetime="job.expires_at">{{ t('workbench.expires', { time: date(job.expires_at) }) }}</time>
         <div class="wb-row">
           <span v-for="(value, key) in job.input.parameters" :key="key" class="wb-pill">
             {{ t('workbench.field.' + key) }} {{ s.describe(key, value) }}
           </span>
           <span v-for="file in job.input.assets" :key="file.id + file.role" class="wb-pill">{{ t('workbench.slot.' + file.role) }} · {{ file.id }}</span>
         </div>
+        <JobBilling v-if="compact" :job="job" compact />
       </div>
     </component>
   </article>
@@ -104,12 +106,14 @@ import ModelIcon from '@/components/common/ModelIcon.vue'
 import { settledText, type Job } from '@/api/workbench'
 import { useClipboard } from '@/composables/useClipboard'
 import { useWorkbench } from './useWorkbench'
-import { date, download, isActive, money } from './creation'
+import { date, download, isActive } from './creation'
 import MediaCard from './MediaCard.vue'
 import JobSettlement from './JobSettlement.vue'
+import JobBilling from './JobBilling.vue'
 import ChatReply from './ChatReply.vue'
 
 const props = defineProps<{ job: Job; featured?: boolean; turn?: boolean }>()
+const compact = computed(() => props.turn || (props.featured && props.job.kind === 'text'))
 const conversationTurn = computed(() => props.job.status === 'succeeded' && !!props.job.conversation_id)
 const { t } = useI18n()
 const s = useWorkbench()

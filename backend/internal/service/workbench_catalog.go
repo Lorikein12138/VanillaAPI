@@ -167,6 +167,26 @@ func workbenchOptions(ctx context.Context, g *Group, m PlazaModel, mapped string
 			op = "tts"
 		}
 	}
+	var imageAccounts []Account
+	if kind == "image" {
+		for i := range accounts {
+			a := &accounts[i]
+			mixed := a.IsMixedSchedulingEnabled() && plazaAntigravityServes(m.Platform)
+			if (a.Platform != m.Platform && !mixed) || !a.IsSchedulableForModelWithContext(ctx, mapped) || !a.IsModelSupported(mapped) {
+				continue
+			}
+			if protocol == "images" {
+				required := (&OpenAIImagesRequest{SyncOnly: true}).RequiredCapabilityForModel(mapped)
+				if !a.SupportsOpenAIImageCapability(required) {
+					continue
+				}
+			}
+			imageAccounts = append(imageAccounts, *a)
+		}
+		if len(imageAccounts) == 0 {
+			return nil
+		}
+	}
 	makeOption := func(operation string) WorkbenchOption {
 		o := WorkbenchOption{
 			ID:      workbenchOptionID(g.ID, m.Platform, m.Name, operation, protocol),
@@ -175,7 +195,7 @@ func workbenchOptions(ctx context.Context, g *Group, m PlazaModel, mapped string
 			Fields: []WorkbenchField{}, Inputs: []WorkbenchInput{},
 			protocol: protocol, pricing: p, multiplier: rate, group: g, billingModel: mapped,
 		}
-		o.configureFields()
+		o.configureFields(imageAccounts...)
 		o.configureTextEnvelope(ctx, accounts)
 		return o
 	}
