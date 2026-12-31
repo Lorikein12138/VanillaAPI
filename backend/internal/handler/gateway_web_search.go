@@ -163,6 +163,13 @@ func (h *GatewayHandler) WebSearch(c *gin.Context) {
 				return
 			}
 			if attempt == 0 {
+				if cls, ok := classifyChannelModelRestrictedError(c, selectErr, searchModel); ok {
+					c.JSON(cls.Status, gin.H{"error": gin.H{
+						"type":    cls.ErrType,
+						"message": cls.Message,
+					}})
+					return
+				}
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{
 					"type":    "scheduling_error",
 					"message": selectErr.Error(),

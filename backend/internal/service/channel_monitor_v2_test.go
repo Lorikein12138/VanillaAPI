@@ -378,14 +378,36 @@ func TestChannelMonitorV2UsersDoesNotAddSelfForAnEmptyConfiguredScope(t *testing
 	require.Empty(t, users.Items)
 	require.NotNil(t, users.Items)
 	require.Zero(t, len(repo.calls), "empty selected scope must not fabricate or query users")
+}
 
+func TestChannelMonitorV2ScopedGroupIDs(t *testing.T) {
+	all := ChannelMonitorV2Config{GroupScopeMode: "all"}
 	filter := ChannelMonitorV2Filter{RestrictGroups: true}
-	require.True(t, channelMonitorV2HasEmptyGroupScope(filter, ChannelMonitorV2Config{GroupScopeMode: "all"}))
-	require.True(t, channelMonitorV2HasEmptyGroupScope(
-		ChannelMonitorV2Filter{GroupIDs: []int64{9}, AllowedGroupIDs: []int64{3}, RestrictGroups: true},
-		ChannelMonitorV2Config{GroupScopeMode: "all"},
-	))
-	require.False(t, channelMonitorV2HasEmptyGroupScope(ChannelMonitorV2Filter{}, ChannelMonitorV2Config{GroupScopeMode: "all"}))
+	_, empty := filter.ScopedGroupIDs(all)
+	require.True(t, empty)
+	filter.AllowedGroupIDs = []int64{3}
+	filter.GroupIDs = []int64{9}
+	_, empty = filter.ScopedGroupIDs(all)
+	require.True(t, empty)
+	groups, empty := (ChannelMonitorV2Filter{}).ScopedGroupIDs(all)
+	require.False(t, empty)
+	require.Nil(t, groups)
+
+	// Match the order of the first active constraint without mutating any input.
+	filter.AllowedGroupIDs = []int64{9, 3, 2}
+	filter.GroupIDs = []int64{2, 9}
+	cfg := ChannelMonitorV2Config{GroupIDs: []int64{3, 2, 9}}
+	groups, empty = filter.ScopedGroupIDs(cfg)
+	require.False(t, empty)
+	require.Equal(t, []int64{2, 9}, groups)
+	cfg.GroupScopeMode = " ALL "
+	groups, empty = filter.ScopedGroupIDs(cfg)
+	require.False(t, empty)
+	require.Equal(t, []int64{9, 2}, groups)
+	require.Equal(t, []int64{3, 2, 9}, cfg.GroupIDs)
+	require.Equal(t, []int64{9, 3, 2}, filter.AllowedGroupIDs)
+	_, empty = filter.ScopedGroupIDs(ChannelMonitorV2Config{GroupScopeMode: " selected "})
+	require.True(t, empty)
 }
 
 func TestChannelMonitorV2SupportedPlatformCatalogParity(t *testing.T) {

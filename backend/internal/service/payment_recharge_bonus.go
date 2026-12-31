@@ -234,11 +234,11 @@ func calculateRechargeBonus(baseCredited, bonusPercent float64) float64 {
 	if baseCredited <= 0 || bonusPercent <= 0 || math.IsNaN(baseCredited) || math.IsNaN(bonusPercent) {
 		return 0
 	}
-	return decimal.NewFromFloat(baseCredited).
-		Mul(decimal.NewFromFloat(bonusPercent)).
-		Div(decimal.NewFromInt(100)).
-		Round(2).
-		InexactFloat64()
+	return rechargeBonusAmount(decimal.NewFromFloat(baseCredited), decimal.NewFromFloat(bonusPercent)).InexactFloat64()
+}
+
+func rechargeBonusAmount(baseCredited, bonusPercent decimal.Decimal) decimal.Decimal {
+	return baseCredited.Mul(bonusPercent).Div(decimal.NewFromInt(100)).Round(2)
 }
 
 // addRechargeBonus 到账总额 = 基数 + 赠送，两位小数。

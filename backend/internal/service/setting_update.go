@@ -481,7 +481,6 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 
 	// Model plaza feature switches + description
 	updates[SettingKeyModelPlazaEnabled] = strconv.FormatBool(settings.ModelPlazaEnabled)
-	updates[SettingKeyCreationWorkbenchEnabled] = strconv.FormatBool(settings.CreationWorkbenchEnabled)
 	updates[SettingKeyModelPlazaShowOfficialPricing] = strconv.FormatBool(settings.ModelPlazaShowOfficialPricing)
 	updates[SettingKeySiteDisplayCurrency] = siteDisplayCurrency
 	updates[SettingKeyModelPlazaRequireAuth] = strconv.FormatBool(settings.ModelPlazaRequireAuth)

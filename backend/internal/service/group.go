@@ -231,22 +231,7 @@ func (g *Group) GetImagePrice(imageSize string) *float64 {
 // GetVideoPrice 根据 resolution 返回对应的视频生成价格。
 // 如果分组未配置价格，返回 nil（调用方应使用默认值）。
 func (g *Group) GetVideoPrice(resolution string) *float64 {
-	switch NormalizeVideoBillingResolutionOrDefault(resolution) {
-	case VideoBillingResolution480P:
-		return g.VideoPrice480P
-	case VideoBillingResolution720P:
-		return g.VideoPrice720P
-	case VideoBillingResolution768P:
-		return g.VideoPrice768P
-	case VideoBillingResolution960P:
-		return g.VideoPrice960P
-	case VideoBillingResolution1080P:
-		return g.VideoPrice1080P
-	case VideoBillingResolution1440P:
-		return g.VideoPrice1440P
-	default:
-		return g.VideoPrice480P
-	}
+	return g.flatVideoPrices().flatPrice(resolution)
 }
 
 // GetVideoPriceForModel prefers VideoModelPrices for the model family, then flat columns.
@@ -272,14 +257,19 @@ func (g *Group) VideoPriceConfig() *VideoPriceConfig {
 	if g == nil {
 		return nil
 	}
-	return &VideoPriceConfig{
-		Price480P:   g.VideoPrice480P,
-		Price720P:   g.VideoPrice720P,
-		Price1080P:  g.VideoPrice1080P,
-		Price768P:   g.VideoPrice768P,
-		Price960P:   g.VideoPrice960P,
-		Price1440P:  g.VideoPrice1440P,
-		ModelPrices: NormalizeVideoModelPrices(g.VideoModelPrices),
+	cfg := g.flatVideoPrices()
+	cfg.ModelPrices = NormalizeVideoModelPrices(g.VideoModelPrices)
+	return &cfg
+}
+
+func (g *Group) flatVideoPrices() VideoPriceConfig {
+	return VideoPriceConfig{
+		Price480P:  g.VideoPrice480P,
+		Price720P:  g.VideoPrice720P,
+		Price1080P: g.VideoPrice1080P,
+		Price768P:  g.VideoPrice768P,
+		Price960P:  g.VideoPrice960P,
+		Price1440P: g.VideoPrice1440P,
 	}
 }
 

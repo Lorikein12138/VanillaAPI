@@ -158,13 +158,6 @@ func reserveInflightBalanceCtx(
 	subscription *service.UserSubscription,
 	req service.InflightEstimateRequest,
 ) (context.Context, func(), error) {
-	if apiKey != nil && apiKey.WorkbenchJobID != "" {
-		res, err := billing.ReserveWorkbench(ctx, apiKey)
-		if err != nil || res == nil {
-			return ctx, inflightNoop, err
-		}
-		return service.WithInflightReservation(ctx, res), res.HandlerDone, nil
-	}
 	if billing == nil || estimator == nil || apiKey == nil || apiKey.User == nil || !billing.InflightReservationEnabled() {
 		return ctx, inflightNoop, nil
 	}

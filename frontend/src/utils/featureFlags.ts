@@ -94,7 +94,6 @@ function defineFlag<K extends keyof PublicSettings>(
  * public-settings-driven switch; see the "Adding a new flag" checklist above.
  */
 export const FeatureFlags = {
-  workbench: defineFlag({ key: 'creation_workbench_enabled', mode: 'opt-in', label: 'Creation workbench' }),
   supportTickets: defineFlag({ key: 'support_tickets_enabled', mode: 'opt-in', label: 'Support tickets' }),
   channelMonitor: defineFlag({
     key: 'channel_monitor_enabled',

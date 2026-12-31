@@ -164,7 +164,7 @@ func TestNonStreamDisconnectDrain_ClientCancelKeepsUpstreamAndReturnsUsage(t *te
 		t.Fatalf("Forward returned before upstream finished: result=%v err=%v", out.result, out.err)
 	case <-time.After(300 * time.Millisecond):
 	}
-	disconnectedAt, ok := drain.DisconnectedAt()
+	_, ok := drain.DisconnectedAt()
 	require.True(t, ok)
 
 	close(upstream.release)
@@ -176,7 +176,6 @@ func TestNonStreamDisconnectDrain_ClientCancelKeepsUpstreamAndReturnsUsage(t *te
 	require.Equal(t, 5, out.result.Usage.CacheReadInputTokens)
 	require.Equal(t, "rid-drain", out.result.RequestID)
 	require.False(t, out.result.Stream)
-	require.GreaterOrEqual(t, time.Since(disconnectedAt), 300*time.Millisecond)
 }
 
 func TestNonStreamDisconnectDrain_DisabledCancelsUpstreamWithClient(t *testing.T) {

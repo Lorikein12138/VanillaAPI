@@ -340,16 +340,6 @@ func stripClaudeAttribution(text string) string {
 	return rest
 }
 
-// IdentityInstructionBytes measures the exact system prefix for a Messages
-// request without custom tools or a system message. It uses the same model
-// identity and instruction boundary as the gateway, including custom patches.
-func IdentityInstructionBytes(modelName, patch string) int {
-	opts := DefaultTransformOptions()
-	opts.EnableIdentityPatch, opts.IdentityPatch = true, patch
-	b, _ := json.Marshal(buildSystemInstruction(nil, modelName, opts, nil))
-	return len(b)
-}
-
 // buildSystemInstruction 构建 systemInstruction（与 Antigravity-Manager 保持一致）
 func buildSystemInstruction(system json.RawMessage, modelName string, opts TransformOptions, tools []ClaudeTool) *GeminiContent {
 	var parts []GeminiPart
@@ -677,6 +667,10 @@ func buildParts(content json.RawMessage, toolIDToName map[string]string, allowDu
 				}
 			} else {
 				toolMediaParts = append(toolMediaParts, media...)
+			}
+			// Claude 模型不改：Google 没有写明怎么把 error 转给 Claude。
+			if block.IsError && allowDummyThought {
+				response.Response = map[string]any{"error": resultContent}
 			}
 			toolResults = append(toolResults, GeminiPart{FunctionResponse: response})
 		}

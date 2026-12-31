@@ -135,6 +135,7 @@ func TestMatchRechargeBonusTier(t *testing.T) {
 
 func TestCalculateRechargeBonusRounding(t *testing.T) {
 	require.Equal(t, 20.0, calculateRechargeBonus(100, 20))
+	require.Equal(t, .51, calculateRechargeBonus(5.05, 10))
 	require.Equal(t, 120.0, addRechargeBonus(100, 20))
 	// 33.33 * 15% = 4.9995 → 5.00
 	require.Equal(t, 5.0, calculateRechargeBonus(33.33, 15))

@@ -61,7 +61,7 @@ const (
 	OpenAIImagesCapabilityNative OpenAIImagesCapability = "images-native"
 	// Compatible provider models require the API-key Images passthrough path.
 	OpenAIImagesCapabilityAPIKey OpenAIImagesCapability = "images-apikey"
-	// Local asynchronous tasks, the workbench and streaming requests cannot
+	// Local asynchronous tasks and streaming requests cannot
 	// consume a remote task receipt. Exclude those accounts before slot acquisition.
 	OpenAIImagesCapabilitySync       OpenAIImagesCapability = "images-sync"
 	OpenAIImagesCapabilitySyncAPIKey OpenAIImagesCapability = "images-sync-apikey"
@@ -277,7 +277,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)
 	key := getAPIKeyFromContext(c)
-	req.SyncOnly = req.Stream || key != nil && key.WorkbenchJobID != ""
+	req.SyncOnly = req.Stream
 	req.RequiredCapability = classifyOpenAIImagesCapability(req)
 	if err := validateCompatibleImagesModel(req.Model); err != nil {
 		if !s.isMappedSeedreamImagesModel(c.Request.Context(), req.Model, groupIDs) {

@@ -690,7 +690,7 @@ func (s *ChannelMonitorV2Service) Users(ctx context.Context, filter ChannelMonit
 	if err != nil {
 		return nil, err
 	}
-	if channelMonitorV2HasEmptyGroupScope(filter, *cfg) {
+	if _, empty := filter.ScopedGroupIDs(*cfg); empty {
 		return &ChannelMonitorV2List[ChannelMonitorV2UserRow]{Items: []ChannelMonitorV2UserRow{}}, nil
 	}
 	if s.hideUserRankingForViewer(ctx, admin) {
@@ -762,57 +762,61 @@ func (s *ChannelMonitorV2Service) Users(ctx context.Context, filter ChannelMonit
 	return result, nil
 }
 
-func channelMonitorV2HasEmptyGroupScope(filter ChannelMonitorV2Filter, cfg ChannelMonitorV2Config) bool {
-	mode := strings.ToLower(strings.TrimSpace(cfg.GroupScopeMode))
-	if mode != "all" && mode != "selected" {
-		if len(cfg.GroupIDs) > 0 {
-			mode = "selected"
-		} else {
-			mode = "all"
-		}
+// EffectiveGroupScopeMode preserves the legacy empty-list default for clients
+// that omitted the mode. An explicit empty selection always denies access.
+func (cfg ChannelMonitorV2Config) EffectiveGroupScopeMode() string {
+	switch mode := strings.ToLower(strings.TrimSpace(cfg.GroupScopeMode)); mode {
+	case "all", "selected":
+		return mode
 	}
-	constrained := mode == "selected"
-	groups := make(map[int64]struct{}, len(cfg.GroupIDs))
+	if len(cfg.GroupIDs) > 0 {
+		return "selected"
+	}
+	return "all"
+}
+
+// ScopedGroupIDs intersects the configured, authorized and requested groups
+// in that order. The second result distinguishes an empty scope from all groups.
+func (filter ChannelMonitorV2Filter) ScopedGroupIDs(cfg ChannelMonitorV2Config) ([]int64, bool) {
+	var groups []int64
+	constrained := cfg.EffectiveGroupScopeMode() == "selected"
 	if constrained {
-		for _, groupID := range cfg.GroupIDs {
-			groups[groupID] = struct{}{}
-		}
+		groups = slices.Clone(cfg.GroupIDs)
 	}
 	if filter.RestrictGroups {
-		if !constrained {
-			groups = make(map[int64]struct{}, len(filter.AllowedGroupIDs))
-			for _, groupID := range filter.AllowedGroupIDs {
-				groups[groupID] = struct{}{}
-			}
+		if constrained {
+			groups = intersectInt64(groups, filter.AllowedGroupIDs)
 		} else {
-			intersect := make(map[int64]struct{}, len(filter.AllowedGroupIDs))
-			for _, groupID := range filter.AllowedGroupIDs {
-				if _, ok := groups[groupID]; ok {
-					intersect[groupID] = struct{}{}
-				}
-			}
-			groups = intersect
+			groups = slices.Clone(filter.AllowedGroupIDs)
 		}
 		constrained = true
 	}
 	if len(filter.GroupIDs) > 0 {
-		if !constrained {
-			groups = make(map[int64]struct{}, len(filter.GroupIDs))
-			for _, groupID := range filter.GroupIDs {
-				groups[groupID] = struct{}{}
-			}
+		if constrained {
+			groups = intersectInt64(groups, filter.GroupIDs)
 		} else {
-			intersect := make(map[int64]struct{}, len(filter.GroupIDs))
-			for _, groupID := range filter.GroupIDs {
-				if _, ok := groups[groupID]; ok {
-					intersect[groupID] = struct{}{}
-				}
-			}
-			groups = intersect
+			groups = slices.Clone(filter.GroupIDs)
 		}
 		constrained = true
 	}
-	return constrained && len(groups) == 0
+	if constrained && len(groups) == 0 {
+		return nil, true
+	}
+	return groups, false
+}
+
+func intersectInt64(a, b []int64) []int64 {
+	set := map[int64]struct{}{}
+	for _, v := range b {
+		set[v] = struct{}{}
+	}
+	out := []int64{}
+	for _, v := range a {
+		if _, ok := set[v]; ok {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func channelMonitorV2TopUsersWithSelf(items []ChannelMonitorV2UserRow, selfIndex int, limit int) []ChannelMonitorV2UserRow {
@@ -844,13 +848,7 @@ func normalizeChannelMonitorV2Config(cfg *ChannelMonitorV2Config) error {
 	cfg.GroupScopeMode = strings.ToLower(strings.TrimSpace(cfg.GroupScopeMode))
 	switch cfg.GroupScopeMode {
 	case "":
-		// Older clients omitted group_scope_mode. Preserve their empty=all
-		// semantics while treating a non-empty list as an explicit selection.
-		if len(cfg.GroupIDs) > 0 {
-			cfg.GroupScopeMode = "selected"
-		} else {
-			cfg.GroupScopeMode = "all"
-		}
+		cfg.GroupScopeMode = cfg.EffectiveGroupScopeMode()
 	case "all":
 		cfg.GroupIDs = []int64{}
 	case "selected":

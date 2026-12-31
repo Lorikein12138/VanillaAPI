@@ -92,15 +92,12 @@ func (h *ChannelMonitorV2Handler) Dimensions(c *gin.Context) {
 
 func (h *ChannelMonitorV2Handler) Snapshot(c *gin.Context)      { h.snapshot(c, false) }
 func (h *ChannelMonitorV2Handler) AdminSnapshot(c *gin.Context) { h.snapshot(c, true) }
-
-func (h *ChannelMonitorV2Handler) Models(c *gin.Context)      { h.models(c, false) }
-func (h *ChannelMonitorV2Handler) AdminModels(c *gin.Context) { h.models(c, true) }
-
-func (h *ChannelMonitorV2Handler) Matrix(c *gin.Context)      { h.matrix(c, false) }
-func (h *ChannelMonitorV2Handler) AdminMatrix(c *gin.Context) { h.matrix(c, true) }
-
-func (h *ChannelMonitorV2Handler) Users(c *gin.Context)      { h.users(c, false) }
-func (h *ChannelMonitorV2Handler) AdminUsers(c *gin.Context) { h.users(c, true) }
+func (h *ChannelMonitorV2Handler) Models(c *gin.Context)        { h.models(c, false) }
+func (h *ChannelMonitorV2Handler) AdminModels(c *gin.Context)   { h.models(c, true) }
+func (h *ChannelMonitorV2Handler) Matrix(c *gin.Context)        { h.matrix(c, false) }
+func (h *ChannelMonitorV2Handler) AdminMatrix(c *gin.Context)   { h.matrix(c, true) }
+func (h *ChannelMonitorV2Handler) Users(c *gin.Context)         { h.users(c, false) }
+func (h *ChannelMonitorV2Handler) AdminUsers(c *gin.Context)    { h.users(c, true) }
 
 func (h *ChannelMonitorV2Handler) snapshot(c *gin.Context, admin bool) {
 	filter, ok := h.parseFilter(c)

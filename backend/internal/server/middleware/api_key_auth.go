@@ -173,14 +173,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		if abortIfAPIKeyGroupUnavailable(c, apiKey) {
 			return
 		}
-		// A private workbench identity may read only its own previously
-		// dispatched task after losing the right to create in this group.
-		workbenchRead := apiKey.WorkbenchJobID != "" && c.Request.Method == http.MethodGet
-		if workbenchRead && !isOwnedMediaTaskRead(c, apiKey, tasks) {
-			AbortWithError(c, http.StatusNotFound, "TASK_NOT_FOUND", "Task not found")
-			return
-		}
-		if !workbenchRead && abortIfAPIKeyGroupNotAllowed(c, apiKey) {
+		if abortIfAPIKeyGroupNotAllowed(c, apiKey) {
 			return
 		}
 		ctx := context.WithValue(c.Request.Context(), ctxkey.UserID, apiKey.User.ID)
@@ -199,7 +192,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		skipBilling := c.Request.URL.Path == "/v1/usage" ||
 			billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
-			workbenchRead || isOwnedMediaTaskRead(c, apiKey, tasks) ||
+			isOwnedMediaTaskRead(c, apiKey, tasks) ||
 			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
@@ -385,15 +378,15 @@ func isOwnedMediaTaskRead(c *gin.Context, key *service.APIKey, tasks *service.Au
 	switch c.FullPath() {
 	case "/v1/tasks/:task_no", "/v1/tasks/:task_no/events":
 		video, err := tasks.LookupVideo(c.Request.Context(), service.VideoProtocolCompatible, c.Param("task_no"), key.User.ID, key.ID, key.GroupID)
-		return err == nil && video != nil && (key.WorkbenchJobID == "" || video.Snapshot.WorkbenchJobID == key.WorkbenchJobID)
+		return err == nil && video != nil
 	case "/api/v3/contents/generations/tasks/:task_id", "/v3/contents/generations/tasks/:task_id",
 		"/v1/contents/generations/tasks/:task_id", "/contents/generations/tasks/:task_id":
 		task, err := tasks.Lookup(c.Request.Context(), service.SeedanceTaskKey(c.Param("task_id")), key.User.ID, key.ID, key.GroupID)
 		if err != nil || task != nil {
-			return err == nil && task.Snapshot.Quote.AudioGeneration && (key.WorkbenchJobID == "" || task.Snapshot.WorkbenchJobID == key.WorkbenchJobID)
+			return err == nil && task.Snapshot.Quote.AudioGeneration
 		}
 		video, err := tasks.LookupVideo(c.Request.Context(), service.VideoProtocolSeedance, c.Param("task_id"), key.User.ID, key.ID, key.GroupID)
-		return err == nil && video != nil && (key.WorkbenchJobID == "" || video.Snapshot.WorkbenchJobID == key.WorkbenchJobID)
+		return err == nil && video != nil
 	}
 	switch strings.TrimPrefix(c.FullPath(), "/v1") {
 	case "/videos/:request_id", "/videos/:request_id/content",
@@ -401,7 +394,7 @@ func isOwnedMediaTaskRead(c *gin.Context, key *service.APIKey, tasks *service.Au
 		"/videos/edits/:request_id", "/videos/edits/:request_id/content",
 		"/videos/extensions/:request_id", "/videos/extensions/:request_id/content":
 		video, err := tasks.LookupVideo(c.Request.Context(), service.VideoProtocolGrok, c.Param("request_id"), key.User.ID, key.ID, key.GroupID)
-		return err == nil && video != nil && (key.WorkbenchJobID == "" || video.Snapshot.WorkbenchJobID == key.WorkbenchJobID)
+		return err == nil && video != nil
 	}
 	return false
 }

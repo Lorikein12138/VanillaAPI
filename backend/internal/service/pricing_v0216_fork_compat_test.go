@@ -47,22 +47,14 @@ func TestHaikuPricingKeepsStableOfficialSnapshot(t *testing.T) {
 	require.InDelta(t, 8e-7, *updated.OutputPrice, 1e-15)
 }
 
-func TestStorageOverridePreservesDomesticLayer(t *testing.T) {
-	f := newDomesticPricingFixture(t)
-	f.write(t, "fallback.json", []byte(`{}`))
-	f.write(t, "override.json", []byte(`{"gemini-cache":{"cache_storage_cost_per_token_per_hour":9e-9}}`))
-	cfg := &config.Config{Pricing: config.PricingConfig{
-		FallbackFile: f.path("fallback.json"),
-		OverrideFile: f.path("override.json"),
-	}}
-	svc := newDomesticPricingService(cfg)
-	data := domesticBuild(t, svc, `{"sentinel-model":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6},
-		"gemini-cache":{"litellm_provider":"gemini","mode":"chat","input_cost_per_token":3e-6,"output_cost_per_token":4e-6}}`)
+func TestStorageOverrideDoesNotAddUnrelatedModels(t *testing.T) {
+	svc := newPricingServiceWithOverride(t, `{"gemini-cache":{"cache_storage_cost_per_token_per_hour":9e-9}}`)
+	data, _, err := svc.buildPricingData([]byte(`{"sentinel-model":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6},
+		"gemini-cache":{"litellm_provider":"gemini","mode":"chat","input_cost_per_token":3e-6,"output_cost_per_token":4e-6}}`))
+	require.NoError(t, err)
 
 	require.InDelta(t, 9e-9, data["gemini-cache"].CacheStorageCostPerTokenPerHour, 1e-18,
 		"the operator cache-storage override is parsed and applied")
-	require.InDelta(t, 0.15e-6, data["glm-5.3-flash"].InputCostPerToken, 1e-20)
-	require.InDelta(t, 0.50e-6, data["glm-5.3-flash"].OutputCostPerToken, 1e-20)
-	require.InDelta(t, 0.37e-6, data["glm-5.3-flashx"].InputCostPerToken, 1e-20)
-	require.InDelta(t, 1.25e-6, data["glm-5.3-flashx"].OutputCostPerToken, 1e-20)
+	require.NotContains(t, data, "glm-5.3-flash")
+	require.NotContains(t, data, "glm-5.3-flashx")
 }

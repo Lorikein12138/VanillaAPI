@@ -612,9 +612,6 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.ModelPlazaEnabled != after.ModelPlazaEnabled {
 		changed = append(changed, "model_plaza_enabled")
 	}
-	if before.CreationWorkbenchEnabled != after.CreationWorkbenchEnabled {
-		changed = append(changed, "creation_workbench_enabled")
-	}
 	if before.ModelPlazaRequireAuth != after.ModelPlazaRequireAuth {
 		changed = append(changed, "model_plaza_require_auth")
 	}

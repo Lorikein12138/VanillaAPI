@@ -34,7 +34,7 @@ func TestChannelMonitorV2RealReadsKeepConfiguredViewerIntersection(t *testing.T)
 	cfg := service.ChannelMonitorV2Config{GroupScopeMode: "selected", GroupIDs: []int64{3, 7},
 		Platforms: []service.ChannelMonitorV2PlatformConfig{{Platform: "typesafe", Enabled: true}}}
 	filter := service.ChannelMonitorV2Filter{GroupIDs: []int64{7, 9}, AllowedGroupIDs: []int64{7, 11}, RestrictGroups: true}
-	groups, empty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	groups, empty := filter.ScopedGroupIDs(cfg)
 	require.False(t, empty)
 	require.Equal(t, []int64{7}, groups)
 	where, args := channelMonitorV2Where(filter, cfg, "m")
@@ -46,7 +46,7 @@ func TestChannelMonitorV2RealReadsKeepConfiguredViewerIntersection(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, "{7}", groupArg)
 	filter.AllowedGroupIDs = []int64{3}
-	_, empty = channelMonitorV2ScopedGroupIDs(filter, cfg)
+	_, empty = filter.ScopedGroupIDs(cfg)
 	require.True(t, empty)
 	where, _ = channelMonitorV2Where(filter, cfg, "m")
 	require.Contains(t, where, "FALSE", "disjoint user scope must not become all groups")

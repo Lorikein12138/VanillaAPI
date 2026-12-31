@@ -109,15 +109,11 @@ func TestMediaImageScheduleIsolation(t *testing.T) {
 	native := newOpenAIImageSizeTestAccount(101, 0, "4K")
 	native.Extra[openAIImageTasksEnabledKey] = true
 	native.Credentials = map[string]any{"api_key": "test", "base_url": "https://files.example"}
-	for _, origin := range []string{"stream", "workbench", "custom"} {
+	for _, origin := range []string{"stream", "custom"} {
 		t.Run(origin, func(t *testing.T) {
-			key.WorkbenchJobID = ""
 			body := raw
 			if origin == "stream" {
 				body = []byte(`{"model":"gpt-image-1","stream":true}`)
-			} else if origin == "workbench" {
-				key.WorkbenchJobID = "job"
-				body = []byte(`{"model":"gpt-image-1"}`)
 			}
 			req, err := gw.ParseOpenAIImagesRequest(c, body, &g.ID)
 			require.NoError(t, err)
@@ -203,15 +199,6 @@ func TestMediaImageGroupCardForMappedTokenModel(t *testing.T) {
 		require.Equal(t, BillingModeImage, model.Pricing.BillingMode)
 		require.Equal(t, .27, *model.Pricing.PerRequestPrice)
 	}
-}
-
-func TestMediaWorkbenchOnlyShowsSynchronousImageRoutes(t *testing.T) {
-	g := wbGroup("image", PlatformOpenAI)
-	native := wbAccount(PlatformOpenAI)
-	native.Extra[openAIImageTasksEnabledKey] = true
-	m := PlazaModel{Name: "alias", Platform: PlatformOpenAI}
-	require.Empty(t, workbenchProtocol(t.Context(), g, m, "alias", []Account{native}))
-	require.Equal(t, "images", workbenchProtocol(t.Context(), g, m, "alias", []Account{native, wbAccount(PlatformOpenAI)}))
 }
 
 func TestMediaExplicitCapabilities(t *testing.T) {

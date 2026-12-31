@@ -107,7 +107,7 @@ const (
 
 // isOpenAIImageModel checks if the model is an OpenAI image generation model (e.g. gpt-image-2).
 func isOpenAIImageModel(model string) bool {
-	return strings.HasPrefix(strings.ToLower(model), "gpt-image-")
+	return IsGPTImageGenerationModel(model)
 }
 
 func isGrokVideoGenerationModel(model string) bool {
@@ -215,14 +215,25 @@ func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, accou
 		}
 	}
 	// Codex discovery lists Responses drivers, not image_generation tool models.
-	// Add locally supported image choices only for OAuth accounts; keep the
-	// shared upstream catalog and API-key discovery authoritative.
+	// Add locally supported image choices for OAuth accounts.
 	if account != nil && account.IsOpenAIOAuthLike() {
 		seen := make(map[string]struct{}, len(payload.Data))
 		for _, model := range payload.Data {
 			seen[model.ID] = struct{}{}
 		}
 		payload.Data = append(payload.Data, openAIOAuthSupplementImageModels(account, seen)...)
+	}
+	// OpenAI-compatible API-key upstreams sometimes list only text models while
+	// still serving the GPT image models the account explicitly maps. Add back
+	// just those configured image entries; unlike OAuth manifests, an API-key
+	// upstream catalog stays authoritative for everything the account did not
+	// configure.
+	if account != nil && account.IsOpenAIApiKey() {
+		seen := make(map[string]struct{}, len(payload.Data))
+		for _, model := range payload.Data {
+			seen[model.ID] = struct{}{}
+		}
+		payload.Data = append(payload.Data, openAIAPIKeySupplementImageModels(account, seen)...)
 	}
 	return payload.Data, nil
 }
@@ -911,23 +922,26 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	mode = normalizeAccountTestMode(mode)
 
 	// Default to openai.DefaultTestModel for OpenAI testing
-	testModelID := modelID
+	testModelID := strings.TrimSpace(modelID)
 	if testModelID == "" {
 		testModelID = openai.DefaultTestModel
 	}
 
 	// Align test routing with gateway behavior: OpenAI accounts apply normal
-	// account model mapping. Native remote compaction v2 rides the ordinary
-	// /responses wire and does NOT apply the legacy compact-only mapping
-	// (post-#5641 semantics: compact_model_mapping is /responses/compact-only).
+	// account model mapping unless passthrough is enabled (passthrough only
+	// replaces authentication and preserves the request model; filtered
+	// passthrough uses mapping keys solely as an allowlist). Native remote
+	// compaction v2 rides the ordinary /responses wire and does NOT apply the
+	// legacy compact-only mapping (post-#5641 semantics: compact_model_mapping
+	// is /responses/compact-only).
 	requestedModelID := testModelID
-	testModelID = account.GetMappedModel(testModelID)
+	testModelID = accountTestTargetModel(account, requestedModelID)
 	if mode == AccountTestModeCompact {
 		return s.testOpenAICompactConnection(c, account, testModelID)
 	}
 
 	// Route to image generation test if an image model is selected
-	if s.AccountTestImageCapability(ctx, account, requestedModelID) {
+	if s.accountTestImageCapability(ctx, account, requestedModelID, testModelID) {
 		imagePrompt := strings.TrimSpace(prompt)
 		if imagePrompt == "" {
 			imagePrompt = defaultOpenAIImageTestPrompt
@@ -2517,11 +2531,7 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 	}
 
 	requestedModelID := testModelID
-
-	// For static upstream credentials with model mapping, map the model
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		testModelID = account.GetMappedModel(testModelID)
-	}
+	testModelID = accountTestTargetModel(account, requestedModelID)
 
 	// Set SSE headers
 	c.Writer.Header().Set("Content-Type", "text/event-stream")
@@ -2531,7 +2541,7 @@ func (s *AccountTestService) testGeminiAccountConnection(c *gin.Context, account
 	c.Writer.Flush()
 
 	// Create test payload (Gemini format)
-	payload := createGeminiTestPayloadForCapability(prompt, s.AccountTestImageCapability(ctx, account, requestedModelID))
+	payload := createGeminiTestPayloadForCapability(prompt, s.accountTestImageCapability(ctx, account, requestedModelID, testModelID))
 
 	// Build request based on account type
 	var req *http.Request

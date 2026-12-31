@@ -17,11 +17,6 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
-	WorkbenchJobID string
-	// WorkbenchUsage is committed alongside its debit. Other traffic keeps
-	// the normal batched log writer.
-	WorkbenchDelivery  *WorkbenchDelivery `json:"-"`
-	WorkbenchUsage     *UsageLog          `json:"-"`
 	RequestID          string
 	APIKeyID           int64
 	RequestFingerprint string
@@ -139,9 +134,6 @@ func buildUsageBillingFingerprint(c *UsageBillingCommand) string {
 		c.APIKeyRateLimitCost,
 		c.AccountQuotaCost,
 	)
-	if c.WorkbenchJobID != "" {
-		raw += "|workbench:" + c.WorkbenchJobID
-	}
 	if payloadHash := strings.TrimSpace(c.RequestPayloadHash); payloadHash != "" {
 		raw += "|" + payloadHash
 	}

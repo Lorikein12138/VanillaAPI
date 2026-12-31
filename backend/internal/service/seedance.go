@@ -101,7 +101,6 @@ func (s *OpenAIGatewayService) ForwardSeedance(ctx context.Context, c *gin.Conte
 	if err != nil {
 		return nil, err
 	}
-	setWorkbenchMediaOrigin(ctx, base)
 	upstreamTaskID := strings.TrimPrefix(taskID, "seedance:")
 	if task != nil {
 		upstreamTaskID = task.UpstreamID

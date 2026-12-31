@@ -5,16 +5,34 @@ import (
 	"strings"
 )
 
+// Keep the model picker and the request on the same target. Gemini OAuth and
+// OpenAI passthrough use the requested ID verbatim.
+func accountTestTargetModel(account *Account, requested string) string {
+	if account == nil || account.IsOpenAIPassthroughEnabled() {
+		return requested
+	}
+	if account.IsGemini() {
+		if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
+			return account.GetMappedModel(requested)
+		}
+		return requested
+	}
+	if mapped := strings.TrimSpace(account.GetMappedModel(requested)); mapped != "" {
+		return mapped
+	}
+	return requested
+}
+
 // AccountTestImageCapability resolves the image output capability of the model
 // that will actually receive the test request. Channel pricing provides a
 // fallback for custom aliases whose upstream catalog does not declare outputs.
 func (s *AccountTestService) AccountTestImageCapability(ctx context.Context, account *Account, model string) bool {
+	return s.accountTestImageCapability(ctx, account, model, accountTestTargetModel(account, model))
+}
+
+func (s *AccountTestService) accountTestImageCapability(ctx context.Context, account *Account, model, mapped string) bool {
 	if account == nil {
 		return false
-	}
-	mapped := model
-	if !account.IsGemini() || account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mapped = account.GetMappedModel(model)
 	}
 	for _, id := range []string{mapped, model} {
 		if metadata, ok := account.GetUpstreamModelMetadata(id); ok && len(metadata.OutputModalities) > 0 {
