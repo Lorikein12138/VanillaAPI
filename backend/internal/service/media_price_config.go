@@ -32,15 +32,10 @@ func videoPriceConfigFromAPIKey(apiKey *APIKey) *VideoPriceConfig {
 	if apiKey == nil || apiKey.Group == nil {
 		return nil
 	}
-	return &VideoPriceConfig{
-		Price480P:   apiKey.Group.VideoPrice480P,
-		Price720P:   apiKey.Group.VideoPrice720P,
-		Price1080P:  apiKey.Group.VideoPrice1080P,
-		Price768P:   apiKey.Group.VideoPrice768P,
-		Price960P:   apiKey.Group.VideoPrice960P,
-		Price1440P:  apiKey.Group.VideoPrice1440P,
-		ModelPrices: apiKey.Group.VideoModelPrices,
-	}
+	// 按请求查价时保留原始模型映射，避免每次都对整张价表做归一化。
+	cfg := apiKey.Group.flatVideoPrices()
+	cfg.ModelPrices = apiKey.Group.VideoModelPrices
+	return &cfg
 }
 
 func apiKeyHasConfiguredVideoPrice(apiKey *APIKey, model, resolution string) bool {

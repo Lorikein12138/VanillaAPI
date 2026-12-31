@@ -121,6 +121,13 @@ func TestLookupVideoBillingResolutionReportsUnknownTiers(t *testing.T) {
 	require.Equal(t, VideoBillingResolution1080P, NormalizeVideoBillingResolutionOrDefault("full_hd"))
 }
 
+func TestVideoPriceConfigFromAPIKeyPreservesRawOverrides(t *testing.T) {
+	// API key lookup keeps raw custom keys, while Group.VideoPriceConfig normalizes them.
+	raw := &Group{VideoModelPrices: map[string]map[string]float64{" Custom ": {"720P": .5}}}
+	require.Equal(t, raw.VideoModelPrices, videoPriceConfigFromAPIKey(&APIKey{Group: raw}).ModelPrices)
+	require.Equal(t, .5, raw.VideoPriceConfig().ModelPrices["custom"]["720p"])
+}
+
 func TestVideoFlatPricesAndModelOverrides(t *testing.T) {
 	group := &Group{
 		VideoPrice480P: new(.1), VideoPrice720P: new(.2), VideoPrice768P: new(.3),
@@ -130,6 +137,9 @@ func TestVideoFlatPricesAndModelOverrides(t *testing.T) {
 		},
 	}
 	config := group.VideoPriceConfig()
+	require.Equal(t, config, videoPriceConfigFromAPIKey(&APIKey{Group: group}))
+	require.Nil(t, videoPriceConfigFromAPIKey(nil))
+	require.Nil(t, videoPriceConfigFromAPIKey(&APIKey{}))
 	billing := &BillingService{}
 	for tier, flat := range map[string]float64{"480p": .1, "720p": .2, "768p": .3, "960p": .4, "1080p": .5, "1440p": 0, "unknown": .1} {
 		require.Equal(t, flat, *group.GetVideoPrice(tier), tier)

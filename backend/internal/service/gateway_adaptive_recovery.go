@@ -264,6 +264,14 @@ func cancelUnacquiredAdaptiveProbe(ctx context.Context) {
 	}
 }
 
+func acquireAdaptiveAccountSlot(ctx context.Context, concurrency *ConcurrencyService, accountID int64, maxConcurrency int) (*AcquireResult, error) {
+	if concurrency == nil {
+		return adaptiveTrackSlot(ctx, accountID, &AcquireResult{Acquired: true, ReleaseFunc: func() {}}, nil)
+	}
+	result, err := concurrency.AcquireAccountSlot(ctx, accountID, maxConcurrency)
+	return adaptiveTrackSlot(ctx, accountID, result, err)
+}
+
 func adaptiveTrackSlot(ctx context.Context, accountID int64, result *AcquireResult, err error) (*AcquireResult, error) {
 	ingress, _ := ctx.Value(adaptiveIngressKey{}).(*adaptiveIngress)
 	if ingress == nil {

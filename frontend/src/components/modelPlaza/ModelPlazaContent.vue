@@ -94,8 +94,7 @@ import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { GROUP_MODEL_TYPES, type GroupModelType } from '@/types'
-import { comparePlazaGroups, plazaPlatformKey } from './plazaPlatform'
-import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
+import { compareGroupsByRate, customDisplayPlatform, groupDisplayPlatformKey } from '@/utils/groupDisplayPlatforms'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{
@@ -180,7 +179,7 @@ const groupOptions = computed(() =>
   typeGroups.value.map((g) => ({
     id: g.id,
     name: g.name,
-    platform: plazaPlatformKey(g),
+    platform: groupDisplayPlatformKey(g),
     platformLabel: customDisplayPlatform(g.display_category)?.label,
     rate: effectiveRate(g)
   }))
@@ -197,7 +196,7 @@ watch(groupOptions, groups => {
 })
 
 const catalogGroups = computed(() => typeGroups.value.filter(group =>
-  (selectedPlatform.value === 'all' || plazaPlatformKey(group) === selectedPlatform.value) &&
+  (selectedPlatform.value === 'all' || groupDisplayPlatformKey(group) === selectedPlatform.value) &&
   (selectedGroupId.value === 'all' || group.id === selectedGroupId.value)
 ))
 
@@ -228,7 +227,7 @@ const filteredGroups = computed(() => {
       .filter((g) => g.models.length > 0)
   }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
-  return [...groups].sort((a, b) => comparePlazaGroups(
+  return [...groups].sort((a, b) => compareGroupsByRate(
     { rate: effectiveRate(a), name: a.name },
     { rate: effectiveRate(b), name: b.name }
   ))

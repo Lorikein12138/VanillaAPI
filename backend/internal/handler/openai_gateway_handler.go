@@ -5453,63 +5453,52 @@ const (
 	cyberBlockFormatAnthropic
 )
 
-func writeCyberSessionBlockedResponse(c *gin.Context, format cyberSessionBlockFormat) {
+func writeCyberSessionBlockedResponse(c *gin.Context, format cyberSessionBlockFormat, streamStarted bool, openAI *OpenAIGatewayHandler) {
+	const code = "session_blocked_by_cyber_policy"
 	// body-signal compact 心跳可能已把响应头提交为 200（cyber 检查在用户槽位
 	// 长等待之后执行）：以 response.failed 终止事件回传；未提交时停拍后照常
 	// 写 JSON（#3887）。
-	if service.StopOpenAICompactSSEKeepaliveCommitted(c) {
+	compactCommitted := service.StopOpenAICompactSSEKeepaliveCommitted(c)
+	streamStarted = compactCommitted || streamStarted || (c.Writer.Written() &&
+		strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream"))
+	if streamStarted {
 		service.MarkOpsStreamError(c, "permission_error", cyberSessionBlockedClientMsg, http.StatusForbidden)
 		service.MarkResponseCommitted(c)
-		if writeResponsesFailedSSE(c, "permission_error", "", cyberSessionBlockedClientMsg) {
+		// OpenAI 路径保留 Responses 的 permission_denied 和 Chat/Messages 的具名错误事件。
+		// 普通网关继续沿用各端点原有的 SSE 格式。
+		switch {
+		case compactCommitted || (openAI != nil && format == cyberBlockFormatResponses):
+			_ = writeResponsesFailedSSE(c, "permission_error", "", cyberSessionBlockedClientMsg)
+			return
+		case openAI != nil && format == cyberBlockFormatAnthropic:
+			openAI.anthropicStreamingAwareError(c, http.StatusForbidden, "permission_error", cyberSessionBlockedClientMsg, true)
+			return
+		case openAI != nil && format == cyberBlockFormatChat:
+			openAI.handleStreamingAwareErrorWithCode(c, http.StatusForbidden, "permission_error", code, cyberSessionBlockedClientMsg, true, false)
+			return
+		case format == cyberBlockFormatResponses || inboundIsResponses(c):
+			_ = writeResponsesFailedSSE(c, "permission_error", code, cyberSessionBlockedClientMsg)
 			return
 		}
 	}
-	if c != nil && c.Writer != nil && c.Writer.Written() &&
-		strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream") {
-		service.MarkOpsStreamError(c, "permission_error", cyberSessionBlockedClientMsg, http.StatusForbidden)
-		service.MarkResponseCommitted(c)
-		switch {
-		case format == cyberBlockFormatResponses || inboundIsResponses(c):
-			_ = writeResponsesFailedSSE(c, "permission_error", "session_blocked_by_cyber_policy", cyberSessionBlockedClientMsg)
-		case format == cyberBlockFormatAnthropic:
-			c.SSEvent("error", gin.H{
-				"type": "error",
-				"error": gin.H{
-					"type":    "permission_error",
-					"message": cyberSessionBlockedClientMsg,
-				},
-			})
-			c.Writer.Flush()
-		default:
-			if flusher, ok := c.Writer.(http.Flusher); ok {
-				payload, err := json.Marshal(gin.H{
-					"error": gin.H{
-						"type":    "permission_error",
-						"code":    "session_blocked_by_cyber_policy",
-						"message": cyberSessionBlockedClientMsg,
-					},
-				})
-				if err == nil {
-					_, _ = fmt.Fprintf(c.Writer, "data: %s\n\n", payload)
-					flusher.Flush()
-				}
-			}
-		}
+
+	detail := gin.H{"type": "permission_error", "message": cyberSessionBlockedClientMsg}
+	payload := gin.H{"error": detail}
+	if format == cyberBlockFormatAnthropic {
+		payload["type"] = "error"
+	} else {
+		detail["code"] = code
+	}
+	if !streamStarted {
+		c.JSON(http.StatusForbidden, payload)
 		return
 	}
-	switch format {
-	case cyberBlockFormatAnthropic:
-		c.JSON(http.StatusForbidden, gin.H{"type": "error", "error": gin.H{
-			"type":    "permission_error",
-			"message": cyberSessionBlockedClientMsg,
-		}})
-	default: // cyberBlockFormatResponses 与 cyberBlockFormatChat：同构的 OpenAI error envelope
-		c.JSON(http.StatusForbidden, gin.H{"error": gin.H{
-			"type":    "permission_error",
-			"code":    "session_blocked_by_cyber_policy",
-			"message": cyberSessionBlockedClientMsg,
-		}})
+	if format == cyberBlockFormatAnthropic {
+		c.SSEvent("error", payload)
+	} else if data, err := json.Marshal(payload); err == nil {
+		_, _ = fmt.Fprintf(c.Writer, "data: %s\n\n", data)
 	}
+	c.Writer.Flush()
 }
 
 // rejectIfCyberSessionBlocked checks the session-block table BEFORE account
@@ -5532,34 +5521,7 @@ func (h *OpenAIGatewayHandler) rejectCyberSessionBlocked(c *gin.Context, apiKey 
 	if key == "" {
 		return false
 	}
-	// A user or account wait can commit the response with an SSE heartbeat.
-	// Stop compact heartbeats before writing the endpoint's terminal event.
-	if service.StopOpenAICompactSSEKeepaliveCommitted(c) || streamStarted || (c.Writer.Written() && strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream")) {
-		service.MarkOpsStreamError(c, "permission_error", cyberSessionBlockedClientMsg, http.StatusForbidden)
-		switch format {
-		case cyberBlockFormatAnthropic:
-			h.anthropicStreamingAwareError(c, http.StatusForbidden, "permission_error", cyberSessionBlockedClientMsg, true)
-		case cyberBlockFormatChat:
-			h.handleStreamingAwareErrorWithCode(c, http.StatusForbidden, "permission_error", "session_blocked_by_cyber_policy", cyberSessionBlockedClientMsg, true, false)
-		case cyberBlockFormatResponses:
-			writeResponsesFailedSSE(c, "permission_error", "", cyberSessionBlockedClientMsg)
-		}
-		h.enqueueCyberSessionBlockedOpsEntry(c, apiKey, model, key)
-		return true
-	}
-	switch format {
-	case cyberBlockFormatAnthropic:
-		c.JSON(http.StatusForbidden, gin.H{"type": "error", "error": gin.H{
-			"type":    "permission_error",
-			"message": cyberSessionBlockedClientMsg,
-		}})
-	default: // cyberBlockFormatResponses 与 cyberBlockFormatChat：同构的 OpenAI error envelope
-		c.JSON(http.StatusForbidden, gin.H{"error": gin.H{
-			"type":    "permission_error",
-			"code":    "session_blocked_by_cyber_policy",
-			"message": cyberSessionBlockedClientMsg,
-		}})
-	}
+	writeCyberSessionBlockedResponse(c, format, streamStarted, h)
 	h.enqueueCyberSessionBlockedOpsEntry(c, apiKey, model, key)
 	return true
 }

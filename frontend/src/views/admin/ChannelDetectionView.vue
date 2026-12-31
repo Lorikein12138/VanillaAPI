@@ -271,6 +271,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { formatDate } from '@/utils/format'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
@@ -407,7 +408,7 @@ function describeResult(result: AdminDetectionGroup) {
   const status = t('channelDetection.noSend')
   const checkedAt = result.latest?.checked_at
   if (!checkedAt) return { label: status }
-  const time = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(checkedAt))
+  const time = formatDate(checkedAt, { dateStyle: 'medium', timeStyle: 'short' }, locale.value)
   return { label: status, detail: t('channelDetection.latestResult', { status, time }) }
 }
 

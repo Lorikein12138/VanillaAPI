@@ -75,18 +75,9 @@ func NormalizeVideoModelPrices(in map[string]map[string]float64) map[string]map[
 		if len(tierPrices) == 0 {
 			continue
 		}
-		family := CanonicalGrokImagineVideoPriceFamily(modelKey)
+		family := videoPriceFamily(modelKey)
 		if family == "" {
-			key := strings.ToLower(strings.TrimSpace(modelKey))
-			switch key {
-			case VideoPriceFamilyGrokImagineVideo, VideoPriceFamilyGrokImagineVideo15:
-				family = key
-			default:
-				if key == "" {
-					continue
-				}
-				family = key
-			}
+			continue
 		}
 		normalizedTiers := out[family]
 		if normalizedTiers == nil {

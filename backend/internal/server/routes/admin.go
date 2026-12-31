@@ -3,7 +3,6 @@ package routes
 
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
-	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -358,16 +357,7 @@ func registerGroupRoutes(admin *gin.RouterGroup, h *handler.Handlers, settingSer
 		groups.PUT("/:id", h.Admin.Group.Update)
 		groups.DELETE("/:id", h.Admin.Group.Delete)
 		groups.GET("/:id/stats", h.Admin.Group.GetStats)
-		groups.GET("/:id/adaptive-account-scores", h.Admin.Group.AdaptiveAccountScores(settingService))
-		groups.GET("/:id/presentation", h.Admin.Group.ReadNarrowGroup("presentation"))
-		groups.PUT("/:id/presentation", h.Admin.Group.WriteNarrowGroup("presentation"))
-		groups.PUT("/:id/display-icon", h.Admin.Group.WriteNarrowGroup("display-icon"))
-		groups.GET("/:id/peak-pricing", h.Admin.Group.ReadNarrowGroup("peak-pricing"))
-		groups.PUT("/:id/peak-pricing", h.Admin.Group.WriteNarrowGroup("peak-pricing"))
-		groups.GET("/:id/model-pricing", h.Admin.Group.ReadNarrowGroup("model-pricing"))
-		groups.PUT("/:id/model-pricing", h.Admin.Group.WriteNarrowGroup("model-pricing"))
-		groups.GET("/:id/multimedia-pricing", h.Admin.Group.ReadNarrowGroup("multimedia-pricing"))
-		groups.PUT("/:id/multimedia-pricing", h.Admin.Group.WriteNarrowGroup("multimedia-pricing"))
+		registerGroupDetailRoutes(groups, h, settingService)
 		groups.GET("/:id/rate-multipliers", h.Admin.Group.GetGroupRateMultipliers)
 		groups.PUT("/:id/rate-multipliers", h.Admin.Group.BatchSetGroupRateMultipliers)
 		groups.DELETE("/:id/rate-multipliers", h.Admin.Group.ClearGroupRateMultipliers)
@@ -594,24 +584,7 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 	{
 		adminSettings.GET("", h.Admin.Setting.GetSettings)
 		adminSettings.PUT("", h.Admin.Setting.UpdateSettings)
-		adminSettings.GET("/seo", h.Admin.Setting.GetSEOSettings)
-		adminSettings.PUT("/seo", h.Admin.Setting.UpdateSEOSettings)
-		adminSettings.GET("/home-presentation", h.Admin.Setting.GetHomePresentation)
-		adminSettings.PUT("/home-presentation", h.Admin.Setting.PatchHomePresentation)
-		adminSettings.GET("/model-plaza", h.Admin.Setting.GetModelPlazaPresentation)
-		adminSettings.PUT("/model-plaza", h.Admin.Setting.PatchModelPlazaPresentation)
-		adminSettings.GET("/channel-monitor-presentation", h.Admin.Setting.GetChannelMonitorPresentation)
-		adminSettings.GET("/passive-monitor-runtime", h.Admin.Setting.GetPassiveMonitorRuntime)
-		adminSettings.PUT("/passive-monitor-runtime", h.Admin.Setting.SetPassiveMonitorRuntime)
-		adminSettings.GET("/detection-feature", h.Admin.Setting.GetDetectionFeature)
-		adminSettings.PUT("/detection-feature", h.Admin.Setting.SetDetectionFeature)
-		adminSettings.PUT("/channel-monitor-presentation", h.Admin.Setting.PatchChannelMonitorPresentation)
-		adminSettings.GET("/adaptive-scheduling", h.Admin.Setting.GetAdaptiveScheduling)
-		adminSettings.PUT("/adaptive-scheduling", h.Admin.Setting.SetAdaptiveScheduling)
-		adminSettings.GET("/recharge-quick-amounts", h.Admin.Setting.GetRechargeQuickAmounts)
-		adminSettings.PUT("/recharge-quick-amounts", h.Admin.Setting.SetRechargeQuickAmounts)
-		adminSettings.GET("/recharge-actual-payment", h.Admin.Setting.GetRechargeActualPayment)
-		adminSettings.PUT("/recharge-actual-payment", h.Admin.Setting.SetRechargeActualPayment)
+		registerSiteSettingsRoutes(adminSettings, h)
 		adminSettings.POST("/test-smtp", h.Admin.Setting.TestSMTPConnection)
 		adminSettings.POST("/send-test-email", h.Admin.Setting.SendTestEmail)
 		adminSettings.GET("/email-templates", h.Admin.Setting.ListEmailTemplates)
@@ -626,10 +599,6 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 		// 529过载冷却配置
 		adminSettings.GET("/overload-cooldown", h.Admin.Setting.GetOverloadCooldownSettings)
 		adminSettings.PUT("/overload-cooldown", h.Admin.Setting.UpdateOverloadCooldownSettings)
-		adminSettings.GET("/upstream-refusal-cooldown", adminhandler.GetUpstreamRefusalCooldown)
-		adminSettings.PUT("/upstream-refusal-cooldown", adminhandler.UpdateUpstreamRefusalCooldown)
-		adminSettings.GET("/upstream-refusal-cooldown/active", adminhandler.ListUpstreamRefusalCooldowns)
-		adminSettings.DELETE("/upstream-refusal-cooldown/active/:id", adminhandler.ClearUpstreamRefusalCooldown)
 		// 429默认回避配置
 		adminSettings.GET("/rate-limit-429-cooldown", h.Admin.Setting.GetRateLimit429CooldownSettings)
 		adminSettings.PUT("/rate-limit-429-cooldown", h.Admin.Setting.UpdateRateLimit429CooldownSettings)

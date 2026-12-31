@@ -284,10 +284,46 @@ func TestGatewayHandler_ResponsesRejectsCyberSessionBlockedForNonPoolGroup(t *te
 
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), "session_blocked_by_cyber_policy")
+
+	t.Run("explicit stream state without a visible heartbeat", func(t *testing.T) {
+		setupOpsErrorLogTestQueue(t, 3)
+		h.openAIHandler = &OpenAIGatewayHandler{opsService: service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)}
+		rec := httptest.NewRecorder()
+		stream, _ := gin.CreateTestContext(rec)
+		stream.Request = seedReq.Clone(context.Background())
+		stream.Header("Content-Type", "text/event-stream")
+		require.True(t, h.rejectGatewayCyberSessionBlocked(stream, apiKey, []byte(body), "claude-opus-4-6", cyberBlockFormatResponses, true))
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed\n"))
+		require.Contains(t, rec.Body.String(), `"code":"session_blocked_by_cyber_policy"`)
+		require.True(t, service.IsResponseCommitted(stream))
+		require.Equal(t, int64(1), OpsErrorLogQueueLength())
+		job := <-opsErrorLogQueue
+		require.Equal(t, "cyber_policy_session_blocked", job.entry.ErrorType)
+		require.Equal(t, &apiKey.ID, job.entry.APIKeyID)
+	})
 }
 
 func TestWriteCyberSessionBlockedResponse_EmitsSSEWhenStreamAlreadyCommitted(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+
+	t.Run("compact_keepalive", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses/compact", nil)
+		service.MarkOpenAICompactClientStream(c)
+		stop := service.StartOpenAICompactSSEKeepalive(c, 5*time.Millisecond)
+		defer stop()
+		require.Eventually(t, c.Writer.Written, time.Second, time.Millisecond)
+
+		writeCyberSessionBlockedResponse(c, cyberBlockFormatResponses, false, nil)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Equal(t, 1, strings.Count(rec.Body.String(), "event: response.failed\n"))
+		require.Contains(t, rec.Body.String(), `"code":"permission_denied"`)
+		require.True(t, service.IsResponseCommitted(c))
+	})
 
 	t.Run("responses_committed_sse", func(t *testing.T) {
 		rec := httptest.NewRecorder()
@@ -297,7 +333,7 @@ func TestWriteCyberSessionBlockedResponse_EmitsSSEWhenStreamAlreadyCommitted(t *
 		c.Writer.WriteHeader(http.StatusOK)
 		_, _ = c.Writer.Write([]byte(": ping\n\n"))
 
-		writeCyberSessionBlockedResponse(c, cyberBlockFormatResponses)
+		writeCyberSessionBlockedResponse(c, cyberBlockFormatResponses, false, nil)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Contains(t, rec.Body.String(), "event: response.failed\ndata: {")
@@ -312,7 +348,7 @@ func TestWriteCyberSessionBlockedResponse_EmitsSSEWhenStreamAlreadyCommitted(t *
 		c.Writer.WriteHeader(http.StatusOK)
 		_, _ = c.Writer.Write([]byte(": ping\n\n"))
 
-		writeCyberSessionBlockedResponse(c, cyberBlockFormatAnthropic)
+		writeCyberSessionBlockedResponse(c, cyberBlockFormatAnthropic, false, nil)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Contains(t, rec.Body.String(), "event:error")
@@ -327,10 +363,11 @@ func TestWriteCyberSessionBlockedResponse_EmitsSSEWhenStreamAlreadyCommitted(t *
 		c.Writer.WriteHeader(http.StatusOK)
 		_, _ = c.Writer.Write([]byte(": ping\n\n"))
 
-		writeCyberSessionBlockedResponse(c, cyberBlockFormatChat)
+		writeCyberSessionBlockedResponse(c, cyberBlockFormatChat, false, nil)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		require.Contains(t, rec.Body.String(), "data: {")
+		require.NotContains(t, rec.Body.String(), "event:")
 		require.Contains(t, rec.Body.String(), "session_blocked_by_cyber_policy")
 	})
 }

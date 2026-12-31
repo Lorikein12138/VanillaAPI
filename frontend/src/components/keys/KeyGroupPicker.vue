@@ -91,9 +91,8 @@ import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { comparePlazaGroups, orderPlazaPlatforms, plazaPlatformKey } from '@/components/modelPlaza/plazaPlatform'
 import { GROUP_MODEL_TYPES, type Group, type GroupModelType } from '@/types'
-import { customDisplayPlatform } from '@/utils/groupDisplayPlatforms'
+import { compareGroupsByRate, customDisplayPlatform, groupDisplayPlatformKey, orderGroupPlatforms } from '@/utils/groupDisplayPlatforms'
 import { platformLabel } from '@/utils/platformColors'
 
 const props = defineProps<{
@@ -112,7 +111,7 @@ const modelType = (group: Group) => group.model_type ?? 'text'
 const platformKey = (group: Group) =>
   group.display_category === 'domestic' || group.display_category === 'other'
     ? group.display_category
-    : plazaPlatformKey(group)
+    : groupDisplayPlatformKey(group)
 
 const groupsById = computed(() => new Map(props.groups.map(group => [group.id, group])))
 const availableTypes = computed(() => new Set(props.groups.map(modelType)))
@@ -120,7 +119,7 @@ const activeType = computed(() => chosenType.value && availableTypes.value.has(c
   ? chosenType.value
   : GROUP_MODEL_TYPES.find(type => availableTypes.value.has(type)) ?? null)
 const groupsOfType = computed(() => props.groups.filter(group => modelType(group) === activeType.value))
-const platformOptions = computed(() => orderPlazaPlatforms(groupsOfType.value.map(group => {
+const platformOptions = computed(() => orderGroupPlatforms(groupsOfType.value.map(group => {
   const platform = platformKey(group)
   const platformLabelText = customDisplayPlatform(group.display_category)?.label ??
     (platform === 'domestic' || platform === 'other' ? t(`keys.providers.${platform}`) : platformLabel(platform))
@@ -148,7 +147,7 @@ const groupOptions = computed(() => groupsOfType.value
       peakEnd: group.peak_end,
       peakRateMultiplier: group.peak_rate_multiplier
     }
-  })).sort(comparePlazaGroups))
+  })).sort(compareGroupsByRate))
 type GroupBadgeProps = (typeof groupOptions.value)[number]['badge']
 
 watch(() => props.modelValue === null ? undefined : groupsById.value.get(props.modelValue), (group) => {

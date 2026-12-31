@@ -1508,11 +1508,7 @@ func (s *GatewayService) isAccountInGroup(account *Account, groupID *int64) bool
 }
 
 func (s *GatewayService) tryAcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int) (*AcquireResult, error) {
-	if s.concurrencyService == nil {
-		return adaptiveTrackSlot(ctx, accountID, &AcquireResult{Acquired: true, ReleaseFunc: func() {}}, nil)
-	}
-	result, err := s.concurrencyService.AcquireAccountSlot(ctx, accountID, maxConcurrency)
-	return adaptiveTrackSlot(ctx, accountID, result, err)
+	return acquireAdaptiveAccountSlot(ctx, s.concurrencyService, accountID, maxConcurrency)
 }
 
 type usageLogWindowStatsBatchProvider interface {

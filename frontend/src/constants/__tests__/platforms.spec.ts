@@ -9,6 +9,7 @@ import {
   resetPlatformCatalog,
   setPlatformCatalog
 } from '@/constants/platformCatalog'
+import { getGroupProvider } from '@/utils/keyGroupProviders'
 import { platformLabel } from '@/utils/platformColors'
 import { normalizePlatformQuotasMap, sanitizePlatformQuotasMap } from '@/api/admin/settings'
 import { platformQuotaPlatforms } from '@/api/admin/users'
@@ -63,6 +64,20 @@ describe('platform catalog with a newly registered platform', () => {
 
   afterEach(() => {
     resetPlatformCatalog()
+  })
+
+  it('uses catalog provider metadata unless the group has an explicit display category', () => {
+    setPlatformCatalog({
+      ...withNewProvider,
+      platforms: [...withNewProvider.platforms, {
+        id: 'new_cn', display_name: 'New CN', gateway: 'openai', cn_provider: true
+      }]
+    })
+    expect(getGroupProvider({ platform: 'new_cn' })).toBe('domestic')
+    expect(getGroupProvider({ platform: 'new_cn', display_category: 'openai' })).toBe('openai')
+    expect(getGroupProvider({ platform: 'openai', display_category: 'other' })).toBe('other')
+    expect(getGroupProvider({ platform: 'composite' })).toBe('other')
+    expect(getGroupProvider({ platform: 'unknown' })).toBe('other')
   })
 
   it('keeps the built-in catalog equal to the legacy literals', () => {

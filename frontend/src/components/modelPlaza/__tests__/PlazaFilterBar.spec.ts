@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { groupDisplayPlatformKey } from '@/utils/groupDisplayPlatforms'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 import PlazaFilterBar from '../PlazaFilterBar.vue'
-import { plazaPlatformKey } from '../plazaPlatform'
 
 const storageKey = 'model-plaza-expanded-platforms'
 
@@ -17,7 +17,7 @@ function mountFilterBar() {
     { id: 5, name: 'Other GPT', platform: 'openai', display_category: 'other', rate: 0.4 },
     { id: 6, name: 'Ambiguous legacy', platform: 'composite', display_category: 'domestic', models: [{ platform: 'deepseek' }, { platform: 'kimi' }], rate: 1.2 },
     { id: 7, name: 'Cross-platform GPT', platform: 'composite', display_category: 'openai', rate: 5 }
-  ].map(group => ({ ...group, platform: plazaPlatformKey(group) }))
+  ].map(group => ({ ...group, platform: groupDisplayPlatformKey(group) }))
   const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, zh } })
   const wrapper = mount(PlazaFilterBar, {
     props: { groups, rates: [0.3, 0.4, 0.5, 0.6, 1], platform: 'all', groupId: 'all', rate: 'all', search: '' },

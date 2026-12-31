@@ -50,12 +50,12 @@ func (h *GatewayHandler) gatewayCyberPolicyLogOnly(ctx context.Context, c *gin.C
 // rejectGatewayCyberSessionBlocked checks the cyber/safeguard session-block
 // table before account selection on all GatewayHandler entrypoints (/v1/messages,
 // /v1/chat/completions, /v1/responses). Fail-open when disabled or unavailable.
-func (h *GatewayHandler) rejectGatewayCyberSessionBlocked(c *gin.Context, apiKey *service.APIKey, body []byte, model string, format cyberSessionBlockFormat, streamState ...bool) bool {
+func (h *GatewayHandler) rejectGatewayCyberSessionBlocked(c *gin.Context, apiKey *service.APIKey, body []byte, model string, format cyberSessionBlockFormat, streamStarted bool) bool {
 	if h == nil || apiKey == nil || c == nil {
 		return false
 	}
 	if h.openAIHandler != nil && h.openAIHandler.gatewayService != nil {
-		return h.openAIHandler.rejectCyberSessionBlocked(c, apiKey, body, model, format, len(streamState) > 0 && streamState[0])
+		return h.openAIHandler.rejectCyberSessionBlocked(c, apiKey, body, model, format, streamStarted)
 	}
 	if h.gatewayService == nil {
 		return false
@@ -76,37 +76,9 @@ func (h *GatewayHandler) rejectGatewayCyberSessionBlocked(c *gin.Context, apiKey
 	if key == "" {
 		return false
 	}
-	writeCyberSessionBlockedResponse(c, format)
-	if opsSvc := h.gatewayOpsService(); opsSvc != nil {
-		c.Set(opsDedicatedErrorRecordedKey, true)
-		meta := cyberPolicyOpsErrorMeta{
-			Model:           model,
-			InboundEndpoint: GetInboundEndpoint(c),
-			CreatedAt:       time.Now(),
-			SessionBlockKey: key,
-			RequestID:       c.Writer.Header().Get("X-Request-Id"),
-			APIKeyID:        apiKey.ID,
-			GroupID:         apiKey.GroupID,
-			APIKeyPrefix:    keyPrefix(apiKey.Key, 8),
-			UserAgent:       userAgent,
-			ClientIP:        clientIP,
-		}
-		if v, ok := c.Get(opsStreamKey); ok {
-			if b, ok := v.(bool); ok {
-				meta.Stream = b
-			}
-		}
-		if c.Request != nil && c.Request.URL != nil {
-			meta.RequestPath = c.Request.URL.Path
-		}
-		meta.Platform = resolveOpsPlatform(requestCtx, apiKey, guessPlatformFromPath(meta.RequestPath))
-		if c.Request != nil {
-			meta.ClientRequestID, _ = c.Request.Context().Value(ctxkey.ClientRequestID).(string)
-		}
-		if apiKey.User != nil {
-			meta.UserID = apiKey.User.ID
-		}
-		enqueueOpsErrorLog(opsSvc, buildCyberSessionBlockedOpsEntry(meta))
+	writeCyberSessionBlockedResponse(c, format, streamStarted, nil)
+	if h.openAIHandler != nil {
+		h.openAIHandler.enqueueCyberSessionBlockedOpsEntry(c, apiKey, model, key)
 	}
 	return true
 }

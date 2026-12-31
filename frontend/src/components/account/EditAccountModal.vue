@@ -2314,38 +2314,13 @@
         </div>
       </div>
 
-      <div
-        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
-        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <div>
-          <label class="input-label mb-0">{{ t('admin.accounts.openai.audioSpeech') }}</label>
-          <p class="input-hint">{{ t('admin.accounts.openai.audioSpeechDesc') }}</p>
-        </div>
-        <Toggle v-model="openAIAudioSpeechEnabled" data-testid="openai-audio-speech-enabled" :aria-label="t('admin.accounts.openai.audioSpeech')" />
-      </div>
-
-      <div
-        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
-        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <div>
-          <label class="input-label mb-0">{{ t('admin.accounts.openai.imageTasks') }}</label>
-          <p class="input-hint">{{ t('admin.accounts.openai.imageTasksDesc') }}</p>
-        </div>
-        <Toggle v-model="openAIImageTasksEnabled" data-testid="openai-image-tasks-enabled" :aria-label="t('admin.accounts.openai.imageTasks')" />
-      </div>
-
-      <div
-        v-if="(account?.platform === 'openai' || account?.platform === 'grok') && account?.type === 'apikey'"
-        class="flex items-start justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
-      >
-        <div>
-          <label class="input-label mb-0">{{ t('admin.accounts.openai.videoGenerations') }}</label>
-          <p class="input-hint">{{ t('admin.accounts.openai.videoGenerationsDesc') }}</p>
-        </div>
-        <Toggle v-model="openAIVideoGenerationsEnabled" data-testid="openai-video-generations-enabled" :aria-label="t('admin.accounts.openai.videoGenerations')" />
-      </div>
+      <MediaTaskFields
+        v-if="account?.type === 'apikey'"
+        v-model:audio-speech="openAIAudioSpeechEnabled"
+        v-model:image-tasks="openAIImageTasksEnabled"
+        v-model:video-generations="openAIVideoGenerationsEnabled"
+        :platform="account?.platform"
+      />
 
       <!-- OpenAI APIKey images: backfill b64_json from url -->
       <div
@@ -3705,6 +3680,7 @@ import Select from '@/components/common/Select.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField.vue'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
+import MediaTaskFields from '@/components/account/MediaTaskFields.vue'
 import OpenAIAstraAudioField from '@/components/account/OpenAIAstraAudioField.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import {
