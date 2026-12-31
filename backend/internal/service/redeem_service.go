@@ -16,12 +16,17 @@ import (
 )
 
 var (
-	ErrRedeemCodeNotFound  = infraerrors.NotFound("REDEEM_CODE_NOT_FOUND", "redeem code not found")
-	ErrRedeemCodeUsed      = infraerrors.Conflict("REDEEM_CODE_USED", "redeem code already used")
-	ErrRedeemCodeExpired   = infraerrors.Conflict("REDEEM_CODE_EXPIRED", "redeem code expired")
-	ErrInsufficientBalance = infraerrors.BadRequest("INSUFFICIENT_BALANCE", "insufficient balance")
-	ErrRedeemRateLimited   = infraerrors.TooManyRequests("REDEEM_RATE_LIMITED", "too many failed attempts, please try again later")
-	ErrRedeemCodeLocked    = infraerrors.Conflict("REDEEM_CODE_LOCKED", "redeem code is being processed, please try again")
+	ErrRedeemCodeClaimed       = infraerrors.Conflict("REDEEM_CODE_ALREADY_CLAIMED", "you have already claimed this code")
+	ErrRedeemCodeExhausted     = infraerrors.Conflict("REDEEM_CODE_EXHAUSTED", "redeem code has reached its usage limit")
+	ErrRedeemCodeConflict      = infraerrors.Conflict("REDEEM_CODE_CONFLICT", "redeem code already exists")
+	ErrRedeemCodeInvalidCustom = infraerrors.BadRequest("REDEEM_CODE_INVALID_CUSTOM", "invalid custom balance code or usage limit")
+	ErrRedeemCodeHasClaims     = infraerrors.Conflict("REDEEM_CODE_HAS_CLAIMS", "cannot delete a code with existing claims")
+	ErrRedeemCodeNotFound      = infraerrors.NotFound("REDEEM_CODE_NOT_FOUND", "redeem code not found")
+	ErrRedeemCodeUsed          = infraerrors.Conflict("REDEEM_CODE_USED", "redeem code already used")
+	ErrRedeemCodeExpired       = infraerrors.Conflict("REDEEM_CODE_EXPIRED", "redeem code expired")
+	ErrInsufficientBalance     = infraerrors.BadRequest("INSUFFICIENT_BALANCE", "insufficient balance")
+	ErrRedeemRateLimited       = infraerrors.TooManyRequests("REDEEM_RATE_LIMITED", "too many failed attempts, please try again later")
+	ErrRedeemCodeLocked        = infraerrors.Conflict("REDEEM_CODE_LOCKED", "redeem code is being processed, please try again")
 )
 
 const (
@@ -54,7 +59,14 @@ type RedeemCache interface {
 	ReleaseRedeemLock(ctx context.Context, code string) error
 }
 
+type SharedRedeemCodeRepository interface {
+	ClaimBalanceCode(ctx context.Context, code *RedeemCode, userID int64) error
+	ListUsages(ctx context.Context, codeID int64, params pagination.PaginationParams) ([]RedeemCodeUsage, *pagination.PaginationResult, error)
+	ListUserRedemptions(ctx context.Context, userID int64, params pagination.PaginationParams) ([]RedeemCode, *pagination.PaginationResult, error)
+}
+
 type RedeemCodeRepository interface {
+	SharedRedeemCodeRepository
 	Create(ctx context.Context, code *RedeemCode) error
 	CreateBatch(ctx context.Context, codes []RedeemCode) error
 	GetByID(ctx context.Context, id int64) (*RedeemCode, error)
@@ -253,6 +265,9 @@ func (s *RedeemService) CreateCode(ctx context.Context, code *RedeemCode) error 
 	if code == nil {
 		return errors.New("redeem code is required")
 	}
+	if code.MaxUses != 0 || code.UsedCount != 0 {
+		return ErrRedeemCodeInvalidCustom
+	}
 	code.Code = strings.TrimSpace(code.Code)
 	if code.Code == "" {
 		return errors.New("code is required")
@@ -419,10 +434,11 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	}
 
 	// 获取分布式锁，防止同一兑换码并发使用
-	if !s.acquireRedeemLock(ctx, code) {
-		return nil, ErrRedeemCodeLocked
+	code = strings.TrimSpace(code)
+	locked := s.acquireRedeemLock(ctx, code)
+	if locked {
+		defer s.releaseRedeemLock(ctx, code)
 	}
-	defer s.releaseRedeemLock(ctx, code)
 
 	// 查找兑换码
 	redeemCode, err := s.redeemRepo.GetByCode(ctx, code)
@@ -436,12 +452,29 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 		return nil, fmt.Errorf("get redeem code: %w", err)
 	}
 
+	// 单次码保留已有分布式锁。共享码用数据库计数和领取记录串行化，
+	// 避免同时提交的不同用户因为抢不到 Redis 锁而直接失败。
+	if !locked && redeemCode.MaxUses == 0 {
+		return nil, ErrRedeemCodeLocked
+	}
+	if redeemCode.MaxUses > 0 && rateLimitPolicy != enforceRedeemRateLimit {
+		return nil, ErrRedeemCodeConflict
+	}
+	if redeemCode.IsInternalCredit() && rateLimitPolicy == enforceRedeemRateLimit {
+		s.incrementRedeemErrorCount(ctx, userID)
+		return nil, ErrRedeemCodeNotFound
+	}
+
 	// 检查兑换码状态和码本身的过期时间
 	if redeemCode.IsExpired() {
 		if rateLimitPolicy == enforceRedeemRateLimit {
 			s.incrementRedeemErrorCount(ctx, userID)
 		}
 		return nil, ErrRedeemCodeExpired
+	}
+	if redeemCode.MaxUses > 0 && redeemCode.UsedCount >= redeemCode.MaxUses {
+		s.incrementRedeemErrorCount(ctx, userID)
+		return nil, ErrRedeemCodeExhausted
 	}
 	if !redeemCode.CanUse() {
 		if rateLimitPolicy == enforceRedeemRateLimit {
@@ -477,16 +510,18 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	// 将事务放入 context，使 repository 方法能够使用同一事务
 	txCtx := dbent.NewTxContext(ctx, tx)
 
-	// 【关键】先标记兑换码为已使用，确保并发安全
-	// 利用数据库乐观锁（WHERE status = 'unused'）保证原子性
-	if err := s.redeemRepo.Use(txCtx, redeemCode.ID, userID); err != nil {
+	// 名额、个人领取记录和余额必须由同一个事务提交。
+	if redeemCode.MaxUses > 0 {
+		if err := s.redeemRepo.ClaimBalanceCode(txCtx, redeemCode, userID); err != nil {
+			return nil, err
+		}
+	} else if err := s.redeemRepo.Use(txCtx, redeemCode.ID, userID); err != nil {
 		if errors.Is(err, ErrRedeemCodeNotFound) || errors.Is(err, ErrRedeemCodeUsed) {
 			return nil, ErrRedeemCodeUsed
 		}
 		return nil, fmt.Errorf("mark code as used: %w", err)
 	}
 
-	// 执行兑换逻辑（兑换码已被锁定，此时可安全操作）
 	switch redeemCode.Type {
 	case RedeemTypeBalance:
 		amount := redeemCode.Value
@@ -549,9 +584,14 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 	// 事务提交成功后失效缓存
 	s.invalidateRedeemCaches(ctx, userID, redeemCode)
 
-	// 余额类正数兑换码触发邀请返利（best-effort，失败不影响兑换结果）
-	if redeemCode.Type == RedeemTypeBalance && redeemCode.Value > 0 {
+	// 自定义码用于活动赠送，仅发放面额；普通正数余额码沿用原有邀请返利。
+	if redeemCode.Type == RedeemTypeBalance && redeemCode.Value > 0 && redeemCode.MaxUses == 0 {
 		s.tryAccrueAffiliateRebateForRedeem(ctx, userID, redeemCode.Value)
+	}
+
+	// 共享码的领取人和时间仅属于当前领取明细。
+	if redeemCode.MaxUses > 0 {
+		return redeemCode, nil
 	}
 
 	// 重新获取更新后的兑换码
@@ -751,7 +791,7 @@ func (s *RedeemService) reduceOrCancelSubscription(ctx context.Context, userID, 
 	return nil
 }
 
-// GetUserHistoryPaginated returns all redemption types for the authenticated user.
+// GetUserHistoryPaginated returns only codes redeemed by the authenticated user.
 func (s *RedeemService) GetUserHistoryPaginated(ctx context.Context, userID int64, params pagination.PaginationParams) ([]RedeemCode, *pagination.PaginationResult, error) {
-	return s.redeemRepo.ListByUserPaginated(ctx, userID, params, "")
+	return s.redeemRepo.ListUserRedemptions(ctx, userID, params)
 }

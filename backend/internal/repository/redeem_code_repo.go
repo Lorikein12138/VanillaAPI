@@ -7,6 +7,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/redeemcode"
+	"github.com/Wei-Shaw/sub2api/ent/redeemcodeusage"
 	"github.com/Wei-Shaw/sub2api/ent/user"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -25,6 +26,8 @@ func NewRedeemCodeRepository(client *dbent.Client) service.RedeemCodeRepository 
 func (r *redeemCodeRepository) Create(ctx context.Context, code *service.RedeemCode) error {
 	created, err := r.client.RedeemCode.Create().
 		SetCode(code.Code).
+		SetMaxUses(code.MaxUses).
+		SetInternalCredit(code.IsInternalCredit()).
 		SetType(code.Type).
 		SetValue(code.Value).
 		SetStatus(code.Status).
@@ -39,7 +42,7 @@ func (r *redeemCodeRepository) Create(ctx context.Context, code *service.RedeemC
 		code.ID = created.ID
 		code.CreatedAt = created.CreatedAt
 	}
-	return err
+	return translatePersistenceError(err, nil, service.ErrRedeemCodeConflict)
 }
 
 func (r *redeemCodeRepository) CreateBatch(ctx context.Context, codes []service.RedeemCode) error {
@@ -52,6 +55,8 @@ func (r *redeemCodeRepository) CreateBatch(ctx context.Context, codes []service.
 		c := &codes[i]
 		b := r.client.RedeemCode.Create().
 			SetCode(c.Code).
+			SetMaxUses(c.MaxUses).
+			SetInternalCredit(c.IsInternalCredit()).
 			SetType(c.Type).
 			SetValue(c.Value).
 			SetStatus(c.Status).
@@ -94,8 +99,15 @@ func (r *redeemCodeRepository) GetByCode(ctx context.Context, code string) (*ser
 }
 
 func (r *redeemCodeRepository) Delete(ctx context.Context, id int64) error {
-	_, err := r.client.RedeemCode.Delete().Where(redeemcode.IDEQ(id)).Exec(ctx)
-	return err
+	affected, err := r.client.RedeemCode.Delete().Where(redeemcode.IDEQ(id), redeemcode.InternalCreditEQ(false),
+		redeemcode.UsedCountEQ(0), redeemcode.UsedByIsNil(), redeemcode.StatusNEQ(service.StatusUsed)).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return service.ErrRedeemCodeHasClaims
+	}
+	return nil
 }
 
 func (r *redeemCodeRepository) List(ctx context.Context, params pagination.PaginationParams) ([]service.RedeemCode, *pagination.PaginationResult, error) {
@@ -103,7 +115,7 @@ func (r *redeemCodeRepository) List(ctx context.Context, params pagination.Pagin
 }
 
 func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, codeType, status, search string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
-	q := r.client.RedeemCode.Query()
+	q := r.client.RedeemCode.Query().Where(redeemcode.InternalCreditEQ(false))
 
 	if codeType != "" {
 		q = q.Where(redeemcode.TypeEQ(codeType))
@@ -137,6 +149,7 @@ func (r *redeemCodeRepository) ListWithFilters(ctx context.Context, params pagin
 			redeemcode.Or(
 				redeemcode.CodeContainsFold(search),
 				redeemcode.HasUserWith(user.EmailContainsFold(search)),
+				redeemcode.HasUsagesWith(redeemcodeusage.HasUserWith(user.EmailContainsFold(search))),
 			),
 		)
 	}
@@ -197,6 +210,7 @@ func redeemCodeListOrder(params pagination.PaginationParams) []func(*entsql.Sele
 
 func (r *redeemCodeRepository) Update(ctx context.Context, code *service.RedeemCode) error {
 	up := r.client.RedeemCode.UpdateOneID(code.ID).
+		Where(redeemcode.InternalCreditEQ(false), redeemcode.UsedCountEQ(code.UsedCount)).
 		SetCode(code.Code).
 		SetType(code.Type).
 		SetValue(code.Value).
@@ -273,7 +287,7 @@ func (r *redeemCodeRepository) BatchUpdate(ctx context.Context, ids []int64, fie
 
 func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Client, ids []int64, fields service.RedeemCodeBatchUpdateFields) (int64, error) {
 	existing, err := client.RedeemCode.Query().
-		Where(redeemcode.IDIn(ids...)).
+		Where(redeemcode.IDIn(ids...), redeemcode.InternalCreditEQ(false)).
 		All(ctx)
 	if err != nil {
 		return 0, err
@@ -283,13 +297,16 @@ func (r *redeemCodeRepository) batchUpdate(ctx context.Context, client *dbent.Cl
 	}
 	if fields.TouchesUsedSensitiveFields() {
 		for _, code := range existing {
-			if code.Status == service.StatusUsed {
+			if code.Status == service.StatusUsed || (code.MaxUses > 0 && code.UsedCount >= code.MaxUses) {
 				return 0, service.ErrRedeemCodeUsed
 			}
 		}
 	}
 
-	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...))
+	up := client.RedeemCode.Update().Where(redeemcode.IDIn(ids...), redeemcode.InternalCreditEQ(false))
+	if fields.TouchesUsedSensitiveFields() {
+		up.Where(redeemcode.StatusNEQ(service.StatusUsed))
+	}
 	if fields.Status != nil {
 		up.SetStatus(*fields.Status)
 	}
@@ -325,7 +342,7 @@ func (r *redeemCodeRepository) Use(ctx context.Context, id, userID int64) error 
 	now := time.Now()
 	client := clientFromContext(ctx, r.client)
 	affected, err := client.RedeemCode.Update().
-		Where(redeemcode.IDEQ(id), redeemcode.StatusEQ(service.StatusUnused)).
+		Where(redeemcode.IDEQ(id), redeemcode.MaxUsesEQ(0), redeemcode.StatusEQ(service.StatusUnused), redeemcode.Or(redeemcode.ExpiresAtIsNil(), redeemcode.ExpiresAtGT(now))).
 		SetStatus(service.StatusUsed).
 		SetUsedBy(userID).
 		SetUsedAt(now).
@@ -344,24 +361,26 @@ func (r *redeemCodeRepository) ListByUser(ctx context.Context, userID int64, lim
 		limit = 10
 	}
 
-	codes, err := r.client.RedeemCode.Query().
-		Where(redeemcode.UsedByEQ(userID)).
-		WithGroup().
-		Order(dbent.Desc(redeemcode.FieldUsedAt), dbent.Desc(redeemcode.FieldID)).
-		Limit(limit).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return redeemCodeEntitiesToService(codes), nil
+	codes, _, err := r.ListUserRedemptions(ctx, userID, pagination.PaginationParams{Page: 1, PageSize: limit})
+	return codes, err
 }
 
 // ListByUserPaginated returns paginated balance/concurrency history for a user.
 // Supports optional type filter (e.g. "balance", "admin_balance", "concurrency", "admin_concurrency", "subscription").
 func (r *redeemCodeRepository) ListByUserPaginated(ctx context.Context, userID int64, params pagination.PaginationParams, codeType string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
-	q := r.client.RedeemCode.Query().
-		Where(redeemcode.UsedByEQ(userID))
+	return r.userHistory(ctx, userID, params, codeType, false)
+}
+
+func (r *redeemCodeRepository) ListUserRedemptions(ctx context.Context, userID int64, params pagination.PaginationParams) ([]service.RedeemCode, *pagination.PaginationResult, error) {
+	return r.userHistory(ctx, userID, params, "", true)
+}
+
+// 用户的实际兑换记录与后台完整余额流水共享排序和分页，内部入账只在后者出现。
+func (r *redeemCodeRepository) userHistory(ctx context.Context, userID int64, params pagination.PaginationParams, codeType string, redeemedOnly bool) ([]service.RedeemCode, *pagination.PaginationResult, error) {
+	q := r.client.RedeemCode.Query().Where(redeemedBy(userID))
+	if redeemedOnly {
+		q = q.Where(redeemcode.InternalCreditEQ(false), redeemcode.TypeIn(service.RedeemTypeBalance, service.RedeemTypeConcurrency, service.RedeemTypeSubscription))
+	}
 
 	// Optional type filter
 	if codeType != "" {
@@ -377,12 +396,26 @@ func (r *redeemCodeRepository) ListByUserPaginated(ctx context.Context, userID i
 		WithGroup().
 		Offset(params.Offset()).
 		Limit(params.Limit()).
-		Order(dbent.Desc(redeemcode.FieldUsedAt), dbent.Desc(redeemcode.FieldID)).
+		WithUsages(func(q *dbent.RedeemCodeUsageQuery) { q.Where(redeemcodeusage.UserIDEQ(userID)) }).
+		Unique(false).
+		Order(func(sel *entsql.Selector) {
+			// 单用户对同一码只会有一条明细，不会放大分页结果。
+			claims := entsql.Table(redeemcodeusage.Table)
+			sel.LeftJoin(claims).On(sel.C(redeemcode.FieldID), claims.C(redeemcodeusage.FieldRedeemCodeID)).
+				OnP(entsql.EQ(claims.C(redeemcodeusage.FieldUserID), userID))
+			sel.OrderExpr(entsql.Expr("COALESCE(" + claims.C(redeemcodeusage.FieldUsedAt) + ", " + sel.C(redeemcode.FieldUsedAt) + ") DESC"))
+		}, dbent.Desc(redeemcode.FieldID)).
 		All(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	for _, code := range codes {
+		if len(code.Edges.Usages) > 0 {
+			usage := code.Edges.Usages[0]
+			code.UsedBy, code.UsedAt, code.Value, code.Status = &usage.UserID, &usage.UsedAt, usage.Value, service.StatusUsed
+		}
+	}
 	return redeemCodeEntitiesToService(codes), paginationResultFromTotal(int64(total), params), nil
 }
 
@@ -393,7 +426,7 @@ func (r *redeemCodeRepository) SumPositiveBalanceByUser(ctx context.Context, use
 	}
 	err := r.client.RedeemCode.Query().
 		Where(
-			redeemcode.UsedByEQ(userID),
+			redeemedBy(userID),
 			redeemcode.ValueGT(0),
 			redeemcode.TypeIn("balance", "admin_balance"),
 		).
@@ -413,18 +446,21 @@ func redeemCodeEntityToService(m *dbent.RedeemCode) *service.RedeemCode {
 		return nil
 	}
 	out := &service.RedeemCode{
-		ID:           m.ID,
-		Code:         m.Code,
-		Type:         m.Type,
-		Value:        m.Value,
-		Status:       m.Status,
-		UsedBy:       m.UsedBy,
-		UsedAt:       m.UsedAt,
-		Notes:        derefString(m.Notes),
-		CreatedAt:    m.CreatedAt,
-		ExpiresAt:    m.ExpiresAt,
-		GroupID:      m.GroupID,
-		ValidityDays: m.ValidityDays,
+		ID:             m.ID,
+		MaxUses:        m.MaxUses,
+		UsedCount:      m.UsedCount,
+		InternalCredit: m.InternalCredit,
+		Code:           m.Code,
+		Type:           m.Type,
+		Value:          m.Value,
+		Status:         m.Status,
+		UsedBy:         m.UsedBy,
+		UsedAt:         m.UsedAt,
+		Notes:          derefString(m.Notes),
+		CreatedAt:      m.CreatedAt,
+		ExpiresAt:      m.ExpiresAt,
+		GroupID:        m.GroupID,
+		ValidityDays:   m.ValidityDays,
 	}
 	if m.Edges.User != nil {
 		out.User = userEntityToService(m.Edges.User)

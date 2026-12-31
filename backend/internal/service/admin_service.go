@@ -588,6 +588,8 @@ type UpdateProxyInput struct {
 }
 
 type GenerateRedeemCodesInput struct {
+	Code         string
+	MaxUses      *int
 	Count        int
 	Type         string
 	Value        float64

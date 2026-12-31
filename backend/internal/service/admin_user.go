@@ -1272,12 +1272,26 @@ func (s *adminServiceImpl) ListRedeemCodes(ctx context.Context, page, pageSize i
 }
 
 func (s *adminServiceImpl) GetRedeemCode(ctx context.Context, id int64) (*RedeemCode, error) {
-	return s.redeemCodeRepo.GetByID(ctx, id)
+	rc, err := s.redeemCodeRepo.GetByID(ctx, id)
+	if err == nil && (rc == nil || rc.IsInternalCredit()) {
+		return nil, ErrRedeemCodeNotFound
+	}
+	return rc, err
 }
 
 func (s *adminServiceImpl) GenerateRedeemCodes(ctx context.Context, input *GenerateRedeemCodesInput) ([]RedeemCode, error) {
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now()) {
 		return nil, ErrRedeemCodeExpired
+	}
+	if input.Code != "" || input.MaxUses != nil {
+		rc, err := customBalanceCode(input)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.redeemCodeRepo.Create(ctx, rc); err != nil {
+			return nil, err
+		}
+		return []RedeemCode{*rc}, nil
 	}
 
 	// 如果是订阅类型，验证必须有 GroupID
@@ -1339,7 +1353,7 @@ func (s *adminServiceImpl) BatchDeleteRedeemCodes(ctx context.Context, ids []int
 }
 
 func (s *adminServiceImpl) ExpireRedeemCode(ctx context.Context, id int64) (*RedeemCode, error) {
-	code, err := s.redeemCodeRepo.GetByID(ctx, id)
+	code, err := s.GetRedeemCode(ctx, id)
 	if err != nil {
 		return nil, err
 	}

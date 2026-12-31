@@ -27,15 +27,15 @@ vi.mock('@/stores/app', () => ({
 }))
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
-  return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
+  return { ...actual, useI18n: () => ({ t: (key: string) => key, te: (key: string) => key.startsWith('redeem.errors.REDEEM_CODE_') }) }
 })
 
-async function submitCode() {
+async function submitCode(code = ' REDEEM-CODE ') {
   const wrapper = mount(RedeemView, {
     global: { stubs: { AppLayout: { template: '<div><slot /></div>' }, Icon: true } },
   })
   await flushPromises()
-  await wrapper.get('input#code').setValue(' REDEEM-CODE ')
+  await wrapper.get('input#code').setValue(code)
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   return wrapper
@@ -223,12 +223,35 @@ describe('RedeemView refresh after redemption', () => {
     wrapper.unmount()
   })
 
-  it('keeps the code and reports failure when the redemption request itself fails', async () => {
-    redeem.mockRejectedValue({ response: { data: { detail: 'Invalid code' } } })
+  it('redeems a Chinese code as typed and omits private notes from history', async () => {
+    getHistory.mockResolvedValue({ items: [{
+      id: 1, code: '新年快乐', type: 'balance', value: 8.88, notes: 'Private memo', used_at: '2026-03-08T00:00:00Z'
+    }], total: 1 })
+    const wrapper = await submitCode(' 新年快乐 ')
+    expect(redeem).toHaveBeenCalledWith('新年快乐')
+    expect(wrapper.text()).toContain('新年快乐')
+    expect(wrapper.text()).not.toContain('新年快乐...')
+    expect(wrapper.text()).not.toContain('Private memo')
+    wrapper.unmount()
+  })
+
+  it.each(['REDEEM_CODE_ALREADY_CLAIMED', 'REDEEM_CODE_EXHAUSTED', 'REDEEM_CODE_USED', 'REDEEM_CODE_EXPIRED'])(
+    'explains %s without showing server details', async reason => {
+      redeem.mockRejectedValue({ reason, message: 'Internal details' })
+      const wrapper = await submitCode()
+      expect(wrapper.text()).toContain(`redeem.errors.${reason}`)
+      expect(wrapper.text()).not.toContain('Internal details')
+      wrapper.unmount()
+    }
+  )
+
+  it('keeps the code and reports failure without exposing unknown error details', async () => {
+    redeem.mockRejectedValue({ response: { data: { detail: 'Internal details' } } })
     const wrapper = await submitCode()
 
     expect(showError).toHaveBeenCalledWith('redeem.redeemFailed')
-    expect(wrapper.text()).toContain('Invalid code')
+    expect(wrapper.text()).toContain('redeem.failedToRedeem')
+    expect(wrapper.text()).not.toContain('Internal details')
     expect(wrapper.text()).not.toContain('Code applied')
     expect((wrapper.get('input#code').element as HTMLInputElement).value).toBe(' REDEEM-CODE ')
     expect(refreshUser).not.toHaveBeenCalled()

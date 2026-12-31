@@ -6,6 +6,7 @@
 import { apiClient } from '../client'
 import type {
   RedeemCode,
+  RedeemCodeUsage,
   GenerateRedeemCodesRequest,
   BatchUpdateRedeemCodeFields,
   RedeemCodeType,
@@ -89,7 +90,39 @@ export async function generate(
     payload.expires_in_days = expiresInDays
   }
 
+  return generateCodes(payload)
+}
+
+export function generateCustomBalance(
+  code: string,
+  value: number,
+  maxUses: number,
+  expiresInDays?: number
+): Promise<RedeemCode[]> {
+  return generateCodes({
+    type: 'balance',
+    count: 1,
+    code,
+    value,
+    max_uses: maxUses,
+    expires_in_days: expiresInDays
+  })
+}
+
+async function generateCodes(payload: GenerateRedeemCodesRequest): Promise<RedeemCode[]> {
   const { data } = await apiClient.post<RedeemCode[]>('/admin/redeem-codes/generate', payload)
+  return data
+}
+
+export async function getUsages(
+  id: number,
+  page = 1,
+  pageSize = 20
+): Promise<PaginatedResponse<RedeemCodeUsage>> {
+  const { data } = await apiClient.get<PaginatedResponse<RedeemCodeUsage>>(
+    `/admin/redeem-codes/${id}/usages`,
+    { params: { page, page_size: pageSize } }
+  )
   return data
 }
 
@@ -195,6 +228,8 @@ export const redeemAPI = {
   list,
   getById,
   generate,
+  generateCustomBalance,
+  getUsages,
   delete: deleteCode,
   batchDelete,
   batchUpdate,
