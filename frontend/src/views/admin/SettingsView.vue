@@ -7401,23 +7401,6 @@
           </div>
         </div>
 
-        <div class="card flex items-center justify-between gap-5 px-6 py-5">
-          <div>
-            <label for="creation-workbench-enabled" class="font-serif text-lg text-gray-950 dark:text-white">
-              {{ t('workbench.title') }}
-            </label>
-            <p id="creation-workbench-hint" class="mt-1 text-sm leading-6 text-gray-500 dark:text-gray-400">
-              {{ t('workbench.setting') }}
-            </p>
-          </div>
-          <Toggle
-            id="creation-workbench-enabled"
-            v-model="form.creation_workbench_enabled"
-            aria-describedby="creation-workbench-hint"
-            :disabled="saving"
-          />
-        </div>
-
         <div class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 class="text-lg font-serif font-normal text-gray-950 dark:text-white">
@@ -9890,7 +9873,6 @@ type SettingsForm = Omit<
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
   channel_monitor_hide_user_ranking: boolean;
-  creation_workbench_enabled: boolean;
   smtp_password: string;
   turnstile_secret_key: string;
   tencent_captcha_app_secret_key: string;
@@ -10238,7 +10220,6 @@ const form = reactive<SettingsForm>({
   subscription_enabled: true,
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
-  creation_workbench_enabled: false,
   model_plaza_require_auth: false,
   model_plaza_description: '',
   // Plugin management menu visibility; plugin runtime is unaffected.
@@ -11297,13 +11278,11 @@ function rememberSecuritySwitches() {
   }
 }
 
-let savedWorkbenchEnabled = false;
 async function loadSettings() {
   loading.value = true;
   loadFailed.value = false;
   try {
     const settings = await adminAPI.settings.getSettings();
-    savedWorkbenchEnabled = settings.creation_workbench_enabled === true;
     settings.payment_load_balance_strategy =
       settings.payment_load_balance_strategy || "round-robin";
     // Only assign non-null values from backend (null means unconfigured, keep defaults)
@@ -12106,7 +12085,6 @@ async function saveSettings() {
       subscription_enabled: form.subscription_enabled,
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
-      creation_workbench_enabled: form.creation_workbench_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,
       model_plaza_description: form.model_plaza_description,
       plugin_management_enabled: form.plugin_management_enabled,
@@ -12164,7 +12142,6 @@ async function saveSettings() {
       adminAPI.settings.updateSettings(payload),
     );
     if (owner !== adminSettingsStore.generation) return;
-    savedWorkbenchEnabled = updated.creation_workbench_enabled === true;
     if (typeof updated.gateway_adaptive_scheduling_enabled === "boolean") {
       adminSettingsStore.setGatewayAdaptiveSchedulingEnabled(updated.gateway_adaptive_scheduling_enabled);
     }
@@ -12268,7 +12245,6 @@ async function saveSettings() {
       appStore.showSuccess(t("admin.settings.settingsSaved"));
     }
   } catch (error: unknown) {
-    form.creation_workbench_enabled = savedWorkbenchEnabled;
     // 用户取消 step-up 验证：静默返回，不弹错误
     if (isStepUpCancelled(error)) {
       return;

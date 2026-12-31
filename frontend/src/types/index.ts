@@ -298,7 +298,6 @@ export interface PublicSettings {
   /** Mirrors payment config BALANCE_PAYMENT_DISABLED; true = balance top-up closed (subscription-only site). */
   payment_balance_disabled: boolean
   model_plaza_enabled: boolean
-  creation_workbench_enabled?: boolean
   model_plaza_require_auth: boolean
   model_plaza_show_official_pricing: boolean
   plugin_management_enabled: boolean
@@ -1896,8 +1895,6 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
-  source?: string
-  workbench_job_id?: string
   id: number
   user_id: number
   api_key_id: number
@@ -2380,8 +2377,6 @@ export interface UserErrorListParams {
 }
 
 export interface UsageQueryParams {
-  source?: 'workbench'
-  workbench_job_id?: string
   page?: number
   page_size?: number
   api_key_id?: number

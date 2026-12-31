@@ -32,20 +32,6 @@
         </div>
       </div>
 
-      <RouterLink
-        v-if="user && showCreations"
-        to="/profile/creations"
-        class="card flex items-center gap-4 p-5 transition-colors hover:border-primary-300 dark:hover:border-primary-700"
-      >
-        <span class="rounded-xl bg-primary-100 p-3 text-primary-700 dark:bg-primary-950 dark:text-primary-300">
-          <Icon name="sparkles" size="lg" />
-        </span>
-        <span class="flex-1">
-          <span class="block font-serif text-lg text-gray-950 dark:text-dark-50">{{ t('workbench.history') }}</span>
-          <span class="text-sm text-gray-600 dark:text-dark-300">{{ t('workbench.manage') }}</span>
-        </span>
-        <Icon name="chevronRight" class="text-gray-400" />
-      </RouterLink>
       <ProfilePasswordForm />
 
       <ProfileBalanceNotifyCard
@@ -64,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -74,7 +60,6 @@ import ProfilePasswordForm from '@/components/user/profile/ProfilePasswordForm.v
 import ProfileTotpCard from '@/components/user/profile/ProfileTotpCard.vue'
 import ProfilePasskeyCard from '@/components/user/profile/ProfilePasskeyCard.vue'
 import { isWeChatWebOAuthEnabled } from '@/api/auth'
-import { workbenchAPI } from '@/api/workbench'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
@@ -82,25 +67,6 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
-const showCreations = ref(false)
-const workbenchEnabled = ref<boolean>()
-watch([() => authStore.sessionIdentity, workbenchEnabled], async (_, __, onCleanup) => {
-  showCreations.value = false
-  if (!user.value || workbenchEnabled.value === undefined) return
-  if (workbenchEnabled.value) {
-    showCreations.value = true
-    return
-  }
-  let current = true
-  onCleanup(() => { current = false })
-  try {
-    const status = await workbenchAPI(authStore.sessionSignal()).status()
-    if (current) showCreations.value = status.has_content
-  } catch {
-    // The optional history link must not interfere with account settings.
-  }
-})
-
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)
 const systemDefaultThreshold = ref(0)
@@ -123,7 +89,6 @@ onMounted(async () => {
       if (!settings) {
         return
       }
-      workbenchEnabled.value = settings.creation_workbench_enabled === true
       contactInfo.value = settings.contact_info || ''
       balanceLowNotifyEnabled.value = settings.balance_low_notify_enabled ?? false
       systemDefaultThreshold.value = settings.balance_low_notify_threshold ?? 0

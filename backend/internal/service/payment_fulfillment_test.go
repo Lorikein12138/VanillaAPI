@@ -1481,6 +1481,7 @@ func TestActualPaymentPreciseCreditQuote(t *testing.T) {
 		{"small original", "0.03", "0.10", "0.14", "0", "bonus", 0, 0, 0, .01, 0},
 		{"small final", "0.10", "0.03", "0.14", "0", "bonus", 0, .01, 0, 0, 0},
 		{"rounded upward fee", "5.10", "5.11", "1", "0", "bonus", 2, 5, 0, 5.00, 0},
+		{"half-cent bonus", "5.03", "5.05", "1", "10", "bonus", 0, 5.53, .50, 5.56, .51},
 		{"bonus", "5.03", "9.99", "0.14", "50", "bonus", 0, 1.05, .35, 2.10, .70},
 		{"discount", "5.00", "5.01", "1", "20", "discount", 0, 6.25, 1.25, 6.26, 1.25},
 	} {

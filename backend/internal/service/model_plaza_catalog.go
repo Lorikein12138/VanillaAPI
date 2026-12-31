@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
@@ -142,7 +143,8 @@ func plazaAccountModelPatterns(account *Account, requestPlatform string) []strin
 	}
 
 	raw := account.Credentials["model_mapping"]
-	if keys := accountModelAllowlistIdentityKeys(raw); len(keys) > 0 {
+	if keys := appendAccountModelMappingKeys(nil, raw); len(keys) > 0 {
+		slices.SortFunc(keys, compareAccountModelKeys)
 		return plazaSourceKeys(keys, crossPlatform)
 	}
 	if plazaRawMappingPresent(raw) {

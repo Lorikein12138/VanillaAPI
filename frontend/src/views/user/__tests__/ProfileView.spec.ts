@@ -1,9 +1,6 @@
-import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProfileView from '@/views/user/ProfileView.vue'
-
-const status = vi.hoisted(() => vi.fn())
-vi.mock('@/api/workbench', () => ({ workbenchAPI: () => ({ status }) }))
 
 const {
   fetchPublicSettingsMock,
@@ -13,7 +10,6 @@ const {
   fetchPublicSettingsMock: vi.fn(),
   refreshUserMock: vi.fn(),
   authState: {
-    sessionSignal: () => new AbortController().signal,
     user: null as Record<string, unknown> | null,
     refreshUser: vi.fn()
   }
@@ -45,7 +41,6 @@ vi.mock('vue-i18n', async (importOriginal) => {
 
 describe('ProfileView', () => {
   beforeEach(() => {
-    status.mockReset().mockResolvedValue({ has_content: false })
     refreshUserMock.mockReset()
     fetchPublicSettingsMock.mockReset()
     refreshUserMock.mockResolvedValue(undefined)
@@ -78,30 +73,11 @@ describe('ProfileView', () => {
     })
   })
 
-  it.each([
-    [true, false, true],
-    [false, true, true],
-    [false, false, false]
-  ])('checks studio status only when disabled (enabled=%s, content=%s)', async (enabled, hasContent, visible) => {
-    fetchPublicSettingsMock.mockResolvedValue({ creation_workbench_enabled: enabled })
-    status.mockResolvedValue({ has_content: hasContent })
-    const wrapper = mount(ProfileView, { global: { stubs: {
-      RouterLink: RouterLinkStub, AppLayout: { template: '<div><slot /></div>' },
-      ProfileInfoCard: true, ProfileBalanceNotifyCard: true, ProfilePasswordForm: true,
-      ProfileTotpCard: true, ProfilePasskeyCard: true, Icon: true
-    } } })
-    await flushPromises()
-    expect(status).toHaveBeenCalledTimes(enabled ? 0 : 1)
-    expect(wrapper.findAllComponents(RouterLinkStub).some(link => link.props('to') === '/profile/creations')).toBe(visible)
-    wrapper.unmount()
-  })
-
   it('renders the simplified single-column profile shell without separate stat cards', async () => {
     const wrapper = mount(ProfileView, {
       global: {
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
-          RouterLink: RouterLinkStub,
           StatCard: { template: '<div class="stat-card" />' },
           ProfileInfoCard: { template: '<div data-testid="profile-info-card" />' },
           ProfileBalanceNotifyCard: { template: '<div data-testid="profile-balance-notify-card" />' },

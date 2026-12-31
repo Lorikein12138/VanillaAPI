@@ -31,11 +31,10 @@ var (
 )
 
 type openAIResponsesRejectedFieldRetryState struct {
-	mu                 sync.Mutex
-	budget             *openAIResponsesRejectedFieldRetryBudget
-	initialBody        []byte
-	workbenchMaxOutput int64
-	seenBodyHashes     map[[sha256.Size]byte]struct{}
+	mu             sync.Mutex
+	budget         *openAIResponsesRejectedFieldRetryBudget
+	initialBody    []byte
+	seenBodyHashes map[[sha256.Size]byte]struct{}
 }
 
 type openAIResponsesRejectedFieldRetryBudget struct {
@@ -62,13 +61,7 @@ func openAIResponsesRejectedFieldRetryStateForRequest(c *gin.Context, initialBod
 			c.Set(openAIResponsesRejectedFieldRetryBudgetContextKey, budget)
 		}
 	}
-	state := newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody, budget)
-	if c != nil && c.Request != nil {
-		if key, _ := c.Request.Context().Value(workbenchPrincipalKey{}).(*APIKey); key != nil && key.WorkbenchJobID != "" {
-			state.workbenchMaxOutput = gjson.GetBytes(initialBody, "max_output_tokens").Int()
-		}
-	}
-	return state
+	return newOpenAIResponsesRejectedFieldRetryStateWithBudget(initialBody, budget)
 }
 
 func newOpenAIResponsesRejectedFieldRetryState(initialBody []byte) *openAIResponsesRejectedFieldRetryState {
@@ -93,14 +86,6 @@ func (s *openAIResponsesRejectedFieldRetryState) ensureInitialHashLocked() {
 func (s *openAIResponsesRejectedFieldRetryState) Allow(nextBody []byte) bool {
 	if s == nil || s.budget == nil || len(nextBody) == 0 {
 		return false
-	}
-	// A compatibility retry must not remove or expand the output limit the
-	// workbench used for its signed wallet authorization.
-	if s.workbenchMaxOutput > 0 {
-		cap := gjson.GetBytes(nextBody, "max_output_tokens")
-		if cap.Type != gjson.Number || cap.Int() <= 0 || cap.Int() > s.workbenchMaxOutput {
-			return false
-		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

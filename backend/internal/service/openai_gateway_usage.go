@@ -737,11 +737,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		DurableMediaTask:           result.AudioGeneration || result.VideoQuote != nil,
 	}, s.billingDeps(), s.usageBillingRepo)
 
-	if apiKey.WorkbenchJobID != "" {
-		// The billing transaction also persists workbench usage, including
-		// recovered media tasks. No independent best-effort write is needed.
-		return billingErr
-	}
 	if billingErr != nil {
 		if result.AudioDurationMS > 0 || result.VideoQuote != nil {
 			return billingErr

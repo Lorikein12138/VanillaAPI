@@ -338,7 +338,6 @@ type SystemSettings struct {
 
 	// Model Plaza feature (public group/model pricing showcase)
 	ModelPlazaEnabled             bool   `json:"model_plaza_enabled"`
-	CreationWorkbenchEnabled      bool   `json:"creation_workbench_enabled"`
 	ModelPlazaShowOfficialPricing bool   `json:"model_plaza_show_official_pricing"`
 	SiteDisplayCurrency           string `json:"site_display_currency"`
 	ModelPlazaRequireAuth         bool   `json:"model_plaza_require_auth"`
@@ -458,7 +457,6 @@ type PublicSettings struct {
 	SubscriptionEnabled bool `json:"subscription_enabled"`
 
 	ModelPlazaEnabled             bool   `json:"model_plaza_enabled"`
-	CreationWorkbenchEnabled      bool   `json:"creation_workbench_enabled"`
 	ModelPlazaShowOfficialPricing bool   `json:"model_plaza_show_official_pricing"`
 	SiteDisplayCurrency           string `json:"site_display_currency"`
 	ModelPlazaRequireAuth         bool   `json:"model_plaza_require_auth"`

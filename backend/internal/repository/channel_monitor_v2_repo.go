@@ -200,7 +200,7 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 		}
 	}
 	groupIDs := configuredChannelMonitorV2GroupIDs(catalogFilter, cfg)
-	if channelMonitorV2GroupScopeMode(cfg) == "all" && !catalogFilter.RestrictGroups {
+	if cfg.EffectiveGroupScopeMode() == "all" && !catalogFilter.RestrictGroups {
 		groupIDs, err = r.listUndeletedGroupIDs(ctx)
 		if err != nil {
 			return nil, err
@@ -427,7 +427,7 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 	seedGroupIDs := configuredChannelMonitorV2GroupIDs(filter, cfg)
 	// In all mode, load every existing group, including inactive groups, so a
 	// zero-traffic group remains selectable and can be seeded into the matrix.
-	if channelMonitorV2GroupScopeMode(cfg) == "all" && len(seedGroupIDs) == 0 && !filter.RestrictGroups &&
+	if cfg.EffectiveGroupScopeMode() == "all" && len(seedGroupIDs) == 0 && !filter.RestrictGroups &&
 		(groupBy == service.ChannelMonitorV2GroupByPlatformGroup || groupBy == service.ChannelMonitorV2GroupByPlatformGroupModel) {
 		allIDs, loadErr := r.listUndeletedGroupIDs(ctx)
 		if loadErr != nil {
@@ -567,7 +567,7 @@ func seedChannelMonitorV2MatrixAccumulators(filter service.ChannelMonitorV2Filte
 	groupIDs := []int64{0}
 	if needsGroup {
 		groupIDs = configuredChannelMonitorV2GroupIDs(filter, cfg)
-		if len(groupIDs) == 0 && channelMonitorV2GroupScopeMode(cfg) == "all" && !filter.RestrictGroups {
+		if len(groupIDs) == 0 && cfg.EffectiveGroupScopeMode() == "all" && !filter.RestrictGroups {
 			// An all-scope caller uses every existing group discovered for this query.
 			for id := range groupInfo {
 				groupIDs = append(groupIDs, id)
@@ -645,65 +645,16 @@ func channelMonitorV2CatalogFilter(filter service.ChannelMonitorV2Filter) servic
 }
 
 func configuredChannelMonitorV2GroupIDs(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) []int64 {
-	groups, empty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	groups, empty := filter.ScopedGroupIDs(cfg)
 	if empty {
 		return []int64{}
 	}
 	return groups
 }
 
-func channelMonitorV2ScopedGroupIDs(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) ([]int64, bool) {
-	groups := []int64(nil)
-	constrained := false
-	if channelMonitorV2GroupScopeMode(cfg) == "selected" {
-		groups = append([]int64{}, cfg.GroupIDs...)
-		constrained = true
-	}
-	if filter.RestrictGroups {
-		if constrained {
-			groups = intersectInt64(groups, filter.AllowedGroupIDs)
-		} else {
-			groups = append([]int64(nil), filter.AllowedGroupIDs...)
-		}
-		constrained = true
-		if len(groups) == 0 {
-			return nil, true
-		}
-	}
-	if len(filter.GroupIDs) > 0 {
-		if constrained {
-			groups = intersectInt64(groups, filter.GroupIDs)
-		} else {
-			groups = append([]int64(nil), filter.GroupIDs...)
-		}
-		constrained = true
-		if len(groups) == 0 {
-			return nil, true
-		}
-	}
-	if constrained && len(groups) == 0 {
-		return nil, true
-	}
-	return groups, false
-}
-
 func channelMonitorV2RestrictedGroupScopeEmpty(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) bool {
-	_, empty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	_, empty := filter.ScopedGroupIDs(cfg)
 	return empty
-}
-
-func channelMonitorV2GroupScopeMode(cfg service.ChannelMonitorV2Config) string {
-	switch strings.ToLower(strings.TrimSpace(cfg.GroupScopeMode)) {
-	case "selected":
-		return "selected"
-	case "all":
-		return "all"
-	default:
-		if len(cfg.GroupIDs) > 0 {
-			return "selected"
-		}
-		return "all"
-	}
 }
 
 type channelMonitorV2GroupInfo struct {
@@ -890,7 +841,7 @@ func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filte
 	} else {
 		conditions = append(conditions, "FALSE")
 	}
-	groups, groupScopeEmpty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	groups, groupScopeEmpty := filter.ScopedGroupIDs(cfg)
 	if groupScopeEmpty {
 		conditions = append(conditions, "FALSE")
 	} else if len(groups) > 0 {
@@ -1301,7 +1252,7 @@ func channelMonitorV2Where(filter service.ChannelMonitorV2Filter, cfg service.Ch
 	} else {
 		conditions = append(conditions, "FALSE")
 	}
-	groups, groupScopeEmpty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	groups, groupScopeEmpty := filter.ScopedGroupIDs(cfg)
 	if groupScopeEmpty {
 		conditions = append(conditions, "FALSE")
 	} else if len(groups) > 0 {
@@ -1430,20 +1381,6 @@ func containsString(values []string, target string) bool {
 		}
 	}
 	return false
-}
-
-func intersectInt64(a, b []int64) []int64 {
-	set := map[int64]struct{}{}
-	for _, v := range b {
-		set[v] = struct{}{}
-	}
-	out := []int64{}
-	for _, v := range a {
-		if _, ok := set[v]; ok {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 // shiftSQLPlaceholders shifts existing positional placeholders by offset.

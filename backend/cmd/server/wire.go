@@ -162,7 +162,6 @@ func provideCleanup(
 	refusal *upstreamrefusal.Service,
 ) func() {
 	return provideAppLifecycle(
-		nil,
 		ticketWorker,
 		entClient,
 		rdb,
@@ -227,7 +226,6 @@ func provideCleanup(
 }
 
 func provideAppLifecycle(
-	workbench *service.WorkbenchService,
 	ticketWorker *service.TicketWorker,
 	entClient *ent.Client,
 	rdb *redis.Client,
@@ -322,11 +320,6 @@ func provideAppLifecycle(
 				audioTasks.Stop()
 			}
 			return nil
-		}},
-		{"Workbench", func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			return workbench.Stop(ctx)
 		}},
 		{"TicketWorker", func() error {
 			if ticketWorker != nil {

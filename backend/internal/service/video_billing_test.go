@@ -121,6 +121,27 @@ func TestLookupVideoBillingResolutionReportsUnknownTiers(t *testing.T) {
 	require.Equal(t, VideoBillingResolution1080P, NormalizeVideoBillingResolutionOrDefault("full_hd"))
 }
 
+func TestVideoFlatPricesAndModelOverrides(t *testing.T) {
+	group := &Group{
+		VideoPrice480P: new(.1), VideoPrice720P: new(.2), VideoPrice768P: new(.3),
+		VideoPrice960P: new(.4), VideoPrice1080P: new(.5), VideoPrice1440P: new(0.0),
+		VideoModelPrices: map[string]map[string]float64{
+			VideoPriceFamilyGrokImagineVideo: {"768p": 0, "960p": .9},
+		},
+	}
+	config := group.VideoPriceConfig()
+	billing := &BillingService{}
+	for tier, flat := range map[string]float64{"480p": .1, "720p": .2, "768p": .3, "960p": .4, "1080p": .5, "1440p": 0, "unknown": .1} {
+		require.Equal(t, flat, *group.GetVideoPrice(tier), tier)
+		require.Equal(t, flat, billing.getVideoUnitPrice(VideoPriceFamilyGrokImagineVideo15, tier, config), tier)
+	}
+	for tier, price := range map[string]float64{"768p": 0, "960p": .9, "1080p": .5} {
+		require.Equal(t, price, *group.GetVideoPriceForModel(VideoPriceFamilyGrokImagineVideo, tier), tier)
+		require.Equal(t, price, billing.getVideoUnitPrice(VideoPriceFamilyGrokImagineVideo, tier, config), tier)
+	}
+	require.Nil(t, group.GetVideoPriceForModel(VideoPriceFamilyGrokImagineVideo, "2160p"))
+}
+
 func TestVideoModelPriceMissingTierFallsBackToFlatTierPrice(t *testing.T) {
 	t.Parallel()
 	flat720P := 0.7

@@ -15,7 +15,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 type userUsageFilters struct {
@@ -217,21 +216,7 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 		endPtr = &endTime
 	}
 
-	source := strings.TrimSpace(c.Query("source"))
-	jobID := strings.TrimSpace(c.Query("workbench_job_id"))
-	if jobID != "" {
-		id, err := uuid.Parse(jobID)
-		if err != nil || id == uuid.Nil || id.String() != jobID || source != "workbench" {
-			response.BadRequest(c, "Invalid workbench_job_id")
-			return nil, false
-		}
-	}
-	if source != "" && source != "workbench" {
-		response.BadRequest(c, "Invalid source")
-		return nil, false
-	}
-	workbenchAllTime := source == "workbench" && strings.HasSuffix(c.Request.URL.Path, "/usage/stats") && c.Query("period") == ""
-	if requireRange && !workbenchAllTime {
+	if requireRange {
 		if startPtr == nil {
 			switch c.DefaultQuery("period", "") {
 			case "today":
@@ -258,8 +243,6 @@ func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) 
 	return &userUsageFilters{
 		Filters: usagestats.UsageLogFilters{
 			UserID:             subject.UserID,
-			Source:             source,
-			WorkbenchJobID:     jobID,
 			APIKeyID:           apiKeyID,
 			GroupID:            groupID,
 			Model:              strings.TrimSpace(c.Query("model")),

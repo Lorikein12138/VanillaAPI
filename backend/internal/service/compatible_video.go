@@ -338,7 +338,6 @@ func (s *OpenAIGatewayService) ForwardCompatibleVideo(ctx context.Context, c *gi
 	if err != nil {
 		return nil, err
 	}
-	setWorkbenchMediaOrigin(ctx, base)
 	key := strings.TrimSpace(account.GetCredential("api_key"))
 	if key == "" {
 		return nil, errVideoConflict

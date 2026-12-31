@@ -90,13 +90,6 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		return nil, err
 	}
 
-	for i, cmd := range cmds {
-		if applied[i] {
-			if err := settleWorkbench(ctx, tx, cmd); err != nil {
-				return nil, err
-			}
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -374,9 +367,6 @@ func applyUsageBillingBatchBalance(ctx context.Context, tx *sql.Tx, userID int64
 	for _, i := range group.indexes {
 		cost := usageBillingAmount(cmds[i].BalanceCost)
 		sufficient := running.GreaterThanOrEqual(cost)
-		if !sufficient && cmds[i].WorkbenchJobID != "" {
-			return service.ErrInsufficientBalance
-		}
 		running = running.Sub(cost)
 		balance := running.InexactFloat64()
 		outcomes[i].Result.NewBalance = &balance

@@ -216,7 +216,6 @@ func (s *AudioTaskService) CreateMedia(ctx context.Context, c *gin.Context, in *
 	if err != nil {
 		return nil, err
 	}
-	setWorkbenchMediaOrigin(ctx, base)
 	path := in.UpstreamEndpoint
 	switch path {
 	case SpeechPath:

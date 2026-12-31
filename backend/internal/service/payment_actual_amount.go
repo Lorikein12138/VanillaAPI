@@ -138,7 +138,7 @@ func calculateActualRechargeQuote(order *dbent.PaymentOrder, gross decimal.Decim
 		total := base.Mul(hundred).Mul(multiplier).Div(hundred.Sub(percent)).Round(2)
 		return total.InexactFloat64(), total.Sub(paidCredit).InexactFloat64(), nil
 	}
-	bonus := paidCredit.Mul(percent).Div(hundred).Round(2)
+	bonus := rechargeBonusAmount(paidCredit, percent)
 	return paidCredit.Add(bonus).InexactFloat64(), bonus.InexactFloat64(), nil
 }
 

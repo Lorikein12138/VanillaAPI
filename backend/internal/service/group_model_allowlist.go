@@ -3,7 +3,6 @@ package service
 import (
 	"encoding/json"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
@@ -29,7 +28,7 @@ func GroupModelAllowlistFromDomain(cfg domain.GroupModelAllowlist) GroupModelAll
 }
 
 // BuildAccountModelAllowlistUnion builds a deterministic union from raw
-// credentials.model_mapping identity entries. Account health and scheduling
+// credentials.model_mapping entries. Account health and scheduling
 // state do not affect whether an account contributes its declared models.
 func BuildAccountModelAllowlistUnion(accounts []Account) []string {
 	models, _ := buildAccountModelAllowlistUnion(accounts)
@@ -37,7 +36,7 @@ func BuildAccountModelAllowlistUnion(accounts []Account) []string {
 }
 
 // CountAccountModelAllowlistSources returns the number of accounts that
-// contribute at least one identity entry to the allowlist union.
+// contribute at least one valid mapping to the allowlist union.
 func CountAccountModelAllowlistSources(accounts []Account) int {
 	_, count := buildAccountModelAllowlistUnion(accounts)
 	return count
@@ -47,22 +46,14 @@ func buildAccountModelAllowlistUnion(accounts []Account) ([]string, int) {
 	allModels := make([]string, 0)
 	sourceCount := 0
 	for i := range accounts {
-		keys := accountModelAllowlistIdentityKeys(accounts[i].Credentials["model_mapping"])
-		if len(keys) == 0 {
-			continue
+		before := len(allModels)
+		allModels = appendAccountModelMappingKeys(allModels, accounts[i].Credentials["model_mapping"])
+		if len(allModels) > before {
+			sourceCount++
 		}
-		sourceCount++
-		allModels = append(allModels, keys...)
 	}
 
-	sort.Slice(allModels, func(i, j int) bool {
-		lowerI := strings.ToLower(allModels[i])
-		lowerJ := strings.ToLower(allModels[j])
-		if lowerI != lowerJ {
-			return lowerI < lowerJ
-		}
-		return allModels[i] < allModels[j]
-	})
+	slices.SortFunc(allModels, compareAccountModelKeys)
 	models := make([]string, 0, len(allModels))
 	lastLower := ""
 	for _, model := range allModels {
@@ -76,7 +67,14 @@ func buildAccountModelAllowlistUnion(accounts []Account) ([]string, int) {
 	return models, sourceCount
 }
 
-func accountModelAllowlistIdentityKeys(raw any) []string {
+func compareAccountModelKeys(a, b string) int {
+	if cmp := strings.Compare(strings.ToLower(a), strings.ToLower(b)); cmp != 0 {
+		return cmp
+	}
+	return strings.Compare(a, b)
+}
+
+func appendAccountModelMappingKeys(keys []string, raw any) []string {
 	var mappings map[string]any
 	switch value := raw.(type) {
 	case map[string]any:
@@ -88,20 +86,20 @@ func accountModelAllowlistIdentityKeys(raw any) []string {
 		}
 	case json.RawMessage:
 		if err := json.Unmarshal(value, &mappings); err != nil {
-			return nil
+			return keys
 		}
 	case []byte:
 		if err := json.Unmarshal(value, &mappings); err != nil {
-			return nil
+			return keys
 		}
 	default:
-		return nil
+		return keys
 	}
 	if mappings == nil {
-		return nil
+		return keys
 	}
 
-	keys := make([]string, 0, len(mappings))
+	keys = slices.Grow(keys, len(mappings))
 	for key, rawModel := range mappings {
 		model, ok := rawModel.(string)
 		if !ok {
@@ -114,14 +112,6 @@ func accountModelAllowlistIdentityKeys(raw any) []string {
 		}
 		keys = append(keys, key)
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		lowerI := strings.ToLower(keys[i])
-		lowerJ := strings.ToLower(keys[j])
-		if lowerI != lowerJ {
-			return lowerI < lowerJ
-		}
-		return keys[i] < keys[j]
-	})
 	return keys
 }
 

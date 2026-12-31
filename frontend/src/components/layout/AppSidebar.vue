@@ -516,8 +516,6 @@ const PluginIcon = {
   render: () => h(Icon, { name: 'cube' })
 }
 
-const WorkbenchIcon = { render: () => h(Icon, { name: 'sparkles' }) }
-
 const MCPIcon = {
   render: () => h(Icon, { name: 'mcp' })
 }
@@ -797,7 +795,6 @@ function buildSelfNavItems(withDashboard: boolean, publicOnly = false): NavItem[
   }
   items.push(
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon, weight: 90 },
-    { path: '/workbench', label: t('workbench.title'), icon: WorkbenchIcon, weight: 88, hideInSimpleMode: true, featureFlag: makeSidebarFlag(FeatureFlags.workbench) },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, weight: 55, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, weight: 85, hideInSimpleMode: true },
     ...channelNavItems(),

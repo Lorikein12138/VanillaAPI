@@ -57,21 +57,11 @@ describe('channel navigation', () => {
     vi.unstubAllGlobals()
   })
 
-  it.each([true, false])('limits workbench navigation to opted-in personal accounts (admin=%s)', async isAdmin => {
+  it.each([true, false])('ignores stale studio settings (admin=%s)', isAdmin => {
     auth.isAdmin = isAdmin
     auth.isSimpleMode = false
-    const links = renderLinks()
-    expect(links()).not.toContain('/workbench')
     Object.assign(app.cachedPublicSettings, { creation_workbench_enabled: true })
-    await nextTick()
-    expect(links().filter(path => path === '/workbench')).toHaveLength(1)
-    auth.isSimpleMode = true
-    await nextTick()
-    expect(links()).not.toContain('/workbench')
-    auth.isSimpleMode = false
-    auth.isAuthenticated = false
-    auth.isAdmin = false
-    await nextTick()
+    const links = renderLinks()
     expect(links()).not.toContain('/workbench')
   })
 

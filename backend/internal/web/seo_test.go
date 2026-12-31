@@ -88,7 +88,7 @@ func TestSEONoindexAndNotFound(t *testing.T) {
 	for _, path := range []string{"/login", "/dashboard", "/workbench", "/profile/creations", "/admin/settings", "/tickets", "/admin/tickets?id=1", "/custom/test", "/legal/1", "/legal/arbitrary%2Fdocument", "/model-plaza?embedded=1", "/unrecognized", "/admin/not-real", "/custom/a/b"} {
 		t.Run(path, func(t *testing.T) {
 			w := seoRequest(router, path)
-			if path == "/unrecognized" || path == "/admin/not-real" || path == "/custom/a/b" {
+			if path == "/workbench" || path == "/profile/creations" || path == "/unrecognized" || path == "/admin/not-real" || path == "/custom/a/b" {
 				assert.Equal(t, 404, w.Code)
 			} else {
 				assert.Equal(t, 200, w.Code)
@@ -100,7 +100,7 @@ func TestSEONoindexAndNotFound(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/api/unknown", "/v3", "/v3/other", "/images", "/.well-known/unknown", "/contents/generations/unknown", "/assets/missing.js", "/missing.png", "/new-gateway-endpoint"} {
+	for _, path := range []string{"/api/unknown", "/api/v1/workbench/status", "/v3", "/v3/other", "/images", "/.well-known/unknown", "/contents/generations/unknown", "/assets/missing.js", "/missing.png", "/new-gateway-endpoint"} {
 		w := seoRequest(router, path)
 		if path == "/new-gateway-endpoint" {
 			assert.Equal(t, 200, w.Code)

@@ -1908,9 +1908,6 @@ func (s *BillingService) lookupBaseModelPricingOnce(model string, pricingAt time
 		// 图片计费路径（getDefaultImagePrice / getImageUnitPrice）直接读
 		// PricingService，不受影响。
 		if litellmPricing != nil && litellmPricing.TokenPricingAbsent {
-			if isDomesticSupplementModel(model) {
-				return nil, false, fmt.Errorf("%w for model: %s", ErrModelPricingUnavailable, model)
-			}
 			litellmPricing = nil
 		}
 		if litellmPricing != nil {
@@ -2692,6 +2689,23 @@ type VideoPriceConfig struct {
 	ModelPrices map[string]map[string]float64
 }
 
+func (cfg VideoPriceConfig) flatPrice(resolution string) *float64 {
+	switch NormalizeVideoBillingResolutionOrDefault(resolution) {
+	case VideoBillingResolution720P:
+		return cfg.Price720P
+	case VideoBillingResolution768P:
+		return cfg.Price768P
+	case VideoBillingResolution960P:
+		return cfg.Price960P
+	case VideoBillingResolution1080P:
+		return cfg.Price1080P
+	case VideoBillingResolution1440P:
+		return cfg.Price1440P
+	default:
+		return cfg.Price480P
+	}
+}
+
 const (
 	defaultImageGenerationPrice = 0.134
 
@@ -2915,31 +2929,8 @@ func (s *BillingService) getVideoUnitPrice(model string, resolution string, grou
 		if price := LookupVideoModelPrice(groupConfig.ModelPrices, model, resolution); price != nil {
 			return *price
 		}
-		switch NormalizeVideoBillingResolutionOrDefault(resolution) {
-		case VideoBillingResolution480P:
-			if groupConfig.Price480P != nil {
-				return *groupConfig.Price480P
-			}
-		case VideoBillingResolution720P:
-			if groupConfig.Price720P != nil {
-				return *groupConfig.Price720P
-			}
-		case VideoBillingResolution768P:
-			if groupConfig.Price768P != nil {
-				return *groupConfig.Price768P
-			}
-		case VideoBillingResolution960P:
-			if groupConfig.Price960P != nil {
-				return *groupConfig.Price960P
-			}
-		case VideoBillingResolution1080P:
-			if groupConfig.Price1080P != nil {
-				return *groupConfig.Price1080P
-			}
-		case VideoBillingResolution1440P:
-			if groupConfig.Price1440P != nil {
-				return *groupConfig.Price1440P
-			}
+		if price := groupConfig.flatPrice(resolution); price != nil {
+			return *price
 		}
 	}
 

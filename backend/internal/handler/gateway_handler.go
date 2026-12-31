@@ -373,7 +373,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					return
 				}
 				if len(fs.FailedAccountIDs) == 0 {
-					cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, service.PlatformGemini)
+					cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, reqModel, reqModel, service.PlatformGemini, err)
 					if !cls.ModelNotFound {
 						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 					}
@@ -777,7 +777,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					return
 				}
 				if len(fs.FailedAccountIDs) == 0 {
-					cls := classifyNoAccountErrorFromGin(c, h.gatewayService, currentAPIKey, reqModel, reqModel, platform)
+					cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, currentAPIKey, reqModel, reqModel, platform, err)
 					if !cls.ModelNotFound {
 						markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
 					}
@@ -808,11 +808,19 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				default: // FailoverExhausted
 					if fs.LastFailoverErr != nil {
 						h.handleFailoverExhausted(c, fs.LastFailoverErr, platform, streamStarted)
-					} else if lastPolicyFailure.denied() {
+					} else if shouldRespondCompositePoolPolicyFailureOnSelectionError(lastPolicyFailure, err) {
 						streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
 							h.handleStreamingAwareError(cc, status, code, message, streamStarted)
 						}
 						respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
+					} else if lastPolicyFailure.isChannelRestrictionOnly() {
+						cls := classifyNoAccountErrorWithContext(c, selectionCtx, h.gatewayService, schedAPIKey, schedReqModel, reqModel, effectiveAPIKeyPlatform(c, schedAPIKey))
+						if !cls.ModelNotFound {
+							markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
+							cls.Message = "No available accounts: " + err.Error()
+						}
+						cls = customizeCompositeNoAccountResponse(c, schedAPIKey, err, cls)
+						h.handleStreamingAwareError(c, cls.Status, cls.ErrType, cls.Message, streamStarted)
 					} else {
 						h.handleFailoverExhaustedSimple(c, 502, streamStarted)
 					}
@@ -891,14 +899,18 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					if attemptPolicy.Failure.deniesPlatform() {
 						poolDenials.deny(account.Platform)
 					}
-					lastPolicyFailure = attemptPolicy.Failure
+					lastPolicyFailure = mergeCompositePoolAttemptPolicyFailure(lastPolicyFailure, attemptPolicy.Failure)
 					fs.FailedAccountIDs[account.ID] = struct{}{}
 					// 候选全部被业务限制：按 deny 原因明确终止（后续重选不再尝试）。
 					if _, ok := compositePoolSelectionRetryContext(c.Request.Context(), poolDenials); !ok {
-						streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
-							h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+						if fs.LastFailoverErr != nil {
+							h.handleFailoverExhausted(c, fs.LastFailoverErr, platform, streamStarted)
+						} else {
+							streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
+								h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+							}
+							respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
 						}
-						respondCompositePoolAttemptPolicyFailure(c, attemptPolicy.Failure, streamAwareWrite)
 						return
 					}
 					continue
@@ -2619,7 +2631,7 @@ func (h *GatewayHandler) CountTokens(c *gin.Context) {
 				return
 			}
 			reqLog.Warn("gateway.count_tokens_select_account_failed", zap.Error(err))
-			cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, parsedReq.Model, parsedReq.Model, service.PlatformAnthropic)
+			cls := classifyNoAccountSelectionErrorFromGin(c, h.gatewayService, apiKey, parsedReq.Model, parsedReq.Model, service.PlatformAnthropic, err)
 			cls = customizeCompositeNoAccountResponse(c, apiKey, err, cls)
 			if !cls.ModelNotFound {
 				markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -2977,9 +2989,6 @@ func (h *GatewayHandler) submitUsageRecordTask(parent context.Context, task serv
 		return
 	}
 	task, abandon := wrapUsageRecordTaskContext(parent, task)
-	if service.CaptureWorkbenchUsage(parent, task, abandon) {
-		return
-	}
 	if h.usageRecordWorkerPool != nil {
 		if mode := h.usageRecordWorkerPool.Submit(task); mode != service.UsageRecordSubmitModeDroppedStopped {
 			if mode.Dropped() {
@@ -3012,10 +3021,7 @@ func (h *GatewayHandler) submitMandatoryUsageRecordTask(parent context.Context, 
 	if task == nil {
 		return
 	}
-	task, abandon := wrapUsageRecordTaskContext(parent, task)
-	if service.CaptureWorkbenchUsage(parent, task, abandon) {
-		return
-	}
+	task, _ = wrapUsageRecordTaskContext(parent, task)
 	if h.usageRecordWorkerPool != nil {
 		if mode := h.usageRecordWorkerPool.Submit(task); !mode.Dropped() {
 			return

@@ -364,7 +364,6 @@ type UpdateSettingsRequest struct {
 
 	// Model Plaza feature switches + description
 	ModelPlazaEnabled             *bool   `json:"model_plaza_enabled"`
-	CreationWorkbenchEnabled      *bool   `json:"creation_workbench_enabled"`
 	ModelPlazaShowOfficialPricing *bool   `json:"model_plaza_show_official_pricing"`
 	SiteDisplayCurrency           *string `json:"site_display_currency"`
 	ModelPlazaRequireAuth         *bool   `json:"model_plaza_require_auth"`
@@ -532,9 +531,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	}
 	if req.ModelPlazaShowOfficialPricing == nil {
 		omitted[service.SettingKeyModelPlazaShowOfficialPricing] = struct{}{}
-	}
-	if req.CreationWorkbenchEnabled == nil {
-		omitted[service.SettingKeyCreationWorkbenchEnabled] = struct{}{}
 	}
 	if _, sent := sentFields[service.SettingKeySiteDisplayCurrency]; sent || req.SiteDisplayCurrency != nil {
 		if err := service.ValidateSiteDisplayCurrency(stringSetting(req.SiteDisplayCurrency, "")); err != nil {
@@ -2066,7 +2062,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			return previousSettings.SubscriptionEnabled
 		}(),
 		ModelPlazaShowOfficialPricing: boolValueOrDefault(req.ModelPlazaShowOfficialPricing, previousSettings.ModelPlazaShowOfficialPricing),
-		CreationWorkbenchEnabled:      boolValueOrDefault(req.CreationWorkbenchEnabled, previousSettings.CreationWorkbenchEnabled),
 		SiteDisplayCurrency:           stringSetting(req.SiteDisplayCurrency, previousSettings.SiteDisplayCurrency),
 		ModelPlazaEnabled: func() bool {
 			if req.ModelPlazaEnabled != nil {
@@ -2542,7 +2537,6 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SubscriptionEnabled:      updatedSettings.SubscriptionEnabled,
 
 		ModelPlazaEnabled:             updatedSettings.ModelPlazaEnabled,
-		CreationWorkbenchEnabled:      updatedSettings.CreationWorkbenchEnabled,
 		ModelPlazaShowOfficialPricing: updatedSettings.ModelPlazaShowOfficialPricing,
 		SiteDisplayCurrency:           updatedSettings.SiteDisplayCurrency,
 		ModelPlazaRequireAuth:         updatedSettings.ModelPlazaRequireAuth,

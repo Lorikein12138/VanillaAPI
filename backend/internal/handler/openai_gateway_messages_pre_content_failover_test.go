@@ -36,24 +36,26 @@ const (
 // gets the 1-based call number.
 type preContentFailoverUpstream struct {
 	service.HTTPUpstream
-	mu      sync.Mutex
-	hits    []int64
-	models  []string
-	respond func(call int) (*http.Response, error)
+	mu       sync.Mutex
+	hits     []int64
+	models   []string
+	lastBody []byte
+	respond  func(call int) (*http.Response, error)
 }
 
 func (u *preContentFailoverUpstream) Do(req *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
-	var model string
+	var body []byte
 	if req.Body != nil {
-		body, err := io.ReadAll(req.Body)
+		var err error
+		body, err = io.ReadAll(req.Body)
 		if err != nil {
 			return nil, err
 		}
-		model = gjson.GetBytes(body, "model").String()
 	}
 	u.mu.Lock()
+	u.lastBody = body
 	u.hits = append(u.hits, accountID)
-	u.models = append(u.models, model)
+	u.models = append(u.models, gjson.GetBytes(body, "model").String())
 	call := len(u.hits)
 	u.mu.Unlock()
 	return u.respond(call)

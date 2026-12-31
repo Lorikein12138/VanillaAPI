@@ -102,7 +102,6 @@ func ApplyLegacyRequestFields(requestType RequestType, fallbackStream bool, fall
 }
 
 type UsageLog struct {
-	WorkbenchJobID              string
 	AudioDurationMS             *int64
 	AudioReferenceVideo         *bool
 	VideoRequestResolution      *string

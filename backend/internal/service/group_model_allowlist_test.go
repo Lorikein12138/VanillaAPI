@@ -88,6 +88,22 @@ func TestNormalizeGroupModelAllowlist(t *testing.T) {
 	}
 }
 
+func TestAccountMappingOrderAndAllowlistDeduplication(t *testing.T) {
+	account := Account{Platform: PlatformOpenAI, Credentials: map[string]any{
+		"model_mapping": map[string]any{
+			"z": "one", "beta": "two", "Beta": "three", " a ": "four", "ignored": " ",
+		},
+	}}
+	patterns := plazaAccountModelPatterns(&account, PlatformOpenAI)
+	if want := []string{"a", "Beta", "beta", "z"}; !reflect.DeepEqual(patterns, want) {
+		t.Fatalf("plaza mapping order = %v, want %v", patterns, want)
+	}
+	models := BuildAccountModelAllowlistUnion([]Account{account})
+	if want := []string{"a", "Beta", "z"}; !reflect.DeepEqual(models, want) {
+		t.Fatalf("allowlist union = %v, want %v", models, want)
+	}
+}
+
 func TestBuildAccountModelAllowlistUnion(t *testing.T) {
 	accounts := []Account{
 		{ID: 1, Status: StatusDisabled, Schedulable: false, ErrorMessage: "unavailable", Credentials: map[string]any{

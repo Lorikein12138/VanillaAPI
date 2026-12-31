@@ -209,7 +209,6 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 
 		// Model plaza feature (default disabled; opt-in, public unless require_auth)
 		SettingKeyModelPlazaEnabled:             "false",
-		SettingKeyCreationWorkbenchEnabled:      "false",
 		SettingKeyModelPlazaShowOfficialPricing: "true",
 		SettingKeySiteDisplayCurrency:           SiteDisplayCurrencyUSD,
 		SettingKeyModelPlazaRequireAuth:         "false",
@@ -882,7 +881,6 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 
 	// Model plaza feature (default: disabled; strict true)
 	result.ModelPlazaEnabled = settings[SettingKeyModelPlazaEnabled] == "true"
-	result.CreationWorkbenchEnabled = settings[SettingKeyCreationWorkbenchEnabled] == "true"
 	result.ModelPlazaShowOfficialPricing = settings[SettingKeyModelPlazaShowOfficialPricing] != "false"
 	result.SiteDisplayCurrency = parseSiteDisplayCurrency(settings[SettingKeySiteDisplayCurrency])
 	result.ModelPlazaRequireAuth = settings[SettingKeyModelPlazaRequireAuth] == "true"

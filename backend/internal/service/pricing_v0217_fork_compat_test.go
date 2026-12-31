@@ -50,18 +50,16 @@ func TestPricingV0217ExactTiersAndStableDatedCandidates(t *testing.T) {
 	require.Nil(t, svc.GetIdentifiedModelPricing("claude-custom-thinking"))
 }
 
-func TestPricingV0217DomesticRawOverrideAndFrozenRequest(t *testing.T) {
-	f := newDomesticPricingFixture(t)
-	f.write(t, "fallback.json", []byte(`{}`))
-	f.write(t, "override.json", []byte(`{"gemini-4-argon-high":{"input_cost_per_token":0.000009,"output_cost_per_token":0.000011}}`))
-	cfg := &config.Config{Pricing: config.PricingConfig{FallbackFile: f.path("fallback.json"), OverrideFile: f.path("override.json")}}
-	svc := newDomesticPricingService(cfg)
-	svc.pricingData = domesticBuild(t, svc, `{"provider/glm-5.3-flash":{"input_cost_per_token":0.000099,"output_cost_per_token":0.000199},"gemini-4-argon-high":{"input_cost_per_token":0.000002,"output_cost_per_token":0.000003}}`)
+func TestPricingV0217RawOverrideAndFrozenRequest(t *testing.T) {
+	svc := newPricingServiceWithOverride(t, `{"gemini-4-argon-high":{"input_cost_per_token":0.000009,"output_cost_per_token":0.000011}}`)
+	data, _, err := svc.buildPricingData([]byte(`{"provider/glm-5.3-flash":{"input_cost_per_token":0.000099,"output_cost_per_token":0.000199},"gemini-4-argon-high":{"input_cost_per_token":0.000002,"output_cost_per_token":0.000003}}`))
+	require.NoError(t, err)
+	svc.pricingData = data
 	require.InDelta(t, 99e-6, svc.GetModelPricing("provider/glm-5.3-flash").InputCostPerToken, 1e-20)
 	require.InDelta(t, 99e-6, svc.GetModelPricing("glm-5.3-flash").InputCostPerToken, 1e-20)
-	require.InDelta(t, 0.37e-6, svc.GetModelPricing("glm-5.3-flashx").InputCostPerToken, 1e-20)
+	require.NotContains(t, data, "glm-5.3-flashx")
 	require.InDelta(t, 9e-6, svc.GetModelPricing("gemini-4-argon-high").InputCostPerToken, 1e-20)
-	billing := NewBillingService(cfg, svc)
+	billing := NewBillingService(&config.Config{}, svc)
 	resolver := NewModelPricingResolver(nil, billing)
 	requested, upstream := "gemini-4-argon-high", "gemini-4-argon"
 	require.NotEqual(t, requested, upstream)

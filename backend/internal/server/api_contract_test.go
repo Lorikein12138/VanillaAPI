@@ -44,6 +44,24 @@ func TestChannelMonitorV2RouteContractHasOnlyRealReads(t *testing.T) {
 	require.Contains(t, source, `config.PUT("/config"`)
 }
 
+func TestRetiredWorkbenchRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	next := func(c *gin.Context) { c.Next() }
+	serverroutes.RegisterUserRoutes(router.Group("/api/v1"), &handler.Handlers{}, next, next, nil, nil)
+	for _, route := range router.Routes() {
+		require.NotContains(t, route.Path, "/api/v1/workbench")
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/workbench/status"},
+		{http.MethodPost, "/api/v1/workbench/jobs"},
+		{http.MethodGet, "/api/v1/workbench/conversations"},
+	} {
+		status, _ := doRequest(t, router, tc.method, tc.path, "", nil)
+		require.Equal(t, http.StatusNotFound, status, "%s %s", tc.method, tc.path)
+	}
+}
+
 func TestAPIContracts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -1039,7 +1057,6 @@ func TestAPIContracts(t *testing.T) {
 					"available_channels_enabled": false,
 					"subscription_enabled": true,
 					"model_plaza_enabled": false,
-					"creation_workbench_enabled": false,
 					"model_plaza_require_auth": false,
 					"model_plaza_show_official_pricing": true,
 					"model_plaza_description": "",
@@ -1371,7 +1388,6 @@ func TestAPIContracts(t *testing.T) {
 					"available_channels_enabled": false,
 					"subscription_enabled": true,
 					"model_plaza_enabled": false,
-					"creation_workbench_enabled": false,
 					"model_plaza_require_auth": false,
 					"model_plaza_show_official_pricing": true,
 					"model_plaza_description": "",

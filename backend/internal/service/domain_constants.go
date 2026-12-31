@@ -566,8 +566,7 @@ const (
 	// SettingKeyModelPlazaEnabled is a DB-backed soft switch for the Model Plaza page
 	// (public group/model pricing showcase). When false: the plaza endpoint returns 404
 	// and the header entry is hidden. Defaults to false (opt-in feature).
-	SettingKeyModelPlazaEnabled        = "model_plaza_enabled"
-	SettingKeyCreationWorkbenchEnabled = "creation_workbench_enabled"
+	SettingKeyModelPlazaEnabled = "model_plaza_enabled"
 
 	// SettingKeyModelPlazaRequireAuth controls whether the Model Plaza page requires a
 	// logged-in user. When false the page is public and anonymous visitors see only

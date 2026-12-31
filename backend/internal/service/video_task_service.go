@@ -423,19 +423,6 @@ func (s *AudioTaskService) ObserveVideo(ctx context.Context, t *VideoTask, o Vid
 	return s.settle(ctx, current)
 }
 
-// ExceedsWorkbenchVideoLimit uses the same frozen output evidence and
-// prices as settlement. The workbench must not extend an approved wallet hold.
-func (t *AudioTask) ExceedsWorkbenchVideoLimit(authorized float64) bool {
-	v := t.Snapshot.Video
-	if t.Snapshot.WorkbenchJobID == "" || v == nil || v.Observation == nil {
-		return false
-	}
-	q, o := v.Quote, v.Observation
-	q.CompletedOutputs = o.Outputs
-	cost, err := q.CustomerCost(o.Count, o.Resolution, o.DurationSeconds)
-	return err != nil || QuantizeUsageBillingAmount(cost.ActualCost) > min(authorized, QuantizeUsageBillingAmount(q.ReservedAmount))
-}
-
 func (s *AudioTaskService) recordVideo(ctx context.Context, t *VideoTask, in *OpenAIRecordUsageInput) error {
 	v := t.Snapshot.Video
 	quote := v.Quote.withMediaOutput(v.Observation.MediaOutputTier)
@@ -665,10 +652,7 @@ func (s *AudioTaskService) reserveTaskSupplement(ctx context.Context, t *VideoTa
 	q := &v.Quote
 	// Reserve the excess only under the durable row lock. Competing observers
 	// must reuse the winning supplement without competing for the same funds.
-	if t.Snapshot.WorkbenchJobID != "" && QuantizeUsageBillingAmount(actualCost) > QuantizeUsageBillingAmount(q.ReservedAmount) {
-		return nil, ErrWorkbenchPrice
-	}
-	if delta := q.AdditionalReservationAmount(actualCost); t.Snapshot.WorkbenchJobID == "" && delta > 0 && v.Additional == nil {
+	if delta := q.AdditionalReservationAmount(actualCost); delta > 0 && v.Additional == nil {
 		cache := s.gateway.billingCacheService
 		if cache == nil {
 			return nil, ErrBillingServiceUnavailable
