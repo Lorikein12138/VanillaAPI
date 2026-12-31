@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+-r[0-9]+']
+  workflow_dispatch:
 
 concurrency:
   group: publish-ghcr-${{ github.ref }}
@@ -15,6 +16,7 @@ jobs:
     name: Publish Docker Images
     if: >-
       github.repository == 'Lorikein12138/VanillaAPI' &&
+      github.event_name == 'push' &&
       github.event.deleted == false
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -181,6 +183,59 @@ jobs:
               [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
           done
           printf '%s\n' "$IMAGE_REF" "$hub_ref" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  update-latest:
+    name: Update Latest Images
+    needs: publish-ghcr
+    if: >-
+      always() && !cancelled() && github.repository == 'Lorikein12138/VanillaAPI' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (startsWith(github.ref, 'refs/tags/') && needs.publish-ghcr.result == 'success' &&
+      needs.publish-ghcr.outputs.current == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: publish-latest-images
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - name: Promote verified release images in both registries
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          newest_ref=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" 'refs/tags/v*' |
+            awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$/ {print $2}' |
+            LC_ALL=C sort -V | tail -n 1)
+          test -n "$newest_ref"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != "$newest_ref" ]]; then
+            echo "A newer release tag owns latest."
+            exit 0
+          fi
+
+          version=${newest_ref#refs/tags/v}
+          registries=(ghcr.io/lorikein12138/vanilla-api docker.io/lorikein12138/vanilla-api)
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s\n' "$DOCKERHUB_TOKEN" | docker login docker.io --username lorikein12138 --password-stdin
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'
+          }
+          digest=$(inspect_digest "${registries[0]}:$version")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(inspect_digest "${registries[1]}:$version")" = "$digest"
+          docker buildx imagetools inspect "${registries[0]}@$digest" --raw | jq -e '
+            [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          for repo in "${registries[@]}"; do
+            docker buildx imagetools create --tag "$repo:latest" "$repo@$digest"
+            test "$(inspect_digest "$repo:latest")" = "$digest"
+            printf '%s\n' "$repo:latest $version $digest" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   publish-binaries:
     name: Publish Binaries
