@@ -24,7 +24,7 @@ func (r *historyRepo) ListByUser(_ context.Context, userID int64, limit int) ([]
 	r.userID, r.legacyLimit = userID, limit
 	return []service.RedeemCode{}, nil
 }
-func (r *historyRepo) ListByUserPaginated(_ context.Context, userID int64, params pagination.PaginationParams, codeType string) ([]service.RedeemCode, *pagination.PaginationResult, error) {
+func (r *historyRepo) ListUserRedemptions(_ context.Context, userID int64, params pagination.PaginationParams) ([]service.RedeemCode, *pagination.PaginationResult, error) {
 	r.userID, r.params = userID, params
 	return []service.RedeemCode{}, &pagination.PaginationResult{Total: 101}, nil
 }

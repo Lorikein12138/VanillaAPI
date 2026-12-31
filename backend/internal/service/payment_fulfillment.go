@@ -519,7 +519,7 @@ func validatePaymentRedeemCode(o *dbent.PaymentOrder, code *RedeemCode) error {
 	if o == nil || code == nil {
 		return errors.New("payment redeem code validation requires an order and code")
 	}
-	if code.Code != o.RechargeCode {
+	if code.MaxUses > 0 || code.Code != o.RechargeCode {
 		return fmt.Errorf("payment redeem code mismatch for order %d", o.ID)
 	}
 	if code.Type != RedeemTypeBalance {
@@ -568,7 +568,7 @@ func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, l
 		// Code already created and redeemed — just mark completed
 		return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
 	case redeemActionCreate:
-		rc := &RedeemCode{Code: o.RechargeCode, Type: RedeemTypeBalance, Value: o.Amount, Status: StatusUnused}
+		rc := &RedeemCode{InternalCredit: true, Code: o.RechargeCode, Type: RedeemTypeBalance, Value: o.Amount, Status: StatusUnused}
 		if err := s.redeemService.CreateCode(ctx, rc); err != nil {
 			return fmt.Errorf("create redeem code: %w", err)
 		}

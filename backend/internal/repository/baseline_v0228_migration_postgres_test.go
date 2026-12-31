@@ -42,12 +42,12 @@ const (
 	videoBillingMetadataMigration            = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration              = "269_video_task_ownership.sql"
 	supportTicketMessageEditsMigration       = "270_support_ticket_message_edits.sql"
-	currentMigrationCount                    = baselineV0228MigrationCount + 18 + len(workbenchMigrationNames)
+	currentMigrationCount                    = baselineV0228MigrationCount + 18 + len(projectMigrationNames)
 )
 
 // Keep both historical schemas intact, particularly the one without media
-// tables. Only the current projection may apply the workbench migrations.
-var workbenchMigrationNames = [...]string{
+// tables. Only the current projection may apply the project migrations.
+var projectMigrationNames = [...]string{
 	"271_creation_workbench.sql",
 	"272_workbench_result_recovery.sql",
 	"273_workbench_media_staging.sql",
@@ -56,6 +56,7 @@ var workbenchMigrationNames = [...]string{
 	"276_workbench_pending_inputs.sql",
 	"277_workbench_text_conversations.sql",
 	"278_remove_workbench.sql",
+	"279_shared_balance_codes.sql",
 }
 
 type baselineV0228MigrationRecord struct {
@@ -138,7 +139,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				for _, name := range names {
 					if name != baselineV0234OpsAlertSilencesMigration && name != baselineV0233ImageUsage8KMigration && name != baselineV0232ImagePrice8KMigration && name != baselineV0228OllamaCloudMonitorMigration && name != extendedMediaResolutionMigration && name != groupModelTypeMigration && name != groupDisplayPlatformMigration && name != groupDisplayPlatformIconsMigration && name != referenceImagePricingMigration &&
 						name != audioDurationPricingMigration && name != audioGenerationTasksMigration && name != channelOriginalCurrencyMigration && name != modelPlazaOriginalPriceSourceMigration && name != supportTicketMigration && name != videoRequestPriceTiersMigration &&
-						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration && name != supportTicketMessageEditsMigration && !slices.Contains(workbenchMigrationNames[:], name) {
+						name != videoGenerationTasksMigration && name != videoBillingMetadataMigration && name != videoTaskOwnershipMigration && name != supportTicketMessageEditsMigration && !slices.Contains(projectMigrationNames[:], name) {
 						data, err := dbmigrations.FS.ReadFile(name)
 						require.NoError(t, err)
 						prior[name] = &fstest.MapFile{Data: data}
@@ -164,7 +165,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				// Exercise the deployed audio-only schema, then the initial public-ID
 				// ledger, before applying the alias and source identity backfill.
 				for _, name := range names {
-					if name == baselineV0234OpsAlertSilencesMigration || name == baselineV0233ImageUsage8KMigration || name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration || name == supportTicketMessageEditsMigration || slices.Contains(workbenchMigrationNames[:], name) {
+					if name == baselineV0234OpsAlertSilencesMigration || name == baselineV0233ImageUsage8KMigration || name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration || name == supportTicketMessageEditsMigration || slices.Contains(projectMigrationNames[:], name) {
 						continue
 					}
 					data, err := dbmigrations.FS.ReadFile(name)
@@ -196,13 +197,28 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 				require.NoError(t, applyMigrationsFS(ctx, db, prior))
 				_, err = db.ExecContext(ctx, `INSERT INTO audio_generation_tasks(task_id,user_id,api_key_id,group_id,account_id,snapshot,state,duration_ms,video_protocol,video_id) VALUES('legacy-video',1,2,3,4,'{"Video":{"Protocol":"grok"}}','pending',NULL,'grok','legacy-job')`)
 				require.NoError(t, err)
+				_, err = db.ExecContext(ctx, `INSERT INTO payment_orders (user_id,amount,pay_amount,recharge_code,expires_at)
+                    VALUES (1,10,10,'order-ref',now());
+                    INSERT INTO redeem_codes (code,type,value,status) VALUES
+                    ('order-ref','balance',10,'used'), ('adjust','admin_balance',10,'used'),
+                    ('limit','admin_concurrency',1,'used'), ('PAY-genuine','balance',10,'used')`)
+				require.NoError(t, err)
 				preFinalLedger = readLedger()
 				require.Contains(t, preFinalLedger, supportTicketMigration)
 				require.NotContains(t, preFinalLedger, supportTicketMessageEditsMigration)
-				require.Len(t, preFinalLedger, currentMigrationCount-4-len(workbenchMigrationNames))
+				require.Len(t, preFinalLedger, currentMigrationCount-4-len(projectMigrationNames))
 			}
 
 			require.NoError(t, ApplyMigrations(ctx, db))
+			if upgrade {
+				var internal, visible int
+				require.NoError(t, db.QueryRowContext(ctx, `SELECT
+                    count(*) FILTER (WHERE internal_credit AND code IN ('order-ref','adjust','limit')),
+                    count(*) FILTER (WHERE NOT internal_credit AND code='PAY-genuine')
+                    FROM redeem_codes`).Scan(&internal, &visible))
+				require.Equal(t, 3, internal)
+				require.Equal(t, 1, visible)
+			}
 			after := readLedger()
 			require.Len(t, after, currentMigrationCount)
 			var userID, keyID, accountID int64
@@ -223,7 +239,7 @@ func TestPostgresBaselineV0228Migrations(t *testing.T) {
 			requireRejected(insertUsage(nil, "image", 0), "usage_logs_image_billing_size_check")
 			require.NoError(t, insertUsage(nil, "video", 0))
 			require.NoError(t, insertUsage(nil, "token", 1))
-			for _, name := range append([]string{baselineV0233ImageUsage8KMigration, baselineV0234OpsAlertSilencesMigration}, workbenchMigrationNames[:]...) {
+			for _, name := range append([]string{baselineV0233ImageUsage8KMigration, baselineV0234OpsAlertSilencesMigration}, projectMigrationNames[:]...) {
 				require.NotContains(t, oldLedger, name)
 				require.NotContains(t, preFinalLedger, name)
 				data, err := dbmigrations.FS.ReadFile(name)

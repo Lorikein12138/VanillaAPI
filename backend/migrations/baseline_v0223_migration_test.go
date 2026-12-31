@@ -37,10 +37,10 @@ const (
 	videoBillingMetadataMigration               = "268_video_billing_metadata.sql"
 	videoTaskOwnershipMigration                 = "269_video_task_ownership.sql"
 	supportTicketMessageEditsMigration          = "270_support_ticket_message_edits.sql"
-	currentMigrationCount                       = baselineV0223MigrationCount + 22 + len(workbenchMigrations)
+	currentMigrationCount                       = baselineV0223MigrationCount + 22 + len(projectMigrations)
 )
 
-var workbenchMigrations = [...]string{
+var projectMigrations = [...]string{
 	"271_creation_workbench.sql",
 	"272_workbench_result_recovery.sql",
 	"273_workbench_media_staging.sql",
@@ -49,9 +49,10 @@ var workbenchMigrations = [...]string{
 	"276_workbench_pending_inputs.sql",
 	"277_workbench_text_conversations.sql",
 	"278_remove_workbench.sql",
+	"279_shared_balance_codes.sql",
 }
 
-func isWorkbenchMigration(name string) bool { return slices.Contains(workbenchMigrations[:], name) }
+func isProjectMigration(name string) bool { return slices.Contains(projectMigrations[:], name) }
 
 func isVideoTaskMigration(name string) bool {
 	return name == videoRequestPriceTiersMigration || name == videoGenerationTasksMigration || name == videoBillingMetadataMigration || name == videoTaskOwnershipMigration
@@ -88,7 +89,7 @@ func TestBaselineV0223MigrationIdentity(t *testing.T) {
 		videoBillingMetadataMigration,
 		videoTaskOwnershipMigration,
 		supportTicketMessageEditsMigration,
-	}, workbenchMigrations[:]...), names[len(names)-22-len(workbenchMigrations):])
+	}, projectMigrations[:]...), names[len(names)-22-len(projectMigrations):])
 	data, err := FS.ReadFile(baselineV0223UltrafastMultiplierMigration)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)

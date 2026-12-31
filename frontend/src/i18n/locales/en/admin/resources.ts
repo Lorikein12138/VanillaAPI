@@ -246,6 +246,24 @@ export default {
       title: 'Redeem Code Management',
       description: 'Generate and manage redeem codes',
       generateCodes: 'Generate Codes',
+      generationMode: 'Generation mode',
+      randomMode: 'Random codes',
+      customMode: 'Custom code',
+      customPlaceholder: 'For example, HappyNewYear',
+      customHint: 'Use 1–32 letters (including Chinese characters), digits, hyphens or underscores. Codes are case-sensitive. The PAY- prefix is reserved in any case.',
+      maxUses: 'Total redemptions (1–100,000)',
+      oncePerAccount: 'Once per account',
+      maximumBalance: 'Maximum payout {amount}',
+      invalidLimitOrValue: 'Enter a positive amount and a whole number of redemptions from 1 to 100,000.',
+      viewUsages: 'Details',
+      usageTitle: 'Redemptions for “{code}”',
+      noUsages: 'No redemptions yet',
+      failedToLoadUsages: 'Failed to load redemptions. Reopen this dialog to try again.',
+      errors: {
+        REDEEM_CODE_CONFLICT: 'This code already exists. Choose another code.',
+        REDEEM_CODE_INVALID_CUSTOM: 'Check the custom code, amount and redemption limit.',
+        REDEEM_CODE_HAS_CLAIMS: 'Codes with redemptions cannot be deleted. You can disable them using Batch Update.'
+      },
       searchCodes: 'Search codes or email...',
       allTypes: 'All Types',
       allStatus: 'All Status',
@@ -254,14 +272,14 @@ export default {
       subscription: 'Subscription',
       invitation: 'Invitation',
       invitationHint: 'Invitation codes are used to restrict user registration. They are automatically marked as used after use.',
-      unused: 'Unused',
-      used: 'Used',
+      unused: 'Available',
+      used: 'Used / Exhausted',
       columns: {
         code: 'Code',
         type: 'Type',
         value: 'Value',
         status: 'Status',
-        usedBy: 'Used By',
+        usedBy: 'Used By / Redemptions',
         usedAt: 'Used At',
         createdAt: 'Created At',
         expiresAt: 'Expires At',
@@ -290,7 +308,7 @@ export default {
       deleteCodeConfirm:
         'Are you sure you want to delete this redeem code? This action cannot be undone.',
       deleteAllUnusedConfirm:
-        'Are you sure you want to delete all unused (active) redeem codes? This action cannot be undone.',
+        'Delete all unused codes? Codes with redemptions will be kept. This action cannot be undone.',
       deleteAll: 'Delete All',
       generateCodesTitle: 'Generate Redeem Codes',
       generatedSuccessfully: 'Generated Successfully',
@@ -318,10 +336,7 @@ export default {
         balance: 'Balance',
         concurrency: 'Concurrency',
         subscription: 'Subscription',
-        invitation: 'Invitation',
-        // Admin adjustment types (created when admin modifies user balance/concurrency)
-        admin_balance: 'Balance (Admin)',
-        admin_concurrency: 'Concurrency (Admin)'
+        invitation: 'Invitation'
       },
       selectGroup: 'Select Group',
       selectGroupPlaceholder: 'Choose a subscription group',
@@ -338,6 +353,8 @@ export default {
       days: ' days',
       status: {
         unused: 'Unused',
+        available: 'Still available',
+        exhausted: 'Exhausted',
         used: 'Used',
         expired: 'Expired',
         disabled: 'Disabled'

@@ -14,6 +14,7 @@ import (
 )
 
 type redeemCodeRepoStub struct {
+	SharedRedeemCodeRepository
 	codesByCode map[string]*RedeemCode
 	useCalls    []struct {
 		id     int64

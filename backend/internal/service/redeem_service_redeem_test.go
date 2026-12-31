@@ -10,6 +10,7 @@ import (
 )
 
 type redeemRejectRepo struct {
+	SharedRedeemCodeRepository
 	code      RedeemCode
 	useCalled bool
 }

@@ -123,6 +123,7 @@ func (s *proxyRepoStubForAdminList) ListWithFiltersAndAccountCount(_ context.Con
 }
 
 type redeemRepoStubForAdminList struct {
+	SharedRedeemCodeRepository
 	redeemRepoStub
 
 	listWithFiltersCalls  int

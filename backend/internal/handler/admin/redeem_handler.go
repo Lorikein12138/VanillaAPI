@@ -12,6 +12,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -34,6 +35,8 @@ func NewRedeemHandler(adminService service.AdminService, redeemService *service.
 
 // GenerateRedeemCodesRequest represents generate redeem codes request
 type GenerateRedeemCodesRequest struct {
+	Code          string     `json:"code,omitempty"`
+	MaxUses       *int       `json:"max_uses,omitempty"`
 	Count         int        `json:"count" binding:"required,min=1,max=100"`
 	Type          string     `json:"type" binding:"required,oneof=balance concurrency subscription invitation"`
 	Value         float64    `json:"value"`
@@ -127,6 +130,22 @@ func (h *RedeemHandler) GetByID(c *gin.Context) {
 	response.Success(c, dto.RedeemCodeFromServiceAdmin(code))
 }
 
+// GetUsages returns one row per recipient of a custom balance code.
+func (h *RedeemHandler) GetUsages(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid redeem code ID")
+		return
+	}
+	page, size := response.ParsePagination(c)
+	items, result, err := h.redeemService.ListUsages(c.Request.Context(), id, pagination.PaginationParams{Page: page, PageSize: size})
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Paginated(c, items, result.Total, page, size)
+}
+
 // Generate handles generating new redeem codes
 // POST /api/v1/admin/redeem-codes/generate
 func (h *RedeemHandler) Generate(c *gin.Context) {
@@ -144,6 +163,8 @@ func (h *RedeemHandler) Generate(c *gin.Context) {
 
 	executeAdminIdempotentJSON(c, "admin.redeem_codes.generate", req, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
 		codes, execErr := h.adminService.GenerateRedeemCodes(ctx, &service.GenerateRedeemCodesInput{
+			Code:         req.Code,
+			MaxUses:      req.MaxUses,
 			Count:        req.Count,
 			Type:         req.Type,
 			Value:        req.Value,
@@ -237,7 +258,7 @@ func (h *RedeemHandler) CreateAndRedeem(c *gin.Context) {
 }
 
 func (h *RedeemHandler) resolveCreateAndRedeemExisting(ctx context.Context, existing *service.RedeemCode, userID int64) (any, error) {
-	if existing == nil {
+	if existing == nil || existing.MaxUses > 0 || existing.InternalCredit {
 		return nil, infraerrors.Conflict("REDEEM_CODE_CONFLICT", "redeem code conflict")
 	}
 
@@ -255,6 +276,9 @@ func (h *RedeemHandler) resolveCreateAndRedeemExisting(ctx context.Context, exis
 		}
 		latest, getErr := h.redeemService.GetByCode(ctx, existing.Code)
 		if getErr == nil {
+			if latest.MaxUses > 0 || latest.InternalCredit {
+				return nil, service.ErrRedeemCodeConflict
+			}
 			existing = latest
 		}
 	}
@@ -412,7 +436,7 @@ func (h *RedeemHandler) Export(c *gin.Context) {
 	writer := csv.NewWriter(&buf)
 
 	// Write header
-	if err := writer.Write([]string{"id", "code", "type", "value", "status", "used_by", "used_by_email", "used_at", "expires_at", "created_at"}); err != nil {
+	if err := writer.Write([]string{"id", "code", "type", "value", "status", "used_by", "used_by_email", "used_at", "expires_at", "created_at", "max_uses", "used_count"}); err != nil {
 		response.InternalError(c, "Failed to export redeem codes: "+err.Error())
 		return
 	}
@@ -446,6 +470,7 @@ func (h *RedeemHandler) Export(c *gin.Context) {
 			usedAt,
 			expiresAt,
 			code.CreatedAt.Format("2006-01-02 15:04:05"),
+			strconv.Itoa(code.MaxUses), strconv.Itoa(code.UsedCount),
 		}); err != nil {
 			response.InternalError(c, "Failed to export redeem codes: "+err.Error())
 			return

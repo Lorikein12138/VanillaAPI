@@ -2039,6 +2039,8 @@ export interface UsageCleanupTask {
 export interface RedeemCode {
   id: number
   code: string
+  max_uses?: number
+  used_count?: number
   type: RedeemCodeType
   value: number
   status: 'active' | 'used' | 'expired' | 'unused' | 'disabled'
@@ -2054,10 +2056,20 @@ export interface RedeemCode {
   group?: Group // 关联的分组
 }
 
+export interface RedeemCodeUsage {
+  id: number
+  user_id: number
+  user_email: string
+  value: number
+  used_at: string
+}
+
 export interface GenerateRedeemCodesRequest {
   count: number
   type: RedeemCodeType
   value: number
+  code?: string
+  max_uses?: number
   group_id?: number | null // 订阅类型专用
   validity_days?: number // 订阅类型专用
   expires_at?: string | null

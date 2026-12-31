@@ -141,7 +141,7 @@
             </span>
           </template>
 
-          <template #cell-status="{ value }">
+          <template #cell-status="{ value, row }">
             <span
               :class="[
                 'badge',
@@ -152,12 +152,22 @@
                     : 'badge-danger'
               ]"
             >
-              {{ t('admin.redeem.status.' + value) }}
+              {{ statusLabel(row) }}
             </span>
           </template>
 
           <template #cell-used_by="{ value, row }">
-            <span class="text-sm text-gray-500 dark:text-dark-400">
+            <div v-if="row.max_uses" class="text-sm">
+              <button
+                data-test="view-usages"
+                class="font-medium text-primary-700 hover:underline dark:text-primary-300"
+                @click="usageCode = row"
+              >
+                {{ row.used_count ?? 0 }} / {{ row.max_uses }} · {{ t('admin.redeem.viewUsages') }}
+              </button>
+              <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('admin.redeem.oncePerAccount') }}</p>
+            </div>
+            <span v-else class="text-sm text-gray-500 dark:text-dark-400">
               {{ row.user?.email || (value ? t('admin.redeem.userPrefix', { id: value }) : '-') }}
             </span>
           </template>
@@ -184,7 +194,7 @@
           <template #cell-actions="{ row }">
             <div class="flex items-center space-x-2">
               <button
-                v-if="row.status === 'unused'"
+                v-if="canDelete(row)"
                 @click="handleDelete(row)"
                 class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
               >
@@ -248,6 +258,8 @@
       </template>
     </TablePageLayout>
 
+    <RedeemCodeUsagesDialog v-if="usageCode" :code="usageCode" @close="usageCode = null" />
+
     <!-- Delete Confirmation Dialog -->
     <ConfirmDialog
       :show="showDeleteDialog"
@@ -277,7 +289,7 @@
       <div v-if="showGenerateDialog" class="fixed inset-0 z-50 flex items-center justify-center">
         <div class="fixed inset-0 bg-black/50" @click="showGenerateDialog = false"></div>
         <div
-          class="relative z-10 w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800"
+          class="relative z-10 max-h-[95dvh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800"
         >
           <h2 class="mb-4 text-lg font-serif font-normal text-gray-950 dark:text-white">
             {{ t('admin.redeem.generateCodesTitle') }}
@@ -286,6 +298,34 @@
             <div>
               <label class="input-label">{{ t('admin.redeem.codeType') }}</label>
               <Select v-model="generateForm.type" :options="typeOptions" />
+            </div>
+            <fieldset v-if="generateForm.type === 'balance'" class="flex gap-5 text-sm dark:text-dark-200">
+              <legend class="input-label">{{ t('admin.redeem.generationMode') }}</legend>
+              <label class="flex items-center gap-2">
+                <input v-model="generateForm.mode" type="radio" name="mode" value="random" />
+                {{ t('admin.redeem.randomMode') }}
+              </label>
+              <label class="flex items-center gap-2">
+                <input v-model="generateForm.mode" type="radio" name="mode" value="custom" />
+                {{ t('admin.redeem.customMode') }}
+              </label>
+            </fieldset>
+            <div v-if="isCustomBalance">
+              <label class="input-label" for="custom-code">{{ t('admin.redeem.columns.code') }}</label>
+              <input
+                id="custom-code"
+                v-model="generateForm.code"
+                name="code"
+                type="text"
+                class="input"
+                required
+                autocomplete="off"
+                autocapitalize="off"
+                :spellcheck="false"
+                :placeholder="t('admin.redeem.customPlaceholder')"
+                aria-describedby="custom-code-hint"
+              />
+              <p id="custom-code-hint" class="input-hint">{{ t('admin.redeem.customHint') }}</p>
             </div>
             <!-- 余额/并发类型：显示数值输入 -->
             <div v-if="generateForm.type !== 'subscription' && generateForm.type !== 'invitation'">
@@ -298,12 +338,32 @@
               </label>
               <input
                 v-model.number="generateForm.value"
+                name="value"
                 type="number"
                 :step="generateForm.type === 'balance' ? '0.01' : '1'"
                 :min="generateForm.type === 'balance' ? '0.01' : '1'"
                 required
                 class="input"
               />
+            </div>
+            <div v-if="isCustomBalance">
+              <label class="input-label" for="max-uses">{{ t('admin.redeem.maxUses') }}</label>
+              <input
+                id="max-uses"
+                v-model.number="generateForm.max_uses"
+                name="max_uses"
+                type="number"
+                min="1"
+                max="100000"
+                required
+                class="input"
+              />
+              <p class="input-hint" aria-live="polite">
+                {{ t('admin.redeem.oncePerAccount') }}
+                <strong v-if="maximumBalance" class="ml-1 text-primary-700 dark:text-primary-300">
+                  {{ t('admin.redeem.maximumBalance', { amount: maximumBalance }) }}
+                </strong>
+              </p>
             </div>
             <!-- 邀请码类型：显示提示信息 -->
             <div v-if="generateForm.type === 'invitation'" class="border border-gray-200 dark:border-dark-700 rounded-lg bg-gray-50 p-3 dark:bg-dark-900">
@@ -385,7 +445,7 @@
                 :placeholder="t('admin.redeem.customExpiryDays')"
               />
             </div>
-            <div>
+            <div v-if="!isCustomBalance">
               <label class="input-label">{{ t('admin.redeem.count') }}</label>
               <input
                 v-model.number="generateForm.count"
@@ -612,6 +672,7 @@
 
 <script setup lang="ts">
 import { getSiteCurrencySymbol } from '@/utils/siteCurrency'
+import { extractApiErrorCode } from '@/utils/apiError'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -642,8 +703,9 @@ import Select from '@/components/common/Select.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
+import RedeemCodeUsagesDialog from './RedeemCodeUsagesDialog.vue'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const appStore = useAppStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 const browserTimeZone = getBrowserTimeZone()
@@ -658,9 +720,25 @@ interface GroupOption {
 }
 
 const showGenerateDialog = ref(false)
+const usageCode = ref<RedeemCode | null>(null)
 const showResultDialog = ref(false)
 const generatedCodes = ref<RedeemCode[]>([])
 const subscriptionGroups = ref<Group[]>([])
+
+const canDelete = (code: RedeemCode) => code.status === 'unused' && !code.used_count
+
+const statusLabel = (code: RedeemCode) => {
+  if (code.max_uses) {
+    if (code.status === 'used') return t('admin.redeem.status.exhausted')
+    if (code.status === 'unused' && code.used_count) return t('admin.redeem.status.available')
+  }
+  return t('admin.redeem.status.' + code.status)
+}
+
+const showRedeemError = (error: unknown, fallback: string) => {
+  const key = `admin.redeem.errors.${extractApiErrorCode(error)}`
+  appStore.showError(te(key) ? t(key) : t(fallback))
+}
 
 // 订阅类型分组选项
 const subscriptionGroupOptions = computed(() => {
@@ -838,6 +916,9 @@ const redeemCodeExpiryOptions = computed<{ value: RedeemCodeExpiryOption; label:
 
 const generateForm = reactive({
   type: 'balance' as RedeemCodeType,
+  mode: 'random',
+  code: '',
+  max_uses: 1,
   value: 10,
   count: 1,
   group_id: null as number | null,
@@ -846,10 +927,20 @@ const generateForm = reactive({
   custom_expiry_days: 7
 })
 
+const isCustomBalance = computed(() => generateForm.type === 'balance' && generateForm.mode === 'custom')
+const maximumBalance = computed(() => {
+  const { value, max_uses: limit } = generateForm
+  if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(limit) || limit < 1 || limit > 100000) {
+    return null
+  }
+  return getSiteCurrencySymbol() + (value * limit).toFixed(2)
+})
+
 // 监听类型变化，邀请码类型时自动设置 value 为 0
 watch(
   () => generateForm.type,
   (newType) => {
+    generateForm.mode = 'random'
     if (newType === 'invitation') {
       generateForm.value = 0
     } else if (generateForm.value === 0) {
@@ -1027,6 +1118,19 @@ const buildBatchUpdateFields = (): BatchUpdateRedeemCodeFields | null => {
 }
 
 const handleGenerateCodes = async () => {
+  if (generating.value) return
+  const code = generateForm.code.trim()
+  if (isCustomBalance.value) {
+    if (!/^[\p{L}\p{Nd}_-]{1,32}$/u.test(code) || /^PAY-/i.test(code)) {
+      appStore.showError(t('admin.redeem.customHint'))
+      return
+    }
+    if (!maximumBalance.value) {
+      appStore.showError(t('admin.redeem.invalidLimitOrValue'))
+      return
+    }
+  }
+
   // 订阅类型必须选择分组
   if (generateForm.type === 'subscription' && !generateForm.group_id) {
     appStore.showError(t('admin.redeem.groupRequired'))
@@ -1041,26 +1145,32 @@ const handleGenerateCodes = async () => {
 
   generating.value = true
   try {
-    const result = await adminAPI.redeem.generate(
-      generateForm.count,
-      generateForm.type,
-      generateForm.value,
-      generateForm.type === 'subscription' ? generateForm.group_id : undefined,
-      generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
-      expiresInDays
-    )
+    const result = isCustomBalance.value
+      ? await adminAPI.redeem.generateCustomBalance(
+          code, generateForm.value, generateForm.max_uses, expiresInDays
+        )
+      : await adminAPI.redeem.generate(
+          generateForm.count,
+          generateForm.type,
+          generateForm.value,
+          generateForm.type === 'subscription' ? generateForm.group_id : undefined,
+          generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
+          expiresInDays
+        )
     showGenerateDialog.value = false
     generatedCodes.value = result
     showResultDialog.value = true
     // 重置表单
+    generateForm.mode = 'random'
+    generateForm.code = ''
+    generateForm.max_uses = 1
     generateForm.group_id = null
     generateForm.validity_days = 30
     generateForm.expiry_option = 'never'
     generateForm.custom_expiry_days = 7
     loadCodes()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToGenerate'))
-    console.error('Error generating codes:', error)
+  } catch (error) {
+    showRedeemError(error, 'admin.redeem.failedToGenerate')
   } finally {
     generating.value = false
   }
@@ -1111,9 +1221,10 @@ const confirmDelete = async () => {
     showDeleteDialog.value = false
     deletingCode.value = null
     loadCodes()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToDelete'))
-    console.error('Error deleting code:', error)
+  } catch (error) {
+    showRedeemError(error, 'admin.redeem.failedToDelete')
+    showDeleteDialog.value = false
+    loadCodes()
   }
 }
 
@@ -1121,7 +1232,7 @@ const confirmDeleteUnused = async () => {
   try {
     // Get all unused codes and delete them
     const unusedCodesResponse = await adminAPI.redeem.list(1, 1000, { status: 'unused' })
-    const unusedCodeIds = unusedCodesResponse.items.map((code) => code.id)
+    const unusedCodeIds = unusedCodesResponse.items.filter(canDelete).map((code) => code.id)
 
     if (unusedCodeIds.length === 0) {
       appStore.showInfo(t('admin.redeem.noUnusedCodes'))
@@ -1133,9 +1244,10 @@ const confirmDeleteUnused = async () => {
     appStore.showSuccess(t('admin.redeem.codesDeleted', { count: result.deleted }))
     showDeleteUnusedDialog.value = false
     loadCodes()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToDeleteUnused'))
-    console.error('Error deleting unused codes:', error)
+  } catch (error) {
+    showRedeemError(error, 'admin.redeem.failedToDeleteUnused')
+    showDeleteUnusedDialog.value = false
+    loadCodes()
   }
 }
 

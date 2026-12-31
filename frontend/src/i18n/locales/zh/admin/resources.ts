@@ -244,12 +244,30 @@ export default {
       title: '兑换码管理',
       description: '生成和管理兑换码',
       generateCodes: '生成兑换码',
+      generationMode: '生成方式',
+      randomMode: '随机生成',
+      customMode: '自定义兑换码',
+      customPlaceholder: '例如 新年快乐',
+      customHint: '限 1–32 个字符，可用汉字、字母、数字、短横线和下划线。区分大小写，禁止以 PAY- 开头（含大小写变体）。',
+      maxUses: '总领取次数（1–100000）',
+      oncePerAccount: '每个账号限领一次',
+      maximumBalance: '最多发放 {amount}',
+      invalidLimitOrValue: '请填写正数金额，领取次数须为 1 至 100000 的整数。',
+      viewUsages: '领取明细',
+      usageTitle: '「{code}」领取明细',
+      noUsages: '暂无领取记录',
+      failedToLoadUsages: '加载领取明细失败，请重新打开后重试。',
+      errors: {
+        REDEEM_CODE_CONFLICT: '该兑换码已存在，请更换后重试。',
+        REDEEM_CODE_INVALID_CUSTOM: '自定义兑换码无效，请检查兑换码、金额和领取次数。',
+        REDEEM_CODE_HAS_CLAIMS: '该兑换码已有领取记录，无法删除。可通过批量修改将其禁用。'
+      },
       columns: {
         code: '兑换码',
         type: '类型',
         value: '面值',
         status: '状态',
-        usedBy: '使用者',
+        usedBy: '使用者 / 领取进度',
         usedAt: '使用时间',
         expiresAt: '过期时间',
         createdAt: '创建时间',
@@ -259,10 +277,7 @@ export default {
         balance: '余额',
         concurrency: '并发数',
         subscription: '订阅',
-        invitation: '邀请码',
-        // 管理员在用户管理页面调整余额/并发时产生的记录
-        admin_balance: '余额（管理员）',
-        admin_concurrency: '并发数（管理员）'
+        invitation: '邀请码'
       },
       // 用于选择器和筛选器的直接键
       balance: '余额',
@@ -272,8 +287,8 @@ export default {
       invitationHint: '邀请码用于限制用户注册，使用后自动标记为已使用。',
       allTypes: '全部类型',
       allStatus: '全部状态',
-      unused: '未使用',
-      used: '已使用',
+      unused: '可使用',
+      used: '已使用 / 已领完',
       searchCodes: '搜索兑换码或邮箱...',
       exportCsv: '导出 CSV',
       batchUpdate: '批量修改',
@@ -294,7 +309,7 @@ export default {
       clearGroup: '清空分组',
       deleteAllUnused: '删除全部未使用',
       deleteCodeConfirm: '确定要删除此兑换码吗？此操作无法撤销。',
-      deleteAllUnusedConfirm: '确定要删除全部未使用的兑换码吗？此操作无法撤销。',
+      deleteAllUnusedConfirm: '确定要删除全部未使用的兑换码吗？已有人领取的兑换码将保留。此操作无法撤销。',
       deleteAll: '全部删除',
       generateCodesTitle: '生成兑换码',
       generatedSuccessfully: '生成成功',
@@ -329,6 +344,8 @@ export default {
       days: '天',
       status: {
         unused: '未使用',
+        available: '可继续领取',
+        exhausted: '已领完',
         used: '已使用',
         expired: '已过期',
         disabled: '已禁用'

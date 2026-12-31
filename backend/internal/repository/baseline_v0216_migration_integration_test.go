@@ -61,7 +61,7 @@ var baselineV0216CurrentMigrationNames = append([]string{
 	videoBillingMetadataMigration,
 	videoTaskOwnershipMigration,
 	supportTicketMessageEditsMigration,
-}, workbenchMigrationNames[:]...)
+}, projectMigrationNames[:]...)
 
 type baselineV0216MigrationRecord struct {
 	checksum string
