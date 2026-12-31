@@ -86,7 +86,7 @@ func TestClaudeCodeOnlyFallbackBlocksCyberSessionBeforeOpenAIDelegation(t *testi
 		{"Ordinary Anthropic", "/v1/messages", "messages", `"max_tokens":32,"messages":[{"role":"user","content":"hi"}]`, false, false, ordinary},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			setupOpsErrorLogTestQueue(t, 1)
+			setupOpsErrorLogTestQueue(t, 3)
 			resolver := service.NewCompositeRouteResolver(nil)
 			if tc.single {
 				resolver = service.NewCompositeRouteResolver(&compositeWSRouteRepo{routes: []service.CompositeModelRoute{{
@@ -166,6 +166,10 @@ func TestClaudeCodeOnlyFallbackBlocksCyberSessionBeforeOpenAIDelegation(t *testi
 				return
 			}
 			require.Equal(t, http.StatusOK, rec.Code, response)
+			streamErr, ok := service.GetOpsStreamError(c)
+			require.True(t, ok)
+			require.Equal(t, http.StatusForbidden, streamErr.IntendedStatus)
+			require.False(t, streamErr.CountTowardsSLA)
 			ping, wrongPing := SSEPingFormatComment, SSEPingFormatClaude
 			if tc.protocol == "messages" {
 				ping, wrongPing = SSEPingFormatClaude, SSEPingFormatComment
@@ -175,9 +179,15 @@ func TestClaudeCodeOnlyFallbackBlocksCyberSessionBeforeOpenAIDelegation(t *testi
 			require.Equal(t, 1, strings.Count(response, cyberSessionBlockedClientMsg), response)
 			if tc.protocol == "responses" {
 				require.Equal(t, 1, strings.Count(response, "event: response.failed\n"), response)
+				require.Contains(t, response, `"code":"permission_denied"`)
 			} else {
 				require.Equal(t, 1, strings.Count(response, "event: error\n"), response)
+				if tc.protocol == "chat" {
+					require.Contains(t, response, `"code":"session_blocked_by_cyber_policy"`)
+				}
 			}
+			require.True(t, service.IsResponseCommitted(c))
+			require.False(t, oaHandler.ensureForwardErrorResponse(c, true), "must not append a second terminal event")
 		})
 	}
 }

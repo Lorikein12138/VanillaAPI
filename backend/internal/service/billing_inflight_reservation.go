@@ -74,7 +74,7 @@ type InflightReservation struct {
 	// balancePending is the other balance holds observed atomically at registration.
 	balancePending float64
 	ttl            time.Duration
-	// scopes 是同一金额在订阅 / API Key 维度登记的预留（与余额维度共用 requestID），不续期。
+	// scopes 与余额预留共用 requestID。仅媒体固定费用请求会在上游调用期间续期这些维度。
 	scopeCache InflightScopeReservationCache
 	scopes     []string
 
@@ -165,6 +165,18 @@ func (r *InflightReservation) stopRenewal() {
 }
 
 func (r *InflightReservation) startRenewal(renewer InflightBalanceReservationRenewer) {
+	r.runRenewalLoop(func(ctx context.Context) bool {
+		alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, r.ttl)
+		if err != nil {
+			logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation renew failed for user %d: %v", r.userID, err)
+			return true
+		}
+		return alive
+	})
+}
+
+// runRenewalLoop 统一管理定时器和退出信号。续期回调返回 false 时停止。
+func (r *InflightReservation) runRenewalLoop(renew func(context.Context) bool) {
 	interval := r.ttl / 3
 	if interval < 10*time.Millisecond {
 		interval = 10 * time.Millisecond
@@ -181,13 +193,9 @@ func (r *InflightReservation) startRenewal(renewer InflightBalanceReservationRen
 				return
 			case <-ticker.C:
 				ctx, cancel := context.WithTimeout(context.Background(), inflightReservationRenewTimeout)
-				alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, r.ttl)
+				keepRenewing := renew(ctx)
 				cancel()
-				if err != nil {
-					logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation renew failed for user %d: %v", r.userID, err)
-					continue
-				}
-				if !alive {
+				if !keepRenewing {
 					return
 				}
 			}

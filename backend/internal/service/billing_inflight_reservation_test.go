@@ -326,6 +326,34 @@ func TestInflightReservation_HeldUntilBillingTaskDone(t *testing.T) {
 	nilRes.Release()
 }
 
+func TestInflightReservation_MissingBalanceStopsOrdinaryRenewalOnly(t *testing.T) {
+	// A missing balance hold ends normal renewal. Media may still have active
+	// subscription or key scopes, so it must keep ticking until the handler stops it.
+	cache := newMemInflightCache(1)
+	ordinary := &InflightReservation{cache: cache, ttl: 30 * time.Millisecond}
+	ordinary.startRenewal(cache)
+	defer ordinary.stopRenewal()
+	select {
+	case <-ordinary.renewDone:
+	case <-time.After(time.Second):
+		t.Fatal("ordinary reservation kept renewing a missing balance")
+	}
+	require.Equal(t, int32(1), cache.renews.Load())
+
+	scopes := &fixedChargeCacheStub{}
+	media := &InflightReservation{
+		cache: cache, ttl: 30 * time.Millisecond, amount: 2, requestID: "media",
+		scopeCache: scopes, scopes: []string{inflightSubscriptionScope(1), inflightAPIKeyScope(2)},
+	}
+	media.StartAudioFixedRenewal()
+	t.Cleanup(media.stopRenewal)
+	require.Eventually(t, func() bool { return cache.renews.Load() >= 3 }, time.Second, 10*time.Millisecond)
+	media.stopRenewal()
+	for _, scope := range media.scopes {
+		require.Equal(t, media.amount, scopes.reserved[scope][media.requestID], scope)
+	}
+}
+
 func TestInflightReservation_RenewedWhileHandlerActive(t *testing.T) {
 	cache := newMemInflightCache(1)
 	svc := newInflightSvc(t, cache, 1)

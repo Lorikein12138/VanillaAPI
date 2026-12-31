@@ -172,35 +172,18 @@ func (r *InflightReservation) StartAudioFixedRenewal() {
 	if renewer == nil && r.scopeCache == nil {
 		return
 	}
-	interval := r.ttl / 3
-	if interval < 10*time.Millisecond {
-		interval = 10 * time.Millisecond
-	}
-	r.stopRenew = make(chan struct{})
-	r.renewDone = make(chan struct{})
-	go func() {
-		defer close(r.renewDone)
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-r.stopRenew:
-				return
-			case <-ticker.C:
-				ctx, cancel := context.WithTimeout(context.Background(), inflightReservationRenewTimeout)
-				if renewer != nil {
-					alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, r.ttl)
-					if err != nil || !alive {
-						logger.LegacyPrintf("service.billing_cache", "Warning: audio balance reservation renewal failed for user %d: %v", r.userID, err)
-					}
-				}
-				for _, scope := range r.scopes {
-					if _, err := r.scopeCache.ReserveInflightScope(ctx, scope, r.requestID, r.amount, r.ttl); err != nil {
-						logger.LegacyPrintf("service.billing_cache", "Warning: audio scope reservation renewal failed: %v", err)
-					}
-				}
-				cancel()
+	r.runRenewalLoop(func(ctx context.Context) bool {
+		if renewer != nil {
+			alive, err := renewer.RenewInflightBalance(ctx, r.userID, r.requestID, r.ttl)
+			if err != nil || !alive {
+				logger.LegacyPrintf("service.billing_cache", "Warning: audio balance reservation renewal failed for user %d: %v", r.userID, err)
 			}
 		}
-	}()
+		for _, scope := range r.scopes {
+			if _, err := r.scopeCache.ReserveInflightScope(ctx, scope, r.requestID, r.amount, r.ttl); err != nil {
+				logger.LegacyPrintf("service.billing_cache", "Warning: audio scope reservation renewal failed: %v", err)
+			}
+		}
+		return true
+	})
 }

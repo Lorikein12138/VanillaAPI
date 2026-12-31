@@ -201,7 +201,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import type { GroupPlatform } from '@/types'
-import { getGroupProvider, KEY_GROUP_PROVIDERS } from '@/utils/keyGroupProviders'
+import { getGroupProvider, groupProviderRank } from '@/utils/keyGroupProviders'
 import { platformLabel } from '@/utils/platformColors'
 
 const { t, locale } = useI18n()
@@ -305,9 +305,8 @@ async function loadGroups() {
       }
       afterId = lastId
     }
-    const providerRank = (group: AdaptiveScoreOption) => KEY_GROUP_PROVIDERS.indexOf(groupProvider(group))
     const rate = (group: AdaptiveScoreOption) => group.rate_multiplier ?? Number.POSITIVE_INFINITY
-    groupOptions.value = options.sort((a, b) => providerRank(a) - providerRank(b) || rate(a) - rate(b) || a.id - b.id)
+    groupOptions.value = options.sort((a, b) => groupProviderRank(a) - groupProviderRank(b) || rate(a) - rate(b) || a.id - b.id)
   } catch (error) {
     if (isCurrent() && !disableIfUnavailable(error)) groupsError.value = true
   } finally {

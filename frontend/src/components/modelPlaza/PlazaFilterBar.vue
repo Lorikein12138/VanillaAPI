@@ -121,7 +121,7 @@ import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import { comparePlazaGroups, orderPlazaPlatforms } from './plazaPlatform'
+import { compareGroupsByRate, orderGroupPlatforms } from '@/utils/groupDisplayPlatforms'
 
 type GroupOption = { id: number; name: string; platform: string; platformLabel?: string; rate: number }
 const expandedPlatformsStorageKey = 'model-plaza-expanded-platforms'
@@ -154,9 +154,9 @@ const selectionLabel = computed(() => {
   return platform?.label ?? t('modelPlaza.filters.allGroups')
 })
 const rateOptions = computed(() => ['all' as const, ...props.rates])
-const platforms = computed(() => orderPlazaPlatforms(props.groups).map(option => ({
+const platforms = computed(() => orderGroupPlatforms(props.groups).map(option => ({
   ...option,
-  items: props.groups.filter(group => group.platform === option.value).sort(comparePlazaGroups)
+  items: props.groups.filter(group => group.platform === option.value).sort(compareGroupsByRate)
 })))
 
 function platformGroupsId(platform: string) {

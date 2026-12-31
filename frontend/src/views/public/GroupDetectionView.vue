@@ -94,7 +94,6 @@
 </template>
 
 <script setup lang="ts">
-import { groupProviderRank } from '@/utils/keyGroupProviders'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePreferredReducedMotion } from '@vueuse/core'
@@ -105,6 +104,8 @@ import { channelDetectionAPI, type DetectionConfirmationScope, type DetectionRev
 import { bindSessionSignal, staleSessionSignal } from '@/api/sessionSignal'
 import { useAppStore, useAuthStore } from '@/stores'
 import { useChannelDetectionStore } from '@/stores/channelDetection'
+import { formatDate } from '@/utils/format'
+import { groupProviderRank } from '@/utils/keyGroupProviders'
 
 const { t, locale } = useI18n()
 const motion = usePreferredReducedMotion()
@@ -278,7 +279,7 @@ function imageSource(svg: string) {
 }
 
 function formatTime(date: string) {
-  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date))
+  return formatDate(date, { dateStyle: 'medium', timeStyle: 'short' }, locale.value)
 }
 
 function loadIfVisible() {
