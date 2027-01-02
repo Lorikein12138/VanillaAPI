@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,14 +52,14 @@ func TestChannelDetectionAlternativeWithinGroupBudget(t *testing.T) {
 	candidate.RateMultiplier = new(0.0001)
 	require.False(t, available())
 	group.RateMultiplier = 0.20
-	for _, platform := range []string{PlatformOpenAI, PlatformGrok, PlatformAnthropic, PlatformGemini, PlatformAntigravity} {
+	for _, platform := range domain.SupportedGroupPlatforms() {
 		group.Platform = platform
 		pricing := &DetectionProfitPricing{UserRates: map[int64][]float64{group.ID: {0.05, 0.15}}}
 		limit, ok := DetectionAlternativeProfitLimit(group, 0.09, pricing, at(10, 0), at(11, 0))
 		require.True(t, ok, platform)
 		require.Equal(t, 0.15, limit, platform)
 	}
-	group.Platform = PlatformComposite
+	group.Platform = "not-registered"
 	_, ok := DetectionAlternativeProfitLimit(group, 0.09, nil, at(10, 0), at(11, 0))
 	require.False(t, ok)
 }

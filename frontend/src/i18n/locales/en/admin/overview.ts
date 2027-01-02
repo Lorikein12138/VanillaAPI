@@ -1191,7 +1191,7 @@ export default {
       },
       profitControl: {
         enable: 'Enable profit control',
-        enabledHint: 'Scheduling only admits accounts whose account multiplier ≤ the request\'s effective downstream multiplier × (1 − min margin − safety buffer). Account multipliers may be maintained manually or synchronized from probes; existing ordering, stickiness and breakers keep working among qualified accounts. Video requests with frozen quotes compare estimated account cost against the actual billed amount × (1 − min margin − safety buffer). Unknown or potentially excessive costs disqualify an account. Image and legacy video billing retain their existing scheduling rules.',
+        enabledHint: 'Set both percentages to 0% to allow break-even requests where cost equals price. For token billing, the account multiplier must be ≤ the request\'s effective downstream multiplier × (1 − minimum margin − safety buffer). Account multipliers can be set manually or synced from probes. Missing or invalid multipliers disqualify an account. Existing ordering, stickiness and circuit breakers still apply to eligible accounts. For video with frozen quotes, the cost limit is the actual billed amount × (1 − minimum margin − safety buffer). Unknown or potentially excessive costs disqualify an account. Image and legacy video billing retain their existing scheduling rules.',
         disabledHint: 'When disabled, scheduling does no profit filtering: accounts whose account multiplier exceeds the downstream multiplier can still be selected, which may produce loss-making requests.',
         minMargin: 'Min gross margin (%)',
         minMarginHint: 'Percent input, e.g. 30 means 30%; stored as a decimal on the backend',

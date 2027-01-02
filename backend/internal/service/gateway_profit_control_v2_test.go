@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/stretchr/testify/require"
 )
@@ -49,14 +50,8 @@ func gatewayProfitTestAccount(id int64, platform string, rate float64, groupID i
 	}
 }
 
-func TestGatewayProfitControlInstallsForFivePlatformsOnlyOnTokenRequests(t *testing.T) {
-	for _, platform := range []string{
-		PlatformOpenAI,
-		PlatformAnthropic,
-		PlatformGemini,
-		PlatformGrok,
-		PlatformAntigravity,
-	} {
+func TestGatewayProfitControlInstallsForAllGroupPlatformsOnlyOnTokenRequests(t *testing.T) {
+	for _, platform := range domain.SupportedGroupPlatforms() {
 		t.Run(platform, func(t *testing.T) {
 			group := gatewayProfitTestGroup(101, platform)
 			groupID := group.ID
@@ -74,6 +69,44 @@ func TestGatewayProfitControlInstallsForFivePlatformsOnlyOnTokenRequests(t *test
 			require.Nil(t, gate, "未显式标记为 token 请求的入口不得装门")
 		})
 	}
+}
+
+func TestGatewayProfitControlCompositeBreakEvenPerAccount(t *testing.T) {
+	group := gatewayProfitTestGroup(103, PlatformComposite)
+	accounts := []Account{
+		gatewayProfitTestAccount(1, PlatformDeepseek, 0.51, group.ID),
+		gatewayProfitTestAccount(2, PlatformZhipu, 0.50, group.ID),
+		gatewayProfitTestAccount(3, PlatformKimi, 0.49, group.ID),
+		gatewayProfitTestAccount(4, PlatformMiniMax, 0, group.ID),
+	}
+	accounts[3].RateMultiplier = nil
+	svc := &GatewayService{}
+	ctx := svc.withGatewayProfitControlGate(gatewayProfitTestContext(group), &group.ID)
+	for i, allowed := range []bool{false, true, true, false} {
+		account := &accounts[i]
+		require.Equal(t, allowed, svc.isGatewayAccountProfitEligible(ctx, account), account.Platform)
+		_, vetoed, _ := svc.GatewayProfitControlVetoLatest(ctx, account)
+		require.Equal(t, !allowed, vetoed, account.Platform)
+	}
+}
+
+func TestGatewayProfitControlCompositeFiltersBeforePriorityAndFailover(t *testing.T) {
+	group := gatewayProfitTestGroup(104, PlatformComposite)
+	model := "my-model"
+	expensive := genericPoolTestAccount(1, PlatformAnthropic, group.ID, 0,
+		map[string]any{"model_mapping": map[string]any{model: "claude-sonnet-4-5"}}, nil)
+	equal := genericPoolTestAccount(2, PlatformKimi, group.ID, 5,
+		map[string]any{"model_mapping": map[string]any{model: "kimi-k3"}, "api_protocol": APIProtocolAdaptive}, nil)
+	expensive.RateMultiplier = new(0.51)
+	equal.RateMultiplier = new(group.RateMultiplier)
+	svc, _ := newGenericPoolTestService([]Account{expensive, equal}, group, &compositePoolTestCache{}, nil)
+	ctx := WithCompositeCandidatePlatforms(gatewayProfitTestContext(group), []string{expensive.Platform, equal.Platform})
+
+	selected, err := svc.SelectAccountForModelWithExclusions(ctx, &group.ID, "", model, nil)
+	require.NoError(t, err)
+	require.Equal(t, equal.ID, selected.ID)
+	_, err = svc.SelectAccountForModelWithExclusions(ctx, &group.ID, "", model, map[int64]struct{}{equal.ID: {}})
+	require.ErrorIs(t, err, ErrNoAvailableAccounts)
 }
 
 func TestGatewayProfitControlCompositeBillingUsesScheduledMemberConfig(t *testing.T) {

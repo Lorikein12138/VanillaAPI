@@ -33,6 +33,20 @@ func TestProfitControl_RequestPricingContext(t *testing.T) {
 		require.Equal(t, openAIProfitFilterReasonThreshold, reason)
 	})
 
+	t.Run("media keeps the pricing instant when switching to a frozen quote", func(t *testing.T) {
+		group := profitControlTestGroup(groupID, 0, 0)
+		group.Platform = PlatformComposite
+		group.RateMultiplier = 0.5
+		ctx, pricingAt := svc.WithOpenAIRequestPricingContext(profitControlTestCtx(group), &groupID)
+		vetoed, _ := OpenAIProfitControlVeto(ctx, expensive)
+		require.True(t, vetoed)
+
+		mediaCtx := svc.withOpenAIProfitControlGate(WithOpenAIProfitControlSuppressed(ctx), &groupID)
+		require.Equal(t, pricingAt, OpenAIPricingAtFromContext(mediaCtx))
+		vetoed, _ = OpenAIProfitControlVeto(mediaCtx, expensive)
+		require.False(t, vetoed)
+	})
+
 	t.Run("suppress marker skips gate everywhere", func(t *testing.T) {
 		base := WithOpenAIProfitControlSuppressed(profitControlTestCtx(profitControlTestGroup(groupID, 0.5, 0)))
 		ctx, pricingAt := svc.WithOpenAIRequestPricingContext(base, &groupID)

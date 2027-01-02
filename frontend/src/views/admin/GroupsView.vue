@@ -1281,8 +1281,8 @@
           </div>
         </div>
 
-        <!-- 分组利润控制（五个平台 token 请求） -->
-        <div v-if="isProfitControlPlatform(createForm.platform)" class="border-t pt-4">
+        <!-- 分组利润控制 -->
+        <div class="border-t pt-4">
           <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
             <input
               v-model="createForm.profit_control_enabled"
@@ -1307,7 +1307,7 @@
               <input
                 v-model.number="createForm.profit_min_margin_percent"
                 type="number"
-                step="0.1"
+                step="0.01"
                 min="0"
                 max="99.99"
                 class="input"
@@ -1320,7 +1320,7 @@
               <input
                 v-model.number="createForm.profit_safety_buffer_percent"
                 type="number"
-                step="0.1"
+                step="0.01"
                 min="0"
                 max="99.99"
                 class="input"
@@ -2892,8 +2892,8 @@
           </div>
         </div>
 
-        <!-- 分组利润控制（五个平台 token 请求） -->
-        <div v-if="isProfitControlPlatform(editForm.platform)" class="border-t pt-4">
+        <!-- 分组利润控制 -->
+        <div class="border-t pt-4">
           <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
             <input
               v-model="editForm.profit_control_enabled"
@@ -2918,7 +2918,7 @@
               <input
                 v-model.number="editForm.profit_min_margin_percent"
                 type="number"
-                step="0.1"
+                step="0.01"
                 min="0"
                 max="99.99"
                 class="input"
@@ -2931,7 +2931,7 @@
               <input
                 v-model.number="editForm.profit_safety_buffer_percent"
                 type="number"
-                step="0.1"
+                step="0.01"
                 min="0"
                 max="99.99"
                 class="input"
@@ -4393,7 +4393,6 @@ import {
 import { createModelAllowlistCandidatesTracker } from "./modelAllowlistCandidates";
 import { normalizeSupportedModelScopesForPlatform } from "./groupsSupportedModelScopes";
 import {
-  isProfitControlPlatform,
   profitPercentToDecimal,
   profitDecimalToPercent,
   validateProfitControlFormState,
@@ -5123,7 +5122,7 @@ const createForm = reactive({
   peak_start: "",
   peak_end: "",
   peak_rate_multiplier: 1.0,
-  // 分组利润控制（五个 token 平台）；界面按百分比输入，提交时转小数
+  // 分组利润控制，界面按百分比输入，提交时转小数
   profit_control_enabled: false,
   profit_min_margin_percent: 0,
   profit_safety_buffer_percent: 0,
@@ -5508,7 +5507,7 @@ const editForm = reactive({
   peak_start: "",
   peak_end: "",
   peak_rate_multiplier: 1.0,
-  // 分组利润控制（五个 token 平台）；界面按百分比输入，提交时转小数
+  // 分组利润控制，界面按百分比输入，提交时转小数
   profit_control_enabled: false,
   profit_min_margin_percent: 0,
   profit_safety_buffer_percent: 0,
@@ -6193,10 +6192,7 @@ const handleCreateGroup = async () => {
       reasoning_effort_mappings: reasoningEffortMappingsToAPI(
         createForm.reasoning_effort_mappings,
       ),
-      // 利润控制：界面百分比转小数提交；仅五个 token 平台可启用
-      profit_control_enabled:
-        isProfitControlPlatform(createForm.platform) &&
-        createForm.profit_control_enabled,
+      // 利润控制开关沿用表单值，百分比转为小数提交。
       profit_min_margin: percentToDecimal(createForm.profit_min_margin_percent),
       profit_safety_buffer: percentToDecimal(
         createForm.profit_safety_buffer_percent,
@@ -6573,10 +6569,7 @@ const handleUpdateGroup = async () => {
       reasoning_effort_mappings: reasoningEffortMappingsToAPI(
         editForm.reasoning_effort_mappings,
       ),
-      // 利润控制：界面百分比转小数提交；仅五个 token 平台可启用
-      profit_control_enabled:
-        isProfitControlPlatform(editForm.platform) &&
-        editForm.profit_control_enabled,
+      // 利润控制开关沿用表单值，百分比转为小数提交。
       profit_min_margin: percentToDecimal(editForm.profit_min_margin_percent),
       profit_safety_buffer: percentToDecimal(
         editForm.profit_safety_buffer_percent,
@@ -7056,11 +7049,6 @@ watch(
     if (!supportsLivePlatform(newVal)) {
       createForm.allow_live = false;
     }
-    if (!isProfitControlPlatform(newVal)) {
-      createForm.profit_control_enabled = false;
-      createForm.profit_min_margin_percent = 0;
-      createForm.profit_safety_buffer_percent = 0;
-    }
     createForm.max_reasoning_effort = normalizeReasoningEffortForPlatform(
       newVal,
       createForm.max_reasoning_effort,
@@ -7113,11 +7101,6 @@ watch(
     }
     if (!supportsLivePlatform(newVal)) {
       editForm.allow_live = false;
-    }
-    if (!isProfitControlPlatform(newVal)) {
-      editForm.profit_control_enabled = false;
-      editForm.profit_min_margin_percent = 0;
-      editForm.profit_safety_buffer_percent = 0;
     }
     editForm.max_reasoning_effort = normalizeReasoningEffortForPlatform(
       newVal,
