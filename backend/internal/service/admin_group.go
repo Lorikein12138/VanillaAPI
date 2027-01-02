@@ -712,10 +712,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	if input.ProfitSafetyBuffer != nil {
 		profitSafetyBuffer = *input.ProfitSafetyBuffer
 	}
-	// 利润控制与高峰倍率同一收口顺序：先按平台归一化（不支持的平台重置），再校验。
 	profitControlEnabled, profitMinMargin, profitSafetyBuffer := NormalizeProfitControlConfig(platform, input.ProfitControlEnabled, profitMinMargin, profitSafetyBuffer)
 	if err := ValidateProfitControlConfig(platform, profitControlEnabled, profitMinMargin, profitSafetyBuffer); err != nil {
-		return nil, err
+		return nil, infraerrors.BadRequest("INVALID_PROFIT_CONTROL_CONFIG", err.Error())
 	}
 
 	// 校验降级分组
@@ -1090,11 +1089,10 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.ProfitSafetyBuffer != nil {
 		group.ProfitSafetyBuffer = *input.ProfitSafetyBuffer
 	}
-	// 利润控制与高峰同一收口：按合并后的最终平台归一化（转到不支持平台时静默重置），
-	// 再对合并后的最终配置统一校验，防止部分字段更新拼出非法组合入库。
+	// 按合并后的完整配置校验，防止部分字段更新拼出非法组合入库。
 	group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer = NormalizeProfitControlConfig(group.Platform, group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer)
 	if err := ValidateProfitControlConfig(group.Platform, group.ProfitControlEnabled, group.ProfitMinMargin, group.ProfitSafetyBuffer); err != nil {
-		return nil, err
+		return nil, infraerrors.BadRequest("INVALID_PROFIT_CONTROL_CONFIG", err.Error())
 	}
 	if input.ImagePrice1K != nil {
 		group.ImagePrice1K = normalizePrice(input.ImagePrice1K)

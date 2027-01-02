@@ -24,8 +24,8 @@ const (
 // ProfitPreviewGroupInput 是一个分组的预演输入。
 type ProfitPreviewGroupInput struct {
 	Group *Group
-	// Accounts 为该分组绑定且状态可调度的账号，允许 Anthropic/Gemini 分组中
-	// 参与 mixed scheduling 的 Antigravity 账号。
+	// Accounts 为分组内可调度的账号，混合分组可同时包含不同平台的账号。
+	// 离线输入只描述账号支持的模型，实际可选线路还取决于在线路由规则。
 	Accounts []*Account
 	// UserOverrides 为该分组所有用户覆盖倍率（user_id → 倍率）。
 	UserOverrides map[int64]float64
@@ -78,8 +78,7 @@ type ProfitPreviewGroupReport struct {
 	Verdicts             []ProfitPreviewAccountVerdict `json:"verdicts"`
 }
 
-// PreviewProfitAdmission 对五大平台分组推演利润门准入结果。未启用的分组仅在
-// AssumeEnabled=true 时按保存配置执行门；Composite 分组始终不直接安装利润门。
+// PreviewProfitAdmission 按调度时的规则逐账号预演。AssumeEnabled 允许在启用前预演已保存的配置。
 func PreviewProfitAdmission(inputs []ProfitPreviewGroupInput, evalAt time.Time) []ProfitPreviewGroupReport {
 	reports := make([]ProfitPreviewGroupReport, 0, len(inputs))
 	for _, in := range inputs {
@@ -87,7 +86,7 @@ func PreviewProfitAdmission(inputs []ProfitPreviewGroupInput, evalAt time.Time) 
 			continue
 		}
 		group := in.Group
-		effectiveGate := (group.ProfitControlEnabled || in.AssumeEnabled) && profitControlPlatformSupported(group.Platform)
+		effectiveGate := group.profitControlActive(in.AssumeEnabled)
 		report := ProfitPreviewGroupReport{
 			GroupID:              group.ID,
 			GroupName:            group.Name,
@@ -114,9 +113,8 @@ func PreviewProfitAdmission(inputs []ProfitPreviewGroupInput, evalAt time.Time) 
 			}
 		}
 		minD := minRate * peak
-		deduction := group.ProfitMinMargin + group.ProfitSafetyBuffer
-		thresholdDefault := clampProfitControlThreshold(defaultD * (1 - deduction))
-		thresholdMinD := clampProfitControlThreshold(minD * (1 - deduction))
+		thresholdDefault := profitControlThreshold(group, defaultD)
+		thresholdMinD := profitControlThreshold(group, minD)
 		report.DefaultD = defaultD
 		report.MinEffectiveD = minD
 		report.ThresholdDefault = thresholdDefault

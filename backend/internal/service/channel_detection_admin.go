@@ -81,11 +81,7 @@ func detectionBillingLimit(group, billing *Group, targetRate float64, overrides 
 	limit := math.Inf(1)
 	for _, factor := range factors {
 		threshold := func(rate float64) float64 {
-			downstream := rate * factor
-			if billing.ID == group.ID && (group.Platform == PlatformOpenAI || group.Platform == PlatformGrok) {
-				return openAIProfitThreshold(group, downstream)
-			}
-			return gatewayProfitThreshold(group, downstream)
+			return profitControlThreshold(group, rate*factor)
 		}
 		if base := threshold(billing.RateMultiplier); billing.ID == group.ID || !profitControlOverThreshold(targetRate, base) {
 			limit = min(limit, base)

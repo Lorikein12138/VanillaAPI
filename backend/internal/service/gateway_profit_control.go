@@ -23,7 +23,7 @@ func (s *GatewayService) withGatewayProfitControlGate(ctx context.Context, group
 		slog.Warn("profit_control_group_load_failed", "group_id", *groupID, "error", err)
 		return s.clearForeignProfitControlGate(ctx, groupID)
 	}
-	if group == nil || !group.ProfitControlEnabled || !profitControlPlatformSupported(group.Platform) {
+	if !group.profitControlActive(false) {
 		return s.clearForeignProfitControlGate(ctx, groupID)
 	}
 
@@ -42,7 +42,7 @@ func (s *GatewayService) withGatewayProfitControlGate(ctx context.Context, group
 		downstream = s.ResolveUserGroupRateMultiplier(ctx, userID, billingGroup.ID, billingGroup.RateMultiplier)
 	}
 	downstream *= billingGroup.PeakMultiplierAt(pricingAt)
-	threshold := gatewayProfitThreshold(group, downstream)
+	threshold := profitControlThreshold(group, downstream)
 
 	gate := &openAIProfitControlGate{
 		groupID:   group.ID,
@@ -52,10 +52,6 @@ func (s *GatewayService) withGatewayProfitControlGate(ctx context.Context, group
 	}
 	openAIProfitControlObserverInstance.recordInstall(gate.groupID, gate.platform, gate.threshold)
 	return context.WithValue(ctx, openAIProfitControlGateCtxKey{}, gate)
-}
-
-func gatewayProfitThreshold(group *Group, downstream float64) float64 {
-	return clampProfitControlThreshold(downstream * (1 - group.ProfitMinMargin - group.ProfitSafetyBuffer))
 }
 
 func (s *GatewayService) clearForeignProfitControlGate(ctx context.Context, groupID *int64) context.Context {

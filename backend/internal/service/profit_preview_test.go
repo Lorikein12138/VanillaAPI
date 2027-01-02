@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 
@@ -119,17 +120,11 @@ func TestPreviewProfitAdmissionAssumeEnabled(t *testing.T) {
 		"账号倍率 0.9 > 阈值 0.5，探测快照的低倍率不能替代账号倍率")
 }
 
-func TestPreviewProfitAdmissionSupportsFivePlatforms(t *testing.T) {
-	for i, platform := range []string{
-		PlatformOpenAI,
-		PlatformAnthropic,
-		PlatformGemini,
-		PlatformGrok,
-		PlatformAntigravity,
-	} {
+func TestPreviewProfitAdmissionSupportsAllGroupPlatforms(t *testing.T) {
+	for i, platform := range domain.SupportedGroupPlatforms() {
 		group := profitControlTestGroup(int64(100+i), 0, 0)
 		group.Platform = platform
-		rate := 0.2
+		rate := group.RateMultiplier
 		account := &Account{
 			ID:             int64(200 + i),
 			Platform:       platform,

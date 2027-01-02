@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/stretchr/testify/require"
@@ -56,11 +57,16 @@ func TestResolveOpenAIProfitControlGate(t *testing.T) {
 		require.Nil(t, svc.resolveOpenAIProfitControlGate(profitControlTestCtx(group), &groupID))
 	})
 
-	t.Run("non openai or grok platform yields no gate even if enabled", func(t *testing.T) {
-		group := profitControlTestGroup(groupID, 0.3, 0)
-		group.Platform = PlatformAnthropic
-		require.Nil(t, svc.resolveOpenAIProfitControlGate(profitControlTestCtx(group), &groupID))
-	})
+	for _, platform := range domain.SupportedGroupPlatforms() {
+		t.Run(platform, func(t *testing.T) {
+			group := profitControlTestGroup(groupID, 0, 0)
+			group.Platform = platform
+			gate := svc.resolveOpenAIProfitControlGate(profitControlTestCtx(group), &groupID)
+			require.NotNil(t, gate)
+			require.Equal(t, platform, gate.platform)
+			require.Equal(t, group.RateMultiplier, gate.threshold)
+		})
+	}
 
 	t.Run("grok group routed through openai handler installs gate", func(t *testing.T) {
 		group := profitControlTestGroup(groupID, 0.3, 0.05)
@@ -286,12 +292,12 @@ func float64PtrForTest(value float64) *float64 { return &value }
 
 func TestValidateProfitControlConfig(t *testing.T) {
 	require.NoError(t, ValidateProfitControlConfig(PlatformAnthropic, false, 0, 0))
-	for _, platform := range []string{PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformGrok, PlatformAntigravity} {
+	for _, platform := range domain.SupportedGroupPlatforms() {
 		require.NoError(t, ValidateProfitControlConfig(platform, true, 0.3, 0.05))
 		require.NoError(t, ValidateProfitControlConfig(platform, true, 0, 0))
 	}
 
-	require.Error(t, ValidateProfitControlConfig(PlatformComposite, true, 0.3, 0))
+	require.Error(t, ValidateProfitControlConfig("not-registered", true, 0.3, 0))
 	require.Error(t, ValidateProfitControlConfig(PlatformOpenAI, true, -0.1, 0))
 	require.Error(t, ValidateProfitControlConfig(PlatformOpenAI, true, 1.0, 0))
 	require.Error(t, ValidateProfitControlConfig(PlatformOpenAI, true, 0, 1.0))
@@ -300,14 +306,14 @@ func TestValidateProfitControlConfig(t *testing.T) {
 
 func TestNormalizeProfitControlConfig(t *testing.T) {
 	t.Run("unsupported platform resets everything", func(t *testing.T) {
-		enabled, margin, buffer := NormalizeProfitControlConfig(PlatformComposite, true, 0.3, 0.1)
+		enabled, margin, buffer := NormalizeProfitControlConfig("not-registered", true, 0.3, 0.1)
 		require.False(t, enabled)
 		require.Zero(t, margin)
 		require.Zero(t, buffer)
 	})
 
-	t.Run("all five platforms retain configuration", func(t *testing.T) {
-		for _, platform := range []string{PlatformOpenAI, PlatformAnthropic, PlatformGemini, PlatformGrok, PlatformAntigravity} {
+	t.Run("all group platforms retain configuration", func(t *testing.T) {
+		for _, platform := range domain.SupportedGroupPlatforms() {
 			enabled, margin, buffer := NormalizeProfitControlConfig(platform, true, 0.3, 0.1)
 			require.True(t, enabled)
 			require.InDelta(t, 0.3, margin, 1e-12)

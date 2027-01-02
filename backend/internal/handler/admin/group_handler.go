@@ -703,8 +703,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		return
 	}
 
-	// platform 是 omitempty：预校验必须用与 CreateGroup 落库一致的归一化平台，
-	// 否则省略 platform 的请求会被误判成「平台不支持利润控制」。
+	// 省略平台时，使用与创建分组相同的默认值校验利润配置。
 	if err := service.ValidateProfitControlConfig(service.NormalizeGroupPlatform(req.Platform), req.ProfitControlEnabled, float64ValueOrDefault(req.ProfitMinMargin, 0), float64ValueOrDefault(req.ProfitSafetyBuffer, 0)); err != nil {
 		response.BadRequest(c, err.Error())
 		return

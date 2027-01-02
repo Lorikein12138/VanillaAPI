@@ -237,7 +237,7 @@ const submit = async (wrapper: ReturnType<typeof mountView>) => {
   return updateGroup.mock.calls[0][1];
 };
 
-describe("GroupsView OpenAI forced service tier", () => {
+describe("GroupsView group settings", () => {
   beforeEach(() => {
     localStorage.clear();
     listGroups.mockReset();
@@ -466,6 +466,105 @@ describe("GroupsView OpenAI forced service tier", () => {
       display_category: "deepseek",
     }));
     wrapper.unmount();
+  });
+
+  describe("profit control", () => {
+    const enabled = (wrapper: ReturnType<typeof mountView>) =>
+      wrapper.findAll("label")
+        .find((label) => label.text() === "admin.groups.profitControl.enable")!
+        .get<HTMLInputElement>('input[type="checkbox"]');
+    const margin = (wrapper: ReturnType<typeof mountView>) =>
+      wrapper.get<HTMLInputElement>('input[title="admin.groups.profitControl.minMarginHint"]');
+    const buffer = (wrapper: ReturnType<typeof mountView>) =>
+      wrapper.get<HTMLInputElement>('input[title="admin.groups.profitControl.safetyBufferHint"]');
+
+    it("preserves the settings across connection platforms and creates a DeepSeek group", async () => {
+      listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 1 });
+      createGroup.mockResolvedValue({});
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get('[data-tour="groups-create-btn"]').trigger("click");
+      await wrapper.get('input[data-tour="group-form-name"]').setValue("DeepSeek");
+      const platform = wrapper.findAllComponents({ name: "Select" }).find(
+        (component) => component.attributes("data-tour") === "group-form-platform",
+      )!;
+      await enabled(wrapper).setValue(true);
+      await margin(wrapper).setValue("33.33");
+      await buffer(wrapper).setValue("1.25");
+      for (const value of ["kimi", "zhipu", "minimax", "composite", "deepseek"]) {
+        platform.vm.$emit("update:modelValue", value);
+        await flushPromises();
+        expect(enabled(wrapper).element.checked).toBe(true);
+        expect(margin(wrapper).element.value).toBe("33.33");
+        expect(buffer(wrapper).element.value).toBe("1.25");
+      }
+      expect(margin(wrapper).element.checkValidity()).toBe(true);
+      expect(buffer(wrapper).element.checkValidity()).toBe(true);
+      await wrapper.get("#create-group-form").trigger("submit");
+      await flushPromises();
+      expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({
+        platform: "deepseek",
+        profit_control_enabled: true,
+        profit_min_margin: 0.3333,
+        profit_safety_buffer: 0.0125,
+      }));
+      wrapper.unmount();
+    });
+
+    it("enables profit control on an existing composite group", async () => {
+      const wrapper = await openEditDialog({ ...sourceGroup, platform: "composite" });
+      expect(enabled(wrapper).element.checked).toBe(false);
+      await enabled(wrapper).setValue(true);
+      await margin(wrapper).setValue("15");
+      await buffer(wrapper).setValue("0.5");
+      expect(await submit(wrapper)).toMatchObject({
+        platform: "composite",
+        profit_control_enabled: true,
+        profit_min_margin: 0.15,
+        profit_safety_buffer: 0.005,
+      });
+      wrapper.unmount();
+    });
+
+    it.each(["deepseek", "zhipu", "kimi", "minimax", "composite", "future-provider"])(
+      "reopens %s with stored percentages and saves break-even settings",
+      async (platform) => {
+        const group = {
+          ...sourceGroup,
+          platform,
+          profit_control_enabled: true,
+          profit_min_margin: 0.3333,
+          profit_safety_buffer: 0.0125,
+        };
+        const wrapper = await openEditDialog(group);
+        expect(enabled(wrapper).element.checked).toBe(true);
+        expect(margin(wrapper).element.value).toBe("33.33");
+        expect(buffer(wrapper).element.value).toBe("1.25");
+        expect(margin(wrapper).element.checkValidity()).toBe(true);
+        expect(buffer(wrapper).element.checkValidity()).toBe(true);
+        await margin(wrapper).setValue("99.99");
+        await wrapper.get("#edit-group-form").trigger("submit");
+        await flushPromises();
+        expect(updateGroup).not.toHaveBeenCalled();
+
+        await margin(wrapper).setValue("0");
+        await buffer(wrapper).setValue("0");
+        const saved = { ...group, profit_min_margin: 0, profit_safety_buffer: 0 };
+        listGroups.mockResolvedValue({ items: [saved], total: 1, page: 1, page_size: 20, pages: 1 });
+        expect(await submit(wrapper)).toMatchObject({
+          platform,
+          profit_control_enabled: true,
+          profit_min_margin: 0,
+          profit_safety_buffer: 0,
+        });
+        await wrapper.findAll("button").find(button => button.text().includes("common.edit"))!.trigger("click");
+        await flushPromises();
+        expect(enabled(wrapper).element.checked).toBe(true);
+        expect(margin(wrapper).element.value).toBe("0");
+        expect(buffer(wrapper).element.value).toBe("0");
+        wrapper.unmount();
+      },
+    );
   });
 
   it("shows both switches off for a group that follows the client", async () => {

@@ -23,18 +23,14 @@ export const profitDecimalToPercent = (
 };
 
 export type ProfitControlFormState = {
-  platform: string;
   profit_control_enabled: boolean;
   profit_min_margin_percent: number | string | null;
   profit_safety_buffer_percent: number | string | null;
 };
 
-export const isProfitControlPlatform = (platform: string): boolean =>
-  ["openai", "anthropic", "gemini", "grok", "antigravity"].includes(platform);
-
 // 提交前校验：margin/buffer 各自 ∈ [0,1)，且相加 < 1（否则阈值 <= 0，
 // 所有可核价账号都会被排除）。返回 null 表示通过，否则返回错误信息的 i18n key
-//（相对 admin.groups.profitControl 前缀）。仅支持平台且开关开启时才校验。
+//（相对 admin.groups.profitControl 前缀）。所有分组开启时均校验，允许两项均为 0。
 //
 // 上界校验必须落在 profitPercentToDecimal 的换算结果上，而不是界面百分比：
 // 后端 validProfitControlRatio 校验的是小数 [0,1)，而 99.999% 会被四舍五入
@@ -42,11 +38,11 @@ export const isProfitControlPlatform = (platform: string): boolean =>
 export const validateProfitControlFormState = (
   form: ProfitControlFormState,
 ): string | null => {
-  if (!isProfitControlPlatform(form.platform) || !form.profit_control_enabled) {
+  if (!form.profit_control_enabled) {
     return null;
   }
-  const marginPercent = Number(form.profit_min_margin_percent || 0);
-  const bufferPercent = Number(form.profit_safety_buffer_percent || 0);
+  const marginPercent = Number(form.profit_min_margin_percent ?? 0);
+  const bufferPercent = Number(form.profit_safety_buffer_percent ?? 0);
   if (!Number.isFinite(marginPercent) || marginPercent < 0) {
     return "marginRangeError";
   }

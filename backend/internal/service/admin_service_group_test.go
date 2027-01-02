@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/stretchr/testify/require"
@@ -337,6 +338,45 @@ func (s *groupRepoStubForAdmin) ListDisplayPlatformIcons(context.Context, []Disp
 
 func (s *groupRepoStubForAdmin) UpdateSortOrders(_ context.Context, _ []GroupSortOrderUpdate) error {
 	return nil
+}
+
+func TestGroupProfitControlCreateAndEditAcrossPlatforms(t *testing.T) {
+	for _, platform := range domain.SupportedGroupPlatforms() {
+		t.Run(platform, func(t *testing.T) {
+			ctx := t.Context()
+			repo := &groupRepoStubForAdmin{createID: 7}
+			svc := &adminServiceImpl{groupRepo: repo}
+			margin, buffer := 0.15, 0.03
+			_, err := svc.CreateGroup(ctx, &CreateGroupInput{
+				Name:                 "profit-" + platform,
+				Platform:             platform,
+				RateMultiplier:       1,
+				ProfitControlEnabled: true,
+				ProfitMinMargin:      &margin,
+				ProfitSafetyBuffer:   &buffer,
+			})
+			require.NoError(t, err)
+			require.True(t, repo.created.ProfitControlEnabled)
+			require.Equal(t, margin, repo.created.ProfitMinMargin)
+			require.Equal(t, buffer, repo.created.ProfitSafetyBuffer)
+
+			repo.getByID = repo.created
+			zero := 0.0
+			_, err = svc.UpdateGroup(ctx, repo.created.ID, &UpdateGroupInput{
+				ProfitMinMargin: &zero, ProfitSafetyBuffer: &zero,
+			})
+			require.NoError(t, err)
+			require.True(t, repo.updated.ProfitControlEnabled)
+			require.Zero(t, repo.updated.ProfitMinMargin)
+			require.Zero(t, repo.updated.ProfitSafetyBuffer)
+
+			repo.getByID = repo.updated
+			invalid := 1.0
+			_, err = svc.UpdateGroup(ctx, repo.created.ID, &UpdateGroupInput{ProfitSafetyBuffer: &invalid})
+			require.Equal(t, http.StatusBadRequest, infraerrors.Code(err))
+			require.Equal(t, "INVALID_PROFIT_CONTROL_CONFIG", infraerrors.Reason(err))
+		})
+	}
 }
 
 func TestAdminService_CreateGroup_RejectsTimePricing(t *testing.T) {

@@ -10,7 +10,6 @@ import {
 const formState = (
   overrides: Partial<ProfitControlFormState> = {},
 ): ProfitControlFormState => ({
-  platform: "openai",
   profit_control_enabled: true,
   profit_min_margin_percent: 30,
   profit_safety_buffer_percent: 0,
@@ -85,25 +84,36 @@ describe("validateProfitControlFormState", () => {
     ).toBeNull();
   });
 
-  it("validates all five supported platforms and skips unsupported platforms", () => {
+  it("skips validation only when profit control is disabled", () => {
     expect(
       validateProfitControlFormState(
         formState({ profit_control_enabled: false, profit_min_margin_percent: 200 }),
       ),
     ).toBeNull();
-    expect(
-      validateProfitControlFormState(
-        formState({ platform: "anthropic", profit_min_margin_percent: 200 }),
-      ),
-    ).toBe("marginRangeError");
-    for (const platform of ["openai", "anthropic", "gemini", "grok", "antigravity"]) {
-      expect(validateProfitControlFormState(formState({ platform }))).toBeNull();
-    }
-    expect(
-      validateProfitControlFormState(
-        formState({ platform: "composite", profit_min_margin_percent: 200 }),
-      ),
-    ).toBeNull();
+  });
+
+  it.each(["deepseek", "zhipu", "kimi", "minimax", "composite", "future-provider"])(
+    "enforces the same limits for enabled %s groups",
+    (platform) => {
+      const group = { ...formState({ profit_min_margin_percent: 0 }), platform };
+      expect(validateProfitControlFormState(group)).toBeNull();
+      expect(validateProfitControlFormState({ ...group, profit_min_margin_percent: 100 }))
+        .toBe("marginRangeError");
+      expect(validateProfitControlFormState({ ...group, profit_safety_buffer_percent: -1 }))
+        .toBe("bufferRangeError");
+      expect(validateProfitControlFormState({
+        ...group,
+        profit_min_margin_percent: 99.99,
+        profit_safety_buffer_percent: 0.01,
+      })).toBe("sumTooHigh");
+    },
+  );
+
+  it("rejects non-finite values in enabled groups", () => {
+    expect(validateProfitControlFormState(formState({ profit_min_margin_percent: NaN })))
+      .toBe("marginRangeError");
+    expect(validateProfitControlFormState(formState({ profit_safety_buffer_percent: NaN })))
+      .toBe("bufferRangeError");
   });
 
   it("treats empty inputs as zero", () => {
